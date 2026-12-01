@@ -60,6 +60,14 @@ def build_parser() -> argparse.ArgumentParser:
     check.add_argument("--config", required=True, type=Path)
     check.add_argument("--seconds", type=float, default=5.0)
 
+    tactile = sub.add_parser(
+        "tactile", help="board modules and no-load values of a paxini stream (--zero: zero first)")
+    tactile.add_argument("stream")
+    tactile.add_argument("--config", required=True, type=Path)
+    tactile.add_argument("--seconds", type=float, default=5.0)
+    tactile.add_argument("--zero", action="store_true",
+                         help="run the board calibration (zero at the current load) first")
+
     tap = sub.add_parser("tap", help="measure time offsets between streams from sharp events")
     tap.add_argument("episode")
     tap.add_argument("--ref", help="reference signal (default: the one with most events)")
@@ -206,6 +214,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             from tactile_rec.tools import check
 
             return check.run(load_config(args.config), args.stream, args.seconds)
+        if args.command == "tactile":
+            from tactile_rec.tools import tactile
+
+            return tactile.run(load_config(args.config), args.stream, args.seconds, args.zero)
         if args.command == "tap":
             from tactile_rec.tools import tap
 
