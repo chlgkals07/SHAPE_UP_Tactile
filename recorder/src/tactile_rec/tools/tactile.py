@@ -54,6 +54,8 @@ def run(config: Config, name: str, seconds: float, zero: bool, out=print) -> int
     board.open()
     frames, error_frames, zero_error = [], 0, None
     try:
+        # A reader that was killed leaves the board pushing frames, which garbles the config reply.
+        board.disable_auto_push()
         push = board.read_auto_push_config()
         names = [registers.MODULE_NAMES[m] for m in push.active_modules]
         counts = [push.point_counts.get(m, 0) for m in push.active_modules]

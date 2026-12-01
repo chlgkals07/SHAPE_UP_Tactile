@@ -52,6 +52,7 @@ def test_quiet_board_with_every_module_passes_and_zero_runs_before_streaming(boa
     lines = []
     assert tactile.run(config(PLACES_A), "tactile_a", 0.05, zero=True, out=lines.append) == 0
     calls = Board.opened[0].calls
+    assert calls[:2] == ["open", "push off"]  # a stale push stream is stopped first
     assert calls.index("calibrate") < calls.index("push on")
     assert calls[-2:] == ["push off", "close"]
     assert "zero: ok" in lines and lines[-1] == "PASS"

@@ -44,8 +44,10 @@ streams:
     type: paxini
     port: /dev/serial/by-id/usb-PaxiniAdapte3_Paxini__Adapter_56226A779988-if00
     hz: 90
-    places: {Thumb-Tip: thumb_tip, Thumb-Middle: thumb_pad, Index-Tip: index_tip, Index-Middle: index_pad,
-             Middle-Tip: middle_tip, Middle-Middle: middle_pad, Little-Tip: ring_tip, Little-Middle: ring_pad}
+    # 12/01 눌러서 확인: 보드 이름과 실제 손가락이 한 칸씩 밀려 배선돼 있다 (Middle→엄지, Thumb→검지,
+    # Index→중지, Little→약지). Tip/Middle 은 손가락 안에서 맞다. Little-Tip 은 미확인 (보드가 못 읽음).
+    places: {Middle-Tip: thumb_tip, Middle-Middle: thumb_pad, Thumb-Tip: index_tip, Thumb-Middle: index_pad,
+             Index-Tip: middle_tip, Index-Middle: middle_pad, Little-Tip: ring_tip, Little-Middle: ring_pad}
 
   # 카메라: 원본은 회전 없이 저장하고 rotation_deg 는 변환·미리보기에서 적용한다
   cam_wrist:
