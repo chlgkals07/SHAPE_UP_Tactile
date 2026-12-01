@@ -97,6 +97,7 @@ class Check:
 @dataclass(frozen=True)
 class Step:
     note: str | None = None
+    detail: str = ""                  # a note's longer explanation, shown only when opened
     process: str | None = None        # the default; with `choices`, the first of them
     choices: tuple[str, ...] = ()     # either-or: one row, the person picks which one runs
     section: str | None = None        # a heading that groups the steps below it
@@ -477,13 +478,14 @@ def load_config(path: Path | str) -> HubConfig:
                 if missing:
                     raise _fail(f"{where}.steps[{j}]", f"{missing} 는 프로세스가 아닙니다")
                 steps.append(Step(process=sraw[0], choices=tuple(sraw)))
-            elif isinstance(sraw, dict) and set(sraw) == {"note"}:
-                steps.append(Step(note=str(sraw["note"])))
+            elif isinstance(sraw, dict) and "note" in sraw and set(sraw) <= {"note", "detail"}:
+                steps.append(Step(note=str(sraw["note"]),
+                                  detail=str(sraw.get("detail", "")).strip()))
             elif isinstance(sraw, dict) and set(sraw) == {"section"}:
                 steps.append(Step(section=str(sraw["section"])))
             else:
                 raise _fail(f"{where}.steps[{j}]",
-                            "프로세스 id, [id, id] (택일), {note: 문장}, {section: 제목} 중 하나여야 합니다")
+                            "프로세스 id, [id, id] (택일), {note: 문장, detail: 설명}, {section: 제목} 중 하나여야 합니다")
         profiles.append(Profile(praw["id"], str(praw.get("title", praw["id"])), tuple(steps),
                                 str(praw.get("help", "")).strip()))
 

@@ -27,6 +27,17 @@ def test_loads_and_links(cfg):
     assert cfg.profiles[0].steps[1].process == "server"
 
 
+def test_note_keeps_a_folded_detail(tmp_path):
+    cfg = load_config(write(tmp_path, yaml.safe_dump({
+        "processes": {"a": {"cmd": "x"}},
+        "profiles": [{"id": "p", "steps": [{"note": "5V ON", "detail": "  편 손에서 켠다\n"},
+                                           {"note": "짧게"}]}],
+    })))
+    long, short = cfg.profiles[0].steps
+    assert (long.note, long.detail) == ("5V ON", "편 손에서 켠다")
+    assert (short.note, short.detail) == ("짧게", "")
+
+
 def test_either_or_steps_and_sections(tmp_path):
     cfg = load_config(write(tmp_path, yaml.safe_dump({
         "processes": {"a": {"cmd": "x"}, "b": {"cmd": "y"}},
@@ -74,6 +85,7 @@ def test_recorder_stream_accepts_list(tmp_path):
         ("processes: {a: {cmd: x}}\nprofiles: [{id: p, steps: [nope]}]", "profiles[0].steps[0]"),
         ("processes: {a: {cmd: x}}\nprofiles: [{id: p, steps: [[a, nope]]}]", "profiles[0].steps[0]"),
         ("processes: {a: {cmd: x}}\nprofiles: [{id: p, steps: [[a]]}]", "profiles[0].steps[0]"),
+        ("processes: {a: {cmd: x}}\nprofiles: [{id: p, steps: [{note: n, extra: 1}]}]", "profiles[0].steps[0]"),
         ("chains: []", "chains 는 v2 에서 없어졌습니다"),
         ("devices: {d: {processes: [nope]}}", "devices.d.processes"),
         ("devices: {d: {checks: [nope]}}", "devices.d.checks"),

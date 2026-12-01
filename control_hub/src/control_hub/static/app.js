@@ -83,6 +83,19 @@ function infoValue(key, value) {
   if (key === "ms") return `${value} ms`;
   return Array.isArray(value) ? value.join(", ") : String(value);
 }
+// Explanations stay folded; which ones a person opened is remembered, so the 1 s redraw keeps them.
+const openKeys = (() => { try { return new Set(JSON.parse(localStorage.getItem("hub.open") || "[]")); } catch { return new Set(); } })();
+const openAttr = (key) => (openKeys.has(key) ? "open" : "");
+function more(key, summary, body, cls) {
+  return `<details class="more ${cls || ""}" data-key="${esc(key)}" ${openAttr(key)}><summary>${esc(summary)}</summary>${body}</details>`;
+}
+// A small ⓘ beside a line; its text appears under the line only when opened.
+function saveOpen() { try { localStorage.setItem("hub.open", JSON.stringify([...openKeys])); } catch { /* storage blocked */ } }
+function infoButton(key) {
+  const on = openKeys.has(key);
+  return `<button type="button" class="info ${on ? "on" : ""}" data-action="info" data-id="${esc(key)}" aria-expanded="${on}" aria-label="설명" title="설명">i</button>`;
+}
+const infoBody = (key, text) => (openKeys.has(key) ? `<p class="help info-body">${esc(text)}</p>` : "");
 function notesDone() {
   try { return JSON.parse(localStorage.getItem("hub.notes") || "{}"); } catch { return {}; }
 }
@@ -260,7 +273,8 @@ function renderRun() {
   const profile = D.profiles.find((p) => p.id === profileId);
   if (!profile) { setHTML($("steps"), '<li class="empty muted">설정에 실행표(profiles)가 없습니다. 전체 페이지를 씁니다.</li>'); return; }
   const others = D.profiles.filter((p) => p.id !== profile.id);
-  setHTML($("profile-tabs"), `<h1 title="${esc(profile.help)}">${esc(profile.title)}</h1>
+  const pkey = `profile:${profile.id}`;
+  setHTML($("profile-tabs"), `<h1>${esc(profile.title)}</h1>${profile.help ? infoButton(pkey) : ""}
     ${others.length ? `<select id="profile-select" aria-label="다른 실행표"><option value="">다른 실행표</option>${
       others.map((p) => `<option value="${esc(p.id)}">${esc(p.title)}</option>`).join("")}</select>` : ""}`);
   const done = notesDone();
@@ -276,7 +290,8 @@ function renderRun() {
       if (isNext) nextFound = true;
       return `<li class="row note ${checked ? "checked" : ""} ${isNext ? "next" : ""}">
         <span class="num">${num}</span>
-        <label><input type="checkbox" data-note="${key}" ${checked ? "checked" : ""}><span>${esc(step.note)}</span></label></li>`;
+        <div class="note-body"><div class="note-line"><label><input type="checkbox" data-note="${key}" ${checked ? "checked" : ""}><span>${esc(step.note)}</span></label>
+        ${step.detail ? infoButton(`note:${key}`) : ""}</div>${step.detail ? infoBody(`note:${key}`, step.detail) : ""}</div></li>`;
     }
     const pid = stepProcess(profile, step, i);
     const state = stateOf(pid).state;
@@ -293,7 +308,7 @@ function renderRun() {
     }
     return processRow(pid, num, isNext && state !== "starting" ? "next" : "", below);
   }).join("");
-  setHTML($("steps"), html);
+  setHTML($("steps"), (profile.help ? (openKeys.has(pkey) ? `<li class="profile-help">${infoBody(pkey, profile.help)}</li>` : "") : "") + html);
 }
 
 function renderAll() {
@@ -384,8 +399,8 @@ function renderDetail() {
     const related = [];
     if (proc.requires.length) related.push(`먼저 필요: ${proc.requires.map((r) => r.title).join(", ")}`);
     if (proc.conflicts.length) related.push(`같이 켤 수 없음: ${proc.conflicts.map((r) => r.title).join(", ")}`);
-    if (proc.help) html += `<details><summary>설명</summary><p class="help">${esc(proc.help)}</p></details>`;
-    html += `<details><summary>명령</summary><pre>${esc(lines.join("\n"))}</pre>
+    if (proc.help) html += more("detail:help", "설명", `<p class="help">${esc(proc.help)}</p>`);
+    html += `<details class="more" data-key="detail:cmd" ${openAttr("detail:cmd")}><summary>명령</summary><pre>${esc(lines.join("\n"))}</pre>
       ${st.command ? `<pre title="실제로 창에서 실행된 한 줄">${esc(st.command)}</pre>` : ""}
       ${related.length ? `<p class="muted" style="margin-top:6px">${esc(related.join(" · "))}</p>` : ""}
       <p class="muted" style="margin-top:6px">터미널: <code>${esc(D.attach)}</code> 후 <code>Ctrl+b w</code></p></details>`;
@@ -486,7 +501,7 @@ function checkCard(cid) {
       <span class="muted">${esc(r.detail || "")}</span>${link}</div>
     ${info.length ? `<dl>${info.map(([k, v]) => `<dt>${INFO_LABEL[k]}</dt><dd>${esc(infoValue(k, v))}</dd>`).join("")}</dl>` : ""}
     ${r.warn ? `<div class="notice warn">${esc(r.warn)}</div>` : ""}
-    ${r.ok === false && c.help ? `<div class="notice bad">${esc(c.help)}</div>` : ""}</div>`;
+    ${r.ok === false && c.help ? more(`check:${cid}`, "해결 방법", `<p class="help">${esc(c.help)}</p>`) : ""}</div>`;
 }
 function toolResult(result) {
   if (!result) return '<p class="muted">아직 이 장치의 확인 도구를 돌리지 않았습니다.</p>';
@@ -539,6 +554,7 @@ function renderDevice(id) {
   const procs = [...d.processes, ...d.tools];
   setHTML($("page-device"), `<header class="bar"><span class="dot ${st.level}"></span><h1 title="${esc(d.help)}">${esc(d.title)}</h1>
       <span class="tag ${st.level}">${LEVEL_LABEL[st.level]}</span><span class="muted">${esc(st.summary)}</span></header>
+    ${d.help ? more(`device:${id}`, "설명", `<p class="help">${esc(d.help)}</p>`, "page") : ""}
     <div class="panel"><div class="panel-head"><h2>연결</h2></div>
       ${d.checks.map(checkCard).join("") || '<p class="muted">이 장치에 걸린 점검이 없습니다.</p>'}</div>
     ${d.kind === "leap" ? `<div class="panel">${motorTable(d, st)}</div>`
@@ -705,7 +721,7 @@ function renderRec() {
   if (up) return;
   const starters = Object.values(D.processes).filter((p) => p.ready_check === (check || {}).id);
   setHTML($("rec-off"), `<div class="panel"><h2>녹화기가 꺼져 있습니다</h2>
-    <p class="muted">${check ? esc(check.help) : "hub.yaml 의 checks 에 link 가 있는 http 점검이 없습니다."}</p>
+    ${check ? (check.help ? more("rec:help", "설명", `<p class="help">${esc(check.help)}</p>`) : "") : '<p class="muted">hub.yaml 의 checks 에 link 가 있는 http 점검이 없습니다.</p>'}
     <p>${starters.map((p) => `<button class="btn" data-action="select" data-id="${esc(p.id)}">${esc(p.title)} ▸</button>`).join(" ")}</p></div>`);
 }
 
@@ -781,6 +797,12 @@ document.addEventListener("click", (event) => {
     select(id);
     render();
   }
+  else if (action === "info") {
+    event.stopPropagation();
+    if (openKeys.has(id)) openKeys.delete(id); else openKeys.add(id);
+    saveOpen();
+    render();
+  }
   else if (action === "incident") openIncident(id);
   else if (action === "jump") jumpToLog(id, target.dataset.run);
   else if (action === "file") { logsView.file = id; render(); }
@@ -821,6 +843,12 @@ document.addEventListener("change", (event) => {
     pollLog();
   }
 });
+document.addEventListener("toggle", (event) => {
+  const key = event.target.dataset && event.target.dataset.key;
+  if (!key) return;
+  if (event.target.open) openKeys.add(key); else openKeys.delete(key);
+  try { localStorage.setItem("hub.open", JSON.stringify([...openKeys])); } catch { /* storage blocked */ }
+}, true);
 document.addEventListener("submit", (event) => {
   if (event.target.id !== "input-form") return;
   event.preventDefault();

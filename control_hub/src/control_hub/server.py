@@ -70,7 +70,7 @@ def _step(step: Step) -> dict[str, Any]:
     if step.section is not None:
         return {"section": step.section}
     if step.note is not None:
-        return {"note": step.note}
+        return {"note": step.note, "detail": step.detail}
     if step.choices:
         return {"process": step.process, "choices": list(step.choices)}
     return {"process": step.process}

@@ -199,10 +199,12 @@ processes:
     env: teleop
     cmd: leap_check
     requires: [leap_port]
-    conflicts: [leap_manus, leap_leader, leap_zero]
+    conflicts: [leap_manus, leap_leader, leap_zero, leap_torque_test, leap_joint_sweep, leap_fist]
     help: |
-      ID 0~15 가 모두 응답하고 오류가 0 이어야 한다. LEAP 5V 를 편 손으로 켠 뒤에 한다.
-      편 손에서 1·5·9번(약 −85°) 말고는 0 근처(±15°)여야 한다.
+      Torque OFF, 읽기만 한다. LEAP 5V 를 편 손으로 켠 뒤에 한다.
+      ID 0~15 응답, Hardware errors 0, 전압 5 V 근처, 온도 정상.
+      Positions 는 nominal(모터 180° = 0) 기준이다. 손가락을 곧게 잡고 16개 모두 ±5° 안이면
+      hardware_motors.example.yaml 을 그대로 쓴다. 특정 관절만 수십 도 또는 ±180° 면 그 혼 조립이 틀렸다.
     hints:
       - {match: "Missing or unresponsive", hint: "5V, USB, Dynamixel Wizard 가 포트를 잡고 있는지 본다. 일부 ID 만 빠지면 그 손가락 케이블을 다시 꽂는다"}
       - {match: "Permission denied.*ttyUSB", hint: "sudo usermod -aG dialout $USER 후 재로그인 (임시: sudo chmod 666 /dev/ttyUSB0)"}
@@ -264,10 +266,64 @@ processes:
     requires: [leap_port]
     input: true
     help: |
-      Torque OFF 상태에서 편 손의 모터 위치를 user_pc/config/hardware_motors.yaml 에 기록한다.
-      손을 완전히 편 자세로 잡고, 아래 입력 줄에 RECORD 를 쳐서 보낸다.
+      재조립이 당장 어려울 때만 쓴다. 혼이 맞게 조립됐다면 nominal(example 파일)이 더 정확하다.
+      5V 를 편 손으로 껐다 켠 뒤, 손을 완전히 편 자세로 잡고 입력 줄에 RECORD 를 보낸다.
+      Torque OFF 로 위치만 기록한다. sign 은 전부 +1 로 다시 써진다.
     confirm_start:
       - LEAP 을 손으로 완전히 편 자세로 잡고 있다
+
+  leap_torque_test:
+    title: LEAP 토크 시험
+    group: 도구
+    kind: tool
+    env: teleop
+    cmd: leap_check --torque-test
+    requires: [leap_port]
+    conflicts: [leap_manus, leap_leader, leap_zero, leap_check, leap_joint_sweep, leap_fist]
+    help: |
+      지금 위치에서 16개 모두 2초간 토크를 켰다 끈다. 움직임 명령은 보내지 않는다.
+      끝에 "Torque OFF; serial port closed." 가 나와야 한다.
+    confirm_start:
+      - LEAP 앞에 있고 5V 차단 수단이 손 닿는 곳에 있다
+    hints:
+      - {match: "Torque-off was not acknowledged", hint: "5V 를 바로 끊는다"}
+
+  leap_joint_sweep:
+    title: LEAP 관절 방향 (joint_test ×16)
+    group: 도구
+    kind: tool
+    env: teleop
+    cmd: scripts/joint_sweep.sh
+    flags:
+      - {id: reverse, label: "반대 방향 (−5°)", arg: "--delta -5", default: false}
+    requires: [leap_port]
+    conflicts: [leap_manus, leap_leader, leap_zero, leap_check, leap_torque_test, leap_fist]
+    input: true
+    help: |
+      관절마다 MOVE 를 보내면 그 관절만 5° 움직였다가 돌아온다. MOVE 말고 다른 것을 보내면 그 관절은 건너뛴다.
+      굽히는 방향으로 가야 정상. 펴지는 관절은 hardware_motors.yaml 에서 그 관절만 sign: -1.
+      "outside the safe range" 가 나오면 반대 방향을 켜고 다시 한다.
+    confirm_start:
+      - LEAP 앞에 있고 5V 차단 수단이 손 닿는 곳에 있다
+      - 손가락 주변에 손·케이블이 없다
+
+  leap_fist:
+    title: LEAP 주먹 확인 (키보드)
+    group: 도구
+    env: teleop
+    cmd: python3 -m leap_teleop.cli --source keyboard
+    requires: [leap_port]
+    conflicts: [leap_manus, leap_leader, leap_zero, leap_check, leap_torque_test, leap_joint_sweep]
+    input: true
+    help: |
+      입력 줄에 공백 한 칸을 보내면 편 손 ↔ 주먹(postures.yaml fist)이 바뀐다. q 로 끝난다.
+      주먹에서 센서·케이블이 손바닥이나 다른 손가락에 눌리면 postures.yaml 의 fist 값을 낮춘다.
+      이 값은 leap_manus·leap_leader 의 안전 자세로도 쓴다.
+    confirm_start:
+      - LEAP 앞에 있고 5V 차단 수단이 손 닿는 곳에 있다
+      - 손가락 주변에 손·케이블이 없다
+    confirm_stop:
+      - 손에 물체가 없다 (끄면 Torque OFF 로 손이 풀린다)
 
   leap_glovecal:
     title: 글러브 편 손/주먹 기록 (leap_glovecal)
@@ -281,7 +337,8 @@ processes:
       작업자마다 한다. 글러브를 낀 손으로 한다. LEAP 은 필요 없다.
       편 손은 충분히 쭉 편 채 "보내기"(Enter), 주먹은 엄지를 검지·중지 위로 감싼 채 "보내기".
       마지막 줄 fist thumb 의 두 값 부호가 같아야 한다. 다르면 manus_leap.yaml 의 thumb_ik.flip_normal 을 바꾼다.
-      Manus SDK 캘리브레이션(.mcal)은 별도 Dashboard 에서 먼저 해 둔다.
+      편 손에서 엄지 오프셋(open thumb offset)도 같이 기록한다. 40 mm 를 넘으면 경고가 뜬다.
+      Manus SDK 캘리브레이션(.mcal)을 다시 했으면 이것도 반드시 다시 한다.
 
   manus_hz:
     title: 글러브 토픽 주기
@@ -301,7 +358,7 @@ processes:
     confirm_stop: ["녹화 중이 아니다 (녹화 중에 끄면 그 에피소드는 멈추고 미저장으로 남는다)"]
     # 확인 도구는 녹화기와 같은 장치(직렬 포트, 카메라, UDP 포트)를 연다. 같이 켜면 서로 값을 뺏는다
     conflicts: [camera_ros, recorder_fake, check_hand, check_glove, check_tactile_a,
-                check_tactile_b, check_cam_wrist, check_cam_ext]
+                check_tactile_b, check_cam_wrist, check_cam_ext, tactile_values, tactile_zero]
     ready: {check: recorder_ui}
     help: |
       팔·손·촉각·카메라를 한 시간축으로 기록한다. 켜지면 오른쪽 띠의 "녹화기 열기"(:8800)로 간다.
@@ -367,6 +424,31 @@ processes:
     cmd: tactile-rec check arm_action --config config/rig.yaml
     requires: [zenoh_port]
     help: leader 를 움직이는 동안 돌린다. 값이 오고 source_stamps 가 있는지 본다.
+  tactile_values:
+    title: 촉각 무부하 값
+    group: 도구
+    kind: tool
+    env: recorder
+    cmd: tactile-rec tactile tactile_a --config config/rig.yaml
+    requires: [paxini_port]
+    help: |
+      보드가 보고하는 모듈과 rig.yaml places 를 맞춰 보고, 5초간 무부하 값을 낸다. 영점은 건드리지 않는다.
+      MISSING 모듈은 USB 를 뽑고 → 센서 커넥터를 다시 꽂고 → USB 를 꽂는다 (보드는 켤 때만 센서를 읽는다).
+      흔들림이 전부 0 이면 손끝을 한 번 눌러 값이 바뀌는지 본다.
+
+  tactile_zero:
+    title: 촉각 영점 (Z)
+    group: 도구
+    kind: tool
+    env: recorder
+    cmd: tactile-rec tactile tactile_a --config config/rig.yaml --zero
+    requires: [paxini_port]
+    help: |
+      보드의 calibrate() 를 보낸다. 지금 걸린 하중을 0 으로 잡는다 (녹화기의 Z 와 같다). 그 뒤 무부하 값을 낸다.
+      USB 를 뽑았다 꽂은 뒤에도 유지되는지는 아직 모른다 (12/01 plan T1).
+    confirm_start:
+      - 손을 편 상태이고 센서에 아무것도 닿지 않았다
+
   check_tactile_a:
     title: "스트림 확인: tactile_a"
     group: 도구
@@ -453,52 +535,89 @@ profiles:
     help: 위에서부터 하나씩. 끌 때는 "전체 끄기" (역순).
     steps:
       - {section: 준비}
-      - {note: "로봇 전원 ON, LED 흰색, 이더넷 연결"}
-      - {note: "LEAP 편 손, 5V ON (차단 수단은 손 닿는 곳)"}
-      - {note: "글러브 착용, MANUS Dashboard 끔"}
+      - {note: 로봇 전원 ON, detail: "LED 흰색, 이더넷 연결을 확인한다."}
+      - {note: LEAP 5V ON (편 손), detail: "손을 편 상태에서 켠다 (multi-turn 누적 초기화). 5V 차단 수단을 손 닿는 곳에 둔다."}
+      - {note: 글러브 착용, detail: "MANUS Core Dashboard 는 끈다. 켜져 있으면 노드가 동글을 못 연다."}
       - {section: 점검}
       - manus
       - leap_check
       - robot_precheck
       - zenohd
       - {section: 팔}
-      - {note: "LEAP 주먹, leader 잡고 트리거"}
-      - [arm, arm_stock]          # 택일: 손목 90° (기본) / 순정
+      - {note: LEAP 주먹 · leader 트리거, detail: "팔이 움직이는 동안 LEAP 은 주먹. leader 를 손으로 잡고 트리거를 쥔다."}
+      - [arm, arm_stock]
       - {section: 손 + 녹화}
       - leap_manus
       - recorder
+
+  - id: setup
+    title: 장비 세팅
+    help: 12/01 plan 0~4번 순서. 손이 움직이는 단계는 LEAP 앞에서만 한다.
+    steps:
+      - {section: 연결}
+      - note: USB · 랜 연결
+        detail: |
+          U2D2(LEAP)와 Paxini 는 서로 다른 USB 컨트롤러에. 로봇 랜은 허브 없이 노트북에 직접.
+          D405 는 USB3 포트 (장치 탐색에서 5000 Mbps). 상태 띠의 로봇 ping 이 빨가면:
+          nmcli connection modify "<그 어댑터의 연결>" ipv4.method shared 후 nmcli connection up.
+      - {section: LEAP}
+      - {note: LEAP 5V ON (편 손), detail: "손을 편 상태에서 켠다 (multi-turn 누적 초기화). 5V 차단 수단을 손 닿는 곳에 둔다."}
+      - leap_check
+      - leap_zero
+      - leap_torque_test
+      - leap_joint_sweep
+      - leap_fist
+      - {section: 글러브}
+      - {note: 글러브 완충 · Dashboard 끔}
+      - note: Manus SDK 캘리브레이션 (.mcal)
+        detail: |
+          Manus 노드를 끈 상태에서 third_party/manus/Python/examples/sdk_client.py
+          → 1 (Integrated) → C → H (Right) → S → 단계마다 E / P → F → K 로 .mcal 저장.
+          이걸 다시 하면 아래 "글러브 편 손/주먹 기록"도 반드시 다시 한다.
+      - manus
+      - leap_glovecal
+      - {section: 촉각}
+      - tactile_values
+      - tactile_zero
+      - check_tactile_a
+      - {section: 카메라}
+      - check_cam_wrist
+
   - id: arm_hand
     title: 팔 + 손 (4단계)
     help: 팔은 leader, 손은 글러브. 녹화 없이 텔레옵만 본다.
     steps:
-      - {note: "로봇 전원 ON, LED 흰색. LEAP 5V 를 편 손으로 켠다"}
+      - {note: 로봇 ON · LEAP 5V ON (편 손), detail: "로봇 LED 흰색. LEAP 은 손을 편 상태에서 5V 를 켠다."}
       - manus
       - leap_check
       - robot_precheck
       - zenohd
-      - {note: "LEAP 을 주먹으로 둔다. leader 를 손으로 잡고 트리거를 쥔다"}
+      - {note: LEAP 주먹 · leader 트리거, detail: "팔이 움직이는 동안 LEAP 은 주먹. leader 를 손으로 잡고 트리거를 쥔다."}
       - arm
       - leap_manus
+
   - id: hand_only
     title: 손만 (3단계)
     help: 팔 없이 Manus → LEAP 만. Robot PC 는 필요 없다.
     steps:
-      - {note: "LEAP 을 편 손으로 두고 5V 를 켠다. 5V 차단 수단을 손 닿는 곳에 둔다"}
-      - {note: "글러브를 착용한다. MANUS Core Dashboard 는 끈다"}
+      - {note: LEAP 5V ON (편 손), detail: "손을 편 상태에서 켠다. 5V 차단 수단을 손 닿는 곳에 둔다."}
+      - {note: 글러브 착용, detail: "MANUS Core Dashboard 는 끈다."}
       - manus
       - leap_glovecal
       - leap_check
       - leap_manus
+
   - id: leader
     title: leader 트리거 (2단계)
     help: 팔 + zenoh + LEAP 경로 확인용. 이미 검증된 단계.
     steps:
-      - {note: "로봇 전원 ON, LED 흰색. LEAP 5V 를 편 손으로 켠다"}
+      - {note: 로봇 ON · LEAP 5V ON (편 손)}
       - robot_precheck
       - zenohd
-      - {note: "LEAP 을 주먹으로 둔다. leader 를 손으로 잡고 트리거를 쥔다"}
+      - {note: LEAP 주먹 · leader 트리거, detail: "팔이 움직이는 동안 LEAP 은 주먹. leader 를 손으로 잡고 트리거를 쥔다."}
       - arm
       - leap_leader
+
   - id: sensors
     title: 센서 확인
     help: 녹화기 전체를 띄우기 전에 스트림을 하나씩 본다 (recorder_usage.md 5.1).
@@ -507,12 +626,11 @@ profiles:
       - check_glove
       - check_arm_state
       - check_arm_action
+      - tactile_values
       - check_tactile_a
-      - check_tactile_b
       - check_cam_wrist
-      - {note: "외부 카메라를 달았으면 도구 목록의 '스트림 확인: cam_ext' 도 돌린다"}
+      - {note: 외부 카메라, detail: "달았으면 도구 목록의 '스트림 확인: cam_ext' 도 돌린다."}
 
-# 장치별 묶음. 홈 화면의 칸, 장치 페이지, 오류 위치가 이것으로 정해진다
 known_usb:
   "0403:6014": "FTDI (LEAP?)"
   "0403:6001": "FTDI"
@@ -520,6 +638,7 @@ known_usb:
   "8086:0b3a": "RealSense D435i"
   "1915:83fd": "Manus 동글"
 
+# 장치별 묶음. 홈 화면의 칸, 장치 페이지, 오류 위치가 이것으로 정해진다
 devices:
   robot:
     title: 로봇 PC
@@ -540,8 +659,8 @@ devices:
     recorder_stream: hand
     usb_id: "0403:6014"                # 현장 확인: LEAP 의 FTDI id
     checks: [leap_port]
-    processes: [leap_manus, leap_leader]
-    tools: [leap_check, leap_zero, check_hand]
+    processes: [leap_manus, leap_leader, leap_fist]
+    tools: [leap_check, leap_zero, leap_torque_test, leap_joint_sweep, check_hand]
     events:
       - {match: "Missing or unresponsive DYNAMIXEL IDs: \\[?(?P<motors>[\\d, ]+)", level: bad, text: "모터 응답 없음: {motors}"}
       - {match: "Torque-off was not acknowledged by (motor )?IDs:? [\\[(]?(?P<motors>[\\d, ]+)", level: bad, text: "토크 OFF 미확인: {motors}. 5V 차단"}
@@ -555,9 +674,9 @@ devices:
     tools: [leap_glovecal, manus_hz, check_glove]
   tactile:
     title: 촉각 (Paxini)
-    recorder_stream: [tactile_a, tactile_b]
+    recorder_stream: [tactile_a]       # 11/17: 보드 하나가 8개 모듈을 다 보고한다 (rig.yaml)
     checks: [paxini_port]
-    tools: [check_tactile_a, check_tactile_b]
+    tools: [tactile_values, tactile_zero, check_tactile_a]
   cam_wrist:
     title: 손목 카메라
     recorder_stream: cam_wrist
