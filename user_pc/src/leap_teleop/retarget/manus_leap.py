@@ -83,6 +83,10 @@ class ManusLeapRetargeter:
             chain.link_position("mcp_joint", {}) - chain.link_position("mcp_joint_3", {}),
             np.array([0.0, 0.0, 1.0]),
         )
+        # Subtracted from the IK targets (metres, URDF frame). The bias moves the tip only.
+        to_urdf = self._leap_basis / 1000.0
+        self._tip_shift = to_urdf @ (calibration.thumb_tip_offset_mm - cfg.thumb_tip_bias_mm)
+        self._ip_shift = to_urdf @ calibration.thumb_ip_offset_mm
         self._q_prev: np.ndarray | None = None
         self._filter = OneEuroFilter(cfg.one_euro_min_cutoff, cfg.one_euro_beta)
         self._last: tuple[float, np.ndarray] | None = None
@@ -173,12 +177,21 @@ class ManusLeapRetargeter:
 
     def thumb_targets(self, human: HumanHand) -> tuple[np.ndarray, np.ndarray]:
         """Operator thumb tip and IP joint moved into the LEAP palm frame (metres, URDF root)."""
+        tip, ip = self.raw_thumb_targets(human)
+        return tip - self._tip_shift, ip - self._ip_shift
+
+    def raw_thumb_targets(self, human: HumanHand) -> tuple[np.ndarray, np.ndarray]:
+        """thumb_targets without the open-hand offsets and the tip bias (for calibration)."""
         rotation = self._leap_basis @ human_palm_basis(human, self._cfg.flip_normal).T
         base = human.point("thumb_cmc")
         return tuple(
             self._thumb_base + self._scale * rotation @ (human.point(name) - base)
             for name in ("thumb_tip", "thumb_ip")
         )
+
+    def palm_mm(self, vector: np.ndarray) -> np.ndarray:
+        """URDF-frame metres -> mm along the LEAP palm axes (across, along, normal)."""
+        return self._leap_basis.T @ vector * 1000.0
 
     def thumb_points(self, q: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """LEAP thumb tip and IP joint (joint 15) positions for thumb joints q (radians, URDF)."""

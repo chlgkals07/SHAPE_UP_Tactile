@@ -9,6 +9,7 @@ import argparse
 import sys
 import time
 from collections.abc import Sequence
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -75,6 +76,19 @@ def fist_thumb_sides_mm(
     return float((target - base) @ normal * 1000.0), float((leap_tip - base) @ normal * 1000.0)
 
 
+def open_thumb_offsets_mm(
+    retarget: ManusLeapRetargeter, open_hand: HumanHand, urdf_offset_deg: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Glove thumb tip and IP targets minus the LEAP open thumb, mm along the LEAP palm axes.
+
+    The open hand is the one pose where the operator's thumb and the LEAP thumb (all thumb
+    joints 0) are meant to coincide; whatever is left is the glove/LEAP frame mismatch.
+    """
+    target_tip, target_ip = retarget.raw_thumb_targets(open_hand)
+    leap_tip, leap_ip = retarget.thumb_points(np.radians(urdf_offset_deg))
+    return retarget.palm_mm(target_tip - leap_tip), retarget.palm_mm(target_ip - leap_ip)
+
+
 def record(source, seconds: float) -> HumanHand:
     samples, seen = [], set()
     end = time.monotonic() + seconds
@@ -114,6 +128,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     else:
         scale = hand_scale(chain, open_hand)
     calibration = ManusCalibration(open_hand.angles, fist_hand.angles, scale)
+    if open_hand.keypoints is not None:
+        retarget = ManusLeapRetargeter(cfg, calibration, fist_pose, chain, "ik")
+        tip_mm, ip_mm = open_thumb_offsets_mm(retarget, open_hand, cfg.urdf_offset_deg[12:16])
+        calibration = replace(calibration, thumb_tip_offset_mm=tip_mm, thumb_ip_offset_mm=ip_mm)
+        print("open thumb offset, mm [across, along, normal]: "
+              f"tip {np.round(tip_mm, 1).tolist()}, ip {np.round(ip_mm, 1).tolist()}")
+        if max(np.linalg.norm(tip_mm), np.linalg.norm(ip_mm)) > 40.0:
+            print("WARNING: offset over 40 mm. Was the hand fully open with the thumb relaxed "
+                  "beside the index? Check thumb_ik.flip_normal too.")
     save_manus_calibration(calibration, args.output)
     print(f"saved {args.output} (scale {scale:.3f})")
 

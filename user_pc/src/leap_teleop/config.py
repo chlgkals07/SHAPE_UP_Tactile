@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
@@ -86,6 +86,8 @@ class ManusLeapConfig:
     fist_override_deg: Mapping[str, float]  # replaces postures.yaml fist targets for Manus
     ip_joint: str = "ik"  # "affine": thumb joint 15 follows the glove, IK solves 12-14
     thumb_ip_extend_max_deg: float = 0.0  # joint 15 may bend back past open by up to this
+    # Hand-tuned shift of the thumb tip IK target, mm, LEAP palm axes (across, along, normal).
+    thumb_tip_bias_mm: np.ndarray = field(default_factory=lambda: np.zeros(3))
 
 
 @dataclass(frozen=True)
@@ -95,6 +97,20 @@ class ManusCalibration:
     open_angles: np.ndarray  # HUMAN_ANGLE_NAMES order, degrees
     closed_angles: np.ndarray
     scale: float  # LEAP length / human length
+    # Glove thumb target minus the LEAP open thumb, measured with the hand open (mm, LEAP palm
+    # axes across/along/normal). Subtracted at run time so an open hand gives an open thumb.
+    thumb_tip_offset_mm: np.ndarray = field(default_factory=lambda: np.zeros(3))
+    thumb_ip_offset_mm: np.ndarray = field(default_factory=lambda: np.zeros(3))
+
+
+def _vector3(value, name: str) -> np.ndarray:
+    """Optional [x, y, z] list; missing means zeros."""
+    if value is None:
+        return np.zeros(3)
+    vector = np.asarray(value, dtype=np.float64)
+    if vector.shape != (3,) or not np.isfinite(vector).all():
+        raise ValueError(f"{name} must be three finite numbers [across, along, normal]")
+    return vector
 
 
 def _human_vector(values: Mapping[str, float], name: str) -> np.ndarray:
@@ -138,6 +154,7 @@ def load_manus_leap(path: str | Path) -> ManusLeapConfig:
             urdf_offset_deg=make_posture(data.get("urdf_offset_deg") or {}),
             fist_override_deg=fist_override,
             thumb_ip_extend_max_deg=float(data.get("thumb_ip_extend_max_deg", 0.0)),
+            thumb_tip_bias_mm=_vector3(data.get("thumb_tip_bias_mm"), f"{path}: thumb_tip_bias_mm"),
         )
     except KeyError as missing_key:
         raise ValueError(f"{path} is missing {missing_key}") from None
@@ -157,6 +174,8 @@ def load_manus_calibration(path: str | Path) -> ManusCalibration:
             open_angles=_human_vector(data["open"], "open"),
             closed_angles=_human_vector(data["closed"], "closed"),
             scale=float(data["scale"]),
+            thumb_tip_offset_mm=_vector3(data.get("thumb_tip_offset_mm"), f"{path}: thumb_tip_offset_mm"),
+            thumb_ip_offset_mm=_vector3(data.get("thumb_ip_offset_mm"), f"{path}: thumb_ip_offset_mm"),
         )
     except KeyError as missing_key:
         raise ValueError(f"{path} is missing {missing_key}") from None
@@ -170,6 +189,8 @@ def save_manus_calibration(calibration: ManusCalibration, path: str | Path) -> N
         "open": dict(zip(HUMAN_ANGLE_NAMES, calibration.open_angles.round(2).tolist())),
         "closed": dict(zip(HUMAN_ANGLE_NAMES, calibration.closed_angles.round(2).tolist())),
         "scale": round(float(calibration.scale), 4),
+        "thumb_tip_offset_mm": calibration.thumb_tip_offset_mm.round(1).tolist(),
+        "thumb_ip_offset_mm": calibration.thumb_ip_offset_mm.round(1).tolist(),
     }
     header = "# Manus 글러브 사용자 캘리브레이션 (tools/calibrate_manus.py가 생성). 단위: 도.\n"
     Path(path).write_text(header + yaml.safe_dump(payload, sort_keys=False), encoding="utf-8")
