@@ -88,6 +88,10 @@ class ManusLeapConfig:
     thumb_ip_extend_max_deg: float = 0.0  # joint 15 may bend back past open by up to this
     # Hand-tuned shift of the thumb tip IK target, mm, LEAP palm axes (across, along, normal).
     thumb_tip_bias_mm: np.ndarray = field(default_factory=lambda: np.zeros(3))
+    # Human thumb-index tip distance (mm) where the thumb target starts moving from the palm
+    # frame toward the LEAP index tip (far) and where it fully follows the index tip (near).
+    # far 0 = off.
+    pinch_blend_mm: tuple[float, float] = (0.0, 0.0)  # (near, far)
 
 
 @dataclass(frozen=True)
@@ -155,6 +159,7 @@ def load_manus_leap(path: str | Path) -> ManusLeapConfig:
             fist_override_deg=fist_override,
             thumb_ip_extend_max_deg=float(data.get("thumb_ip_extend_max_deg", 0.0)),
             thumb_tip_bias_mm=_vector3(data.get("thumb_tip_bias_mm"), f"{path}: thumb_tip_bias_mm"),
+            pinch_blend_mm=tuple(float(v) for v in (weights.get("pinch_blend_mm") or (0.0, 0.0))),
         )
     except KeyError as missing_key:
         raise ValueError(f"{path} is missing {missing_key}") from None
@@ -162,6 +167,9 @@ def load_manus_leap(path: str | Path) -> ManusLeapConfig:
         raise ValueError(f"{path}: coupling limits must be non-negative (flex_max_deg > 0)")
     if cfg.thumb_ip_extend_max_deg < 0.0:
         raise ValueError(f"{path}: thumb_ip_extend_max_deg must be non-negative")
+    near, far = cfg.pinch_blend_mm if len(cfg.pinch_blend_mm) == 2 else (-1.0, -1.0)
+    if not (far == 0.0 or 0.0 <= near < far):
+        raise ValueError(f"{path}: thumb_ik.pinch_blend_mm must be [near, far] with 0 <= near < far")
     if cfg.ip_joint not in ("ik", "affine"):
         raise ValueError(f"{path}: thumb_ik.ip_joint must be 'ik' or 'affine'")
     return cfg

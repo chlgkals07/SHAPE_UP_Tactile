@@ -61,6 +61,10 @@ thumb_ik:
   # ip_joint: affine = 15번(엄지 IP)은 글러브 ThumbIPStretch를 그대로 따르고 IK는 12~14번만 푼다.
   #           ik = 15번까지 IK (끝만 맞추면 15번이 거의 안 굽었다, 11/03 실물)
   ip_joint: affine
+  # 핀치 블렌딩 [near, far] mm (사람 엄지 끝–검지 끝 거리). far 보다 가까워지면 엄지 목표가
+  # "LEAP 검지 끝 + 사람 엄지-검지 벡터" 쪽으로 옮겨가고 near 에서 완전히 따른다. [0, 0] = 끔.
+  # 12/01: 검지는 각도로, 엄지는 위치로 따라가서 핀치 때 둘이 8 cm 어긋났다 (블렌딩으로 2 cm).
+  pinch_blend_mm: [20.0, 60.0]
   flip_normal: false   # 캘리브레이션에서 엄지 목표가 손바닥 반대편으로 가면 true
 
 one_euro:

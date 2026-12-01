@@ -76,6 +76,14 @@ def fist_thumb_sides_mm(
     return float((target - base) @ normal * 1000.0), float((leap_tip - base) @ normal * 1000.0)
 
 
+MAX_THUMB_OFFSET_MM = 40.0
+
+
+def offsets_usable(tip_mm: np.ndarray, ip_mm: np.ndarray) -> bool:
+    """Only a small open-hand mismatch is a frame offset; a large one is a different posture."""
+    return max(float(np.linalg.norm(tip_mm)), float(np.linalg.norm(ip_mm))) <= MAX_THUMB_OFFSET_MM
+
+
 def open_thumb_offsets_mm(
     retarget: ManusLeapRetargeter, open_hand: HumanHand, urdf_offset_deg: np.ndarray,
 ) -> tuple[np.ndarray, np.ndarray]:
@@ -131,12 +139,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     if open_hand.keypoints is not None:
         retarget = ManusLeapRetargeter(cfg, calibration, fist_pose, chain, "ik")
         tip_mm, ip_mm = open_thumb_offsets_mm(retarget, open_hand, cfg.urdf_offset_deg[12:16])
-        calibration = replace(calibration, thumb_tip_offset_mm=tip_mm, thumb_ip_offset_mm=ip_mm)
         print("open thumb offset, mm [across, along, normal]: "
               f"tip {np.round(tip_mm, 1).tolist()}, ip {np.round(ip_mm, 1).tolist()}")
-        if max(np.linalg.norm(tip_mm), np.linalg.norm(ip_mm)) > 40.0:
-            print("WARNING: offset over 40 mm. Was the hand fully open with the thumb relaxed "
-                  "beside the index? Check thumb_ik.flip_normal too.")
+        if offsets_usable(tip_mm, ip_mm):
+            calibration = replace(calibration, thumb_tip_offset_mm=tip_mm, thumb_ip_offset_mm=ip_mm)
+        else:
+            print(f"WARNING: offset over {MAX_THUMB_OFFSET_MM:.0f} mm, NOT saved (kept 0). A shift "
+                  "cannot fix a thumb that points another way: 12/01 a relaxed human thumb pointed "
+                  "~45 deg toward the fingers, the LEAP open thumb points sideways; a 128 mm shift "
+                  "pinned ID 12 at its limit. Use thumb_tip_bias_mm in manus_leap.yaml for small moves.")
     save_manus_calibration(calibration, args.output)
     print(f"saved {args.output} (scale {scale:.3f})")
 

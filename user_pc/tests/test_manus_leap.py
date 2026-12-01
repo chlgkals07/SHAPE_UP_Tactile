@@ -253,3 +253,29 @@ def test_thumb_bias_must_be_three_numbers(tmp_path):
     (tmp_path / "m.yaml").write_text(text)
     with pytest.raises(ValueError, match="thumb_tip_bias_mm"):
         load_manus_leap(tmp_path / "m.yaml")
+
+
+def test_large_open_thumb_offset_is_not_used():
+    from leap_teleop.tools.calibrate_manus import offsets_usable
+
+    assert offsets_usable(np.array([10.0, -20.0, 5.0]), np.zeros(3))
+    assert not offsets_usable(np.array([-20.7, 128.4, -17.2]), np.array([6.8, 101.8, 7.2]))
+
+
+
+def test_pinch_blend_puts_a_touching_thumb_on_the_leap_index_tip():
+    from leap_teleop.retarget.manus_leap import INDEX, INDEX_JOINTS
+
+    hand = _open_leap_hand()
+    points = hand.keypoints.copy()
+    points[KEYPOINT_NAMES.index("thumb_tip")] = points[KEYPOINT_NAMES.index("index_tip")]
+    pinch = HumanHand(hand.angles, points)
+    r = make("ik", cfg=replace(CFG, pinch_blend_mm=(20.0, 60.0)), cal=replace(CAL, scale=1.0))
+    command = r.affine(pinch)
+    q = dict(zip(INDEX_JOINTS, np.radians(command[INDEX] + CFG.urdf_offset_deg[INDEX])))
+    tip, _ = r.thumb_targets(pinch, command)
+    assert tip == pytest.approx(CHAIN.link_position("index_tip_head", q), abs=1e-9)
+    # far from a pinch nothing changes
+    assert r.pinch_weight(hand) == 0.0
+    off = make("ik", cfg=replace(CFG, pinch_blend_mm=(0.0, 0.0)), cal=replace(CAL, scale=1.0))
+    assert off.thumb_targets(pinch, command)[0] == pytest.approx(off.thumb_targets(pinch)[0])

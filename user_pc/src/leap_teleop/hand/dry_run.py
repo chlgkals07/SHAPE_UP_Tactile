@@ -20,7 +20,9 @@ class LogDriver:
 
     def command(self, angles_degrees: np.ndarray) -> None:
         if self._count % self._every == 0:
-            self._out(f"[dry-run] cmd max={float(np.max(angles_degrees)):.1f} deg")
+            # max first (older docs read it), then all 16 joints in ANGLE_NAMES order
+            joints = " ".join(f"{a:.0f}" for a in np.asarray(angles_degrees, dtype=float))
+            self._out(f"[dry-run] cmd max={float(np.max(angles_degrees)):.1f} deg | {joints}")
         self._count += 1
 
     def close(self) -> None:
