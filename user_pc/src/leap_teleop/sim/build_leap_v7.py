@@ -361,7 +361,7 @@ def build(step: Path, out_dir: Path = OUT_DIR, cache: Path | None = None,
         for role, items in roles.items():
             report["links"][link][role] = {}
             for part, pv, pf in items:  # one visual per CAD part, lightly decimated
-                vd, fd = decimate(pv, pf, 2000 if role == "hardware" else 60000)
+                vd, fd = decimate(pv, pf, 2000 if role == "hardware" else 12000)
                 mesh_name = f"{link}__{part}.stl"
                 write_stl(out_dir / "meshes" / mesh_name, vd, fd)
                 visual = ET.SubElement(el, "visual", name=f"{link}__{part}__{role}")

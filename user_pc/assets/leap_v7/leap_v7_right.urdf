@@ -13,7 +13,7 @@
         <mesh filename="../meshes/visual/palm_lower.obj" />
       </geometry>
       <material name="v7_hand">
-        <color rgba="0.80 0.80 0.78 1" />
+        <color rgba="0.5 0.5 0.5 1" />
       </material>
     </visual>
     <collision>
@@ -89,7 +89,7 @@
         <mesh filename="../meshes/visual/mcp_joint.obj" />
       </geometry>
       <material name="v7_hand">
-        <color rgba="0.80 0.80 0.78 1" />
+        <color rgba="0.5 0.5 0.5 1" />
       </material>
     </visual>
     <collision>
@@ -141,7 +141,7 @@
         <mesh filename="../meshes/visual/pip.obj" />
       </geometry>
       <material name="v7_hand">
-        <color rgba="0.80 0.80 0.78 1" />
+        <color rgba="0.5 0.5 0.5 1" />
       </material>
     </visual>
     <collision>
@@ -162,13 +162,31 @@
       <mass value="0.037" />
       <inertia ixx="0.000005542" ixy="-0.000000607" ixz="-0.000000017" iyy="0.000005727" iyz="-0.000000023" izz="0.000006682" />
     </inertial>
-    <visual name="dip__print">
+    <visual name="dip__dip_proximal_horn__print">
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="meshes/dip__print.stl" />
+        <mesh filename="meshes/dip__dip_proximal_horn.stl" />
       </geometry>
       <material name="v7_hand">
-        <color rgba="0.80 0.80 0.78 1" />
+        <color rgba="0.5 0.5 0.5 1" />
+      </material>
+    </visual>
+    <visual name="dip__dip_P7_spacer__print">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/dip__dip_P7_spacer.stl" />
+      </geometry>
+      <material name="v7_hand">
+        <color rgba="0.5 0.5 0.5 1" />
+      </material>
+    </visual>
+    <visual name="dip__dip_P7_carrier__print">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/dip__dip_P7_carrier.stl" />
+      </geometry>
+      <material name="v7_hand">
+        <color rgba="0.5 0.5 0.5 1" />
       </material>
     </visual>
     <collision name="dip__dip_proximal_horn">
@@ -189,13 +207,13 @@
         <mesh filename="meshes/dip__dip_P7_carrier__hull.stl" />
       </geometry>
     </collision>
-    <visual name="dip__motor">
+    <visual name="dip__dip_distal_motor_plus4mm__motor">
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="meshes/dip__motor.stl" />
+        <mesh filename="meshes/dip__dip_distal_motor_plus4mm.stl" />
       </geometry>
       <material name="v7_hand">
-        <color rgba="0.80 0.80 0.78 1" />
+        <color rgba="0.5 0.5 0.5 1" />
       </material>
     </visual>
     <collision name="dip__dip_distal_motor_plus4mm">
@@ -204,13 +222,13 @@
         <mesh filename="meshes/dip__dip_distal_motor_plus4mm__hull.stl" />
       </geometry>
     </collision>
-    <visual name="dip__sensor_body">
+    <visual name="dip__dip_S1610_case__sensor_body">
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="meshes/dip__sensor_body.stl" />
+        <mesh filename="meshes/dip__dip_S1610_case.stl" />
       </geometry>
       <material name="v7_sensor">
-        <color rgba="0.96 0.62 0.16 1" />
+        <color rgba="0.12 0.12 0.13 1" />
       </material>
     </visual>
     <collision name="dip__dip_S1610_case">
@@ -219,13 +237,13 @@
         <mesh filename="meshes/dip__dip_S1610_case__hull.stl" />
       </geometry>
     </collision>
-    <visual name="dip__sensor_pad">
+    <visual name="dip__dip_S1610_ENVELOPE__sensor_pad">
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="meshes/dip__sensor_pad.stl" />
+        <mesh filename="meshes/dip__dip_S1610_ENVELOPE.stl" />
       </geometry>
       <material name="v7_sensor">
-        <color rgba="0.96 0.62 0.16 1" />
+        <color rgba="0.12 0.12 0.13 1" />
       </material>
     </visual>
     <collision name="index_pad_sensor">
@@ -234,13 +252,40 @@
         <mesh filename="meshes/dip__dip_S1610_ENVELOPE__hull.stl" />
       </geometry>
     </collision>
-    <visual name="dip__hardware">
+    <visual name="dip__dip_connector_0__hardware">
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="meshes/dip__hardware.stl" />
+        <mesh filename="meshes/dip__dip_connector_0.stl" />
       </geometry>
       <material name="v7_hand">
-        <color rgba="0.80 0.80 0.78 1" />
+        <color rgba="0.5 0.5 0.5 1" />
+      </material>
+    </visual>
+    <visual name="dip__dip_connector_1__hardware">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/dip__dip_connector_1.stl" />
+      </geometry>
+      <material name="v7_hand">
+        <color rgba="0.5 0.5 0.5 1" />
+      </material>
+    </visual>
+    <visual name="dip__dip_side_head_0__hardware">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/dip__dip_side_head_0.stl" />
+      </geometry>
+      <material name="v7_hand">
+        <color rgba="0.5 0.5 0.5 1" />
+      </material>
+    </visual>
+    <visual name="dip__dip_side_head_1__hardware">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/dip__dip_side_head_1.stl" />
+      </geometry>
+      <material name="v7_hand">
+        <color rgba="0.5 0.5 0.5 1" />
       </material>
     </visual>
   </link>
@@ -250,13 +295,22 @@
       <mass value="0.016" />
       <inertia ixx="0.000003368" ixy="0.000000115" ixz="0" iyy="0.000001556" iyz="0" izz="0.000002863" />
     </inertial>
-    <visual name="fingertip__print">
+    <visual name="fingertip__fingertip_horn__print">
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="meshes/fingertip__print.stl" />
+        <mesh filename="meshes/fingertip__fingertip_horn.stl" />
       </geometry>
       <material name="v7_hand">
-        <color rgba="0.80 0.80 0.78 1" />
+        <color rgba="0.5 0.5 0.5 1" />
+      </material>
+    </visual>
+    <visual name="fingertip__fingertip_P7__print">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/fingertip__fingertip_P7.stl" />
+      </geometry>
+      <material name="v7_hand">
+        <color rgba="0.5 0.5 0.5 1" />
       </material>
     </visual>
     <collision name="fingertip__fingertip_horn">
@@ -271,13 +325,13 @@
         <mesh filename="meshes/fingertip__fingertip_P7__hull.stl" />
       </geometry>
     </collision>
-    <visual name="fingertip__sensor_tip">
+    <visual name="fingertip__fingertip_S2015_0__sensor_tip">
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="meshes/fingertip__sensor_tip.stl" />
+        <mesh filename="meshes/fingertip__fingertip_S2015_0.stl" />
       </geometry>
       <material name="v7_sensor">
-        <color rgba="0.96 0.62 0.16 1" />
+        <color rgba="0.12 0.12 0.13 1" />
       </material>
     </visual>
     <collision name="index_tip_sensor">
@@ -286,13 +340,13 @@
         <mesh filename="meshes/fingertip__fingertip_S2015_0__hull.stl" />
       </geometry>
     </collision>
-    <visual name="fingertip__sensor_body">
+    <visual name="fingertip__fingertip_S2015_1__sensor_body">
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="meshes/fingertip__sensor_body.stl" />
+        <mesh filename="meshes/fingertip__fingertip_S2015_1.stl" />
       </geometry>
       <material name="v7_sensor">
-        <color rgba="0.96 0.62 0.16 1" />
+        <color rgba="0.12 0.12 0.13 1" />
       </material>
     </visual>
     <collision name="fingertip__fingertip_S2015_1">
@@ -341,7 +395,7 @@
         <mesh filename="../meshes/visual/mcp_joint.obj" />
       </geometry>
       <material name="v7_hand">
-        <color rgba="0.80 0.80 0.78 1" />
+        <color rgba="0.5 0.5 0.5 1" />
       </material>
     </visual>
     <collision>
@@ -393,7 +447,7 @@
         <mesh filename="../meshes/visual/pip.obj" />
       </geometry>
       <material name="v7_hand">
-        <color rgba="0.80 0.80 0.78 1" />
+        <color rgba="0.5 0.5 0.5 1" />
       </material>
     </visual>
     <collision>
@@ -414,13 +468,31 @@
       <mass value="0.037" />
       <inertia ixx="0.000005542" ixy="-0.000000607" ixz="-0.000000017" iyy="0.000005727" iyz="-0.000000023" izz="0.000006682" />
     </inertial>
-    <visual name="dip_2__print">
+    <visual name="dip_2__dip_2_proximal_horn__print">
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="meshes/dip_2__print.stl" />
+        <mesh filename="meshes/dip_2__dip_2_proximal_horn.stl" />
       </geometry>
       <material name="v7_hand">
-        <color rgba="0.80 0.80 0.78 1" />
+        <color rgba="0.5 0.5 0.5 1" />
+      </material>
+    </visual>
+    <visual name="dip_2__dip_2_P7_spacer__print">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/dip_2__dip_2_P7_spacer.stl" />
+      </geometry>
+      <material name="v7_hand">
+        <color rgba="0.5 0.5 0.5 1" />
+      </material>
+    </visual>
+    <visual name="dip_2__dip_2_P7_carrier__print">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/dip_2__dip_2_P7_carrier.stl" />
+      </geometry>
+      <material name="v7_hand">
+        <color rgba="0.5 0.5 0.5 1" />
       </material>
     </visual>
     <collision name="dip_2__dip_2_proximal_horn">
@@ -441,13 +513,13 @@
         <mesh filename="meshes/dip_2__dip_2_P7_carrier__hull.stl" />
       </geometry>
     </collision>
-    <visual name="dip_2__motor">
+    <visual name="dip_2__dip_2_distal_motor_plus4mm__motor">
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="meshes/dip_2__motor.stl" />
+        <mesh filename="meshes/dip_2__dip_2_distal_motor_plus4mm.stl" />
       </geometry>
       <material name="v7_hand">
-        <color rgba="0.80 0.80 0.78 1" />
+        <color rgba="0.5 0.5 0.5 1" />
       </material>
     </visual>
     <collision name="dip_2__dip_2_distal_motor_plus4mm">
@@ -456,13 +528,13 @@
         <mesh filename="meshes/dip_2__dip_2_distal_motor_plus4mm__hull.stl" />
       </geometry>
     </collision>
-    <visual name="dip_2__sensor_body">
+    <visual name="dip_2__dip_2_S1610_case__sensor_body">
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="meshes/dip_2__sensor_body.stl" />
+        <mesh filename="meshes/dip_2__dip_2_S1610_case.stl" />
       </geometry>
       <material name="v7_sensor">
-        <color rgba="0.96 0.62 0.16 1" />
+        <color rgba="0.12 0.12 0.13 1" />
       </material>
     </visual>
     <collision name="dip_2__dip_2_S1610_case">
@@ -471,13 +543,13 @@
         <mesh filename="meshes/dip_2__dip_2_S1610_case__hull.stl" />
       </geometry>
     </collision>
-    <visual name="dip_2__sensor_pad">
+    <visual name="dip_2__dip_2_S1610_ENVELOPE__sensor_pad">
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="meshes/dip_2__sensor_pad.stl" />
+        <mesh filename="meshes/dip_2__dip_2_S1610_ENVELOPE.stl" />
       </geometry>
       <material name="v7_sensor">
-        <color rgba="0.96 0.62 0.16 1" />
+        <color rgba="0.12 0.12 0.13 1" />
       </material>
     </visual>
     <collision name="middle_pad_sensor">
@@ -486,13 +558,40 @@
         <mesh filename="meshes/dip_2__dip_2_S1610_ENVELOPE__hull.stl" />
       </geometry>
     </collision>
-    <visual name="dip_2__hardware">
+    <visual name="dip_2__dip_2_connector_0__hardware">
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="meshes/dip_2__hardware.stl" />
+        <mesh filename="meshes/dip_2__dip_2_connector_0.stl" />
       </geometry>
       <material name="v7_hand">
-        <color rgba="0.80 0.80 0.78 1" />
+        <color rgba="0.5 0.5 0.5 1" />
+      </material>
+    </visual>
+    <visual name="dip_2__dip_2_connector_1__hardware">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/dip_2__dip_2_connector_1.stl" />
+      </geometry>
+      <material name="v7_hand">
+        <color rgba="0.5 0.5 0.5 1" />
+      </material>
+    </visual>
+    <visual name="dip_2__dip_2_side_head_0__hardware">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/dip_2__dip_2_side_head_0.stl" />
+      </geometry>
+      <material name="v7_hand">
+        <color rgba="0.5 0.5 0.5 1" />
+      </material>
+    </visual>
+    <visual name="dip_2__dip_2_side_head_1__hardware">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/dip_2__dip_2_side_head_1.stl" />
+      </geometry>
+      <material name="v7_hand">
+        <color rgba="0.5 0.5 0.5 1" />
       </material>
     </visual>
   </link>
@@ -502,13 +601,22 @@
       <mass value="0.016" />
       <inertia ixx="0.000003368" ixy="0.000000115" ixz="0" iyy="0.000001556" iyz="0" izz="0.000002863" />
     </inertial>
-    <visual name="fingertip_2__print">
+    <visual name="fingertip_2__fingertip_2_horn__print">
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="meshes/fingertip_2__print.stl" />
+        <mesh filename="meshes/fingertip_2__fingertip_2_horn.stl" />
       </geometry>
       <material name="v7_hand">
-        <color rgba="0.80 0.80 0.78 1" />
+        <color rgba="0.5 0.5 0.5 1" />
+      </material>
+    </visual>
+    <visual name="fingertip_2__fingertip_2_P7__print">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/fingertip_2__fingertip_2_P7.stl" />
+      </geometry>
+      <material name="v7_hand">
+        <color rgba="0.5 0.5 0.5 1" />
       </material>
     </visual>
     <collision name="fingertip_2__fingertip_2_horn">
@@ -523,13 +631,13 @@
         <mesh filename="meshes/fingertip_2__fingertip_2_P7__hull.stl" />
       </geometry>
     </collision>
-    <visual name="fingertip_2__sensor_tip">
+    <visual name="fingertip_2__fingertip_2_S2015_0__sensor_tip">
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="meshes/fingertip_2__sensor_tip.stl" />
+        <mesh filename="meshes/fingertip_2__fingertip_2_S2015_0.stl" />
       </geometry>
       <material name="v7_sensor">
-        <color rgba="0.96 0.62 0.16 1" />
+        <color rgba="0.12 0.12 0.13 1" />
       </material>
     </visual>
     <collision name="middle_tip_sensor">
@@ -538,13 +646,13 @@
         <mesh filename="meshes/fingertip_2__fingertip_2_S2015_0__hull.stl" />
       </geometry>
     </collision>
-    <visual name="fingertip_2__sensor_body">
+    <visual name="fingertip_2__fingertip_2_S2015_1__sensor_body">
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="meshes/fingertip_2__sensor_body.stl" />
+        <mesh filename="meshes/fingertip_2__fingertip_2_S2015_1.stl" />
       </geometry>
       <material name="v7_sensor">
-        <color rgba="0.96 0.62 0.16 1" />
+        <color rgba="0.12 0.12 0.13 1" />
       </material>
     </visual>
     <collision name="fingertip_2__fingertip_2_S2015_1">
@@ -593,7 +701,7 @@
         <mesh filename="../meshes/visual/mcp_joint.obj" />
       </geometry>
       <material name="v7_hand">
-        <color rgba="0.80 0.80 0.78 1" />
+        <color rgba="0.5 0.5 0.5 1" />
       </material>
     </visual>
     <collision>
@@ -645,7 +753,7 @@
         <mesh filename="../meshes/visual/pip.obj" />
       </geometry>
       <material name="v7_hand">
-        <color rgba="0.80 0.80 0.78 1" />
+        <color rgba="0.5 0.5 0.5 1" />
       </material>
     </visual>
     <collision>
@@ -666,13 +774,31 @@
       <mass value="0.037" />
       <inertia ixx="0.000005542" ixy="-0.000000607" ixz="-0.000000017" iyy="0.000005727" iyz="-0.000000023" izz="0.000006682" />
     </inertial>
-    <visual name="dip_3__print">
+    <visual name="dip_3__dip_3_proximal_horn__print">
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="meshes/dip_3__print.stl" />
+        <mesh filename="meshes/dip_3__dip_3_proximal_horn.stl" />
       </geometry>
       <material name="v7_hand">
-        <color rgba="0.80 0.80 0.78 1" />
+        <color rgba="0.5 0.5 0.5 1" />
+      </material>
+    </visual>
+    <visual name="dip_3__dip_3_P7_spacer__print">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/dip_3__dip_3_P7_spacer.stl" />
+      </geometry>
+      <material name="v7_hand">
+        <color rgba="0.5 0.5 0.5 1" />
+      </material>
+    </visual>
+    <visual name="dip_3__dip_3_P7_carrier__print">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/dip_3__dip_3_P7_carrier.stl" />
+      </geometry>
+      <material name="v7_hand">
+        <color rgba="0.5 0.5 0.5 1" />
       </material>
     </visual>
     <collision name="dip_3__dip_3_proximal_horn">
@@ -693,13 +819,13 @@
         <mesh filename="meshes/dip_3__dip_3_P7_carrier__hull.stl" />
       </geometry>
     </collision>
-    <visual name="dip_3__motor">
+    <visual name="dip_3__dip_3_distal_motor_plus4mm__motor">
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="meshes/dip_3__motor.stl" />
+        <mesh filename="meshes/dip_3__dip_3_distal_motor_plus4mm.stl" />
       </geometry>
       <material name="v7_hand">
-        <color rgba="0.80 0.80 0.78 1" />
+        <color rgba="0.5 0.5 0.5 1" />
       </material>
     </visual>
     <collision name="dip_3__dip_3_distal_motor_plus4mm">
@@ -708,13 +834,13 @@
         <mesh filename="meshes/dip_3__dip_3_distal_motor_plus4mm__hull.stl" />
       </geometry>
     </collision>
-    <visual name="dip_3__sensor_body">
+    <visual name="dip_3__dip_3_S1610_case__sensor_body">
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="meshes/dip_3__sensor_body.stl" />
+        <mesh filename="meshes/dip_3__dip_3_S1610_case.stl" />
       </geometry>
       <material name="v7_sensor">
-        <color rgba="0.96 0.62 0.16 1" />
+        <color rgba="0.12 0.12 0.13 1" />
       </material>
     </visual>
     <collision name="dip_3__dip_3_S1610_case">
@@ -723,13 +849,13 @@
         <mesh filename="meshes/dip_3__dip_3_S1610_case__hull.stl" />
       </geometry>
     </collision>
-    <visual name="dip_3__sensor_pad">
+    <visual name="dip_3__dip_3_S1610_ENVELOPE__sensor_pad">
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="meshes/dip_3__sensor_pad.stl" />
+        <mesh filename="meshes/dip_3__dip_3_S1610_ENVELOPE.stl" />
       </geometry>
       <material name="v7_sensor">
-        <color rgba="0.96 0.62 0.16 1" />
+        <color rgba="0.12 0.12 0.13 1" />
       </material>
     </visual>
     <collision name="ring_pad_sensor">
@@ -738,13 +864,40 @@
         <mesh filename="meshes/dip_3__dip_3_S1610_ENVELOPE__hull.stl" />
       </geometry>
     </collision>
-    <visual name="dip_3__hardware">
+    <visual name="dip_3__dip_3_connector_0__hardware">
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="meshes/dip_3__hardware.stl" />
+        <mesh filename="meshes/dip_3__dip_3_connector_0.stl" />
       </geometry>
       <material name="v7_hand">
-        <color rgba="0.80 0.80 0.78 1" />
+        <color rgba="0.5 0.5 0.5 1" />
+      </material>
+    </visual>
+    <visual name="dip_3__dip_3_connector_1__hardware">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/dip_3__dip_3_connector_1.stl" />
+      </geometry>
+      <material name="v7_hand">
+        <color rgba="0.5 0.5 0.5 1" />
+      </material>
+    </visual>
+    <visual name="dip_3__dip_3_side_head_0__hardware">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/dip_3__dip_3_side_head_0.stl" />
+      </geometry>
+      <material name="v7_hand">
+        <color rgba="0.5 0.5 0.5 1" />
+      </material>
+    </visual>
+    <visual name="dip_3__dip_3_side_head_1__hardware">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/dip_3__dip_3_side_head_1.stl" />
+      </geometry>
+      <material name="v7_hand">
+        <color rgba="0.5 0.5 0.5 1" />
       </material>
     </visual>
   </link>
@@ -754,13 +907,22 @@
       <mass value="0.016" />
       <inertia ixx="0.000003368" ixy="0.000000115" ixz="0" iyy="0.000001556" iyz="0" izz="0.000002863" />
     </inertial>
-    <visual name="fingertip_3__print">
+    <visual name="fingertip_3__fingertip_3_horn__print">
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="meshes/fingertip_3__print.stl" />
+        <mesh filename="meshes/fingertip_3__fingertip_3_horn.stl" />
       </geometry>
       <material name="v7_hand">
-        <color rgba="0.80 0.80 0.78 1" />
+        <color rgba="0.5 0.5 0.5 1" />
+      </material>
+    </visual>
+    <visual name="fingertip_3__fingertip_3_P7__print">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/fingertip_3__fingertip_3_P7.stl" />
+      </geometry>
+      <material name="v7_hand">
+        <color rgba="0.5 0.5 0.5 1" />
       </material>
     </visual>
     <collision name="fingertip_3__fingertip_3_horn">
@@ -775,13 +937,13 @@
         <mesh filename="meshes/fingertip_3__fingertip_3_P7__hull.stl" />
       </geometry>
     </collision>
-    <visual name="fingertip_3__sensor_tip">
+    <visual name="fingertip_3__fingertip_3_S2015_0__sensor_tip">
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="meshes/fingertip_3__sensor_tip.stl" />
+        <mesh filename="meshes/fingertip_3__fingertip_3_S2015_0.stl" />
       </geometry>
       <material name="v7_sensor">
-        <color rgba="0.96 0.62 0.16 1" />
+        <color rgba="0.12 0.12 0.13 1" />
       </material>
     </visual>
     <collision name="ring_tip_sensor">
@@ -790,13 +952,13 @@
         <mesh filename="meshes/fingertip_3__fingertip_3_S2015_0__hull.stl" />
       </geometry>
     </collision>
-    <visual name="fingertip_3__sensor_body">
+    <visual name="fingertip_3__fingertip_3_S2015_1__sensor_body">
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="meshes/fingertip_3__sensor_body.stl" />
+        <mesh filename="meshes/fingertip_3__fingertip_3_S2015_1.stl" />
       </geometry>
       <material name="v7_sensor">
-        <color rgba="0.96 0.62 0.16 1" />
+        <color rgba="0.12 0.12 0.13 1" />
       </material>
     </visual>
     <collision name="fingertip_3__fingertip_3_S2015_1">
@@ -845,7 +1007,7 @@
         <mesh filename="../meshes/visual/pip.obj" />
       </geometry>
       <material name="v7_hand">
-        <color rgba="0.80 0.80 0.78 1" />
+        <color rgba="0.5 0.5 0.5 1" />
       </material>
     </visual>
     <collision>
@@ -867,7 +1029,7 @@
         <mesh filename="../meshes/visual/thumb_pip.obj" />
       </geometry>
       <material name="v7_hand">
-        <color rgba="0.80 0.80 0.78 1" />
+        <color rgba="0.5 0.5 0.5 1" />
       </material>
     </visual>
     <collision>
@@ -901,7 +1063,7 @@
         <mesh filename="../meshes/visual/thumb_dip.obj" />
       </geometry>
       <material name="v7_hand">
-        <color rgba="0.80 0.80 0.78 1" />
+        <color rgba="0.5 0.5 0.5 1" />
       </material>
     </visual>
     <collision>
@@ -946,13 +1108,13 @@
       <mass value="0.049" />
       <inertia ixx="0.000020372" ixy="-0.000000489" ixz="-0.00000003" iyy="0.000004336" iyz="-0.000000097" izz="0.000019845" />
     </inertial>
-    <visual name="thumb_fingertip__motor">
+    <visual name="thumb_fingertip__STOCK_tip_side_motor_NOT_PRINT__motor">
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="meshes/thumb_fingertip__motor.stl" />
+        <mesh filename="meshes/thumb_fingertip__STOCK_tip_side_motor_NOT_PRINT.stl" />
       </geometry>
       <material name="v7_hand">
-        <color rgba="0.80 0.80 0.78 1" />
+        <color rgba="0.5 0.5 0.5 1" />
       </material>
     </visual>
     <collision name="thumb_fingertip__STOCK_tip_side_motor_NOT_PRINT">
@@ -961,13 +1123,13 @@
         <mesh filename="meshes/thumb_fingertip__STOCK_tip_side_motor_NOT_PRINT__hull.stl" />
       </geometry>
     </collision>
-    <visual name="thumb_fingertip__tpu">
+    <visual name="thumb_fingertip__T4_tip_PRINT_TPU__tpu">
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="meshes/thumb_fingertip__tpu.stl" />
+        <mesh filename="meshes/thumb_fingertip__T4_tip_PRINT_TPU.stl" />
       </geometry>
       <material name="v7_hand">
-        <color rgba="0.80 0.80 0.78 1" />
+        <color rgba="0.5 0.5 0.5 1" />
       </material>
     </visual>
     <collision name="thumb_fingertip__T4_tip_PRINT_TPU">
@@ -976,13 +1138,22 @@
         <mesh filename="meshes/thumb_fingertip__T4_tip_PRINT_TPU__hull.stl" />
       </geometry>
     </collision>
-    <visual name="thumb_fingertip__sensor_body">
+    <visual name="thumb_fingertip__S1610_case_REFERENCE__sensor_body">
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="meshes/thumb_fingertip__sensor_body.stl" />
+        <mesh filename="meshes/thumb_fingertip__S1610_case_REFERENCE.stl" />
       </geometry>
       <material name="v7_sensor">
-        <color rgba="0.96 0.62 0.16 1" />
+        <color rgba="0.12 0.12 0.13 1" />
+      </material>
+    </visual>
+    <visual name="thumb_fingertip__S2015_1_PURCHASED__sensor_body">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/thumb_fingertip__S2015_1_PURCHASED.stl" />
+      </geometry>
+      <material name="v7_sensor">
+        <color rgba="0.12 0.12 0.13 1" />
       </material>
     </visual>
     <collision name="thumb_fingertip__S1610_case_REFERENCE">
@@ -997,13 +1168,13 @@
         <mesh filename="meshes/thumb_fingertip__S2015_1_PURCHASED__hull.stl" />
       </geometry>
     </collision>
-    <visual name="thumb_fingertip__sensor_pad">
+    <visual name="thumb_fingertip__S1610_cap_REFERENCE__sensor_pad">
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="meshes/thumb_fingertip__sensor_pad.stl" />
+        <mesh filename="meshes/thumb_fingertip__S1610_cap_REFERENCE.stl" />
       </geometry>
       <material name="v7_sensor">
-        <color rgba="0.96 0.62 0.16 1" />
+        <color rgba="0.12 0.12 0.13 1" />
       </material>
     </visual>
     <collision name="thumb_pad_sensor">
@@ -1012,13 +1183,13 @@
         <mesh filename="meshes/thumb_fingertip__S1610_cap_REFERENCE__hull.stl" />
       </geometry>
     </collision>
-    <visual name="thumb_fingertip__sensor_tip">
+    <visual name="thumb_fingertip__S2015_0_PURCHASED__sensor_tip">
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="meshes/thumb_fingertip__sensor_tip.stl" />
+        <mesh filename="meshes/thumb_fingertip__S2015_0_PURCHASED.stl" />
       </geometry>
       <material name="v7_sensor">
-        <color rgba="0.96 0.62 0.16 1" />
+        <color rgba="0.12 0.12 0.13 1" />
       </material>
     </visual>
     <collision name="thumb_tip_sensor">
@@ -1027,22 +1198,49 @@
         <mesh filename="meshes/thumb_fingertip__S2015_0_PURCHASED__hull.stl" />
       </geometry>
     </collision>
-    <visual name="thumb_fingertip__hardware">
+    <visual name="thumb_fingertip__pad_connector_0_APPROX__hardware">
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="meshes/thumb_fingertip__hardware.stl" />
+        <mesh filename="meshes/thumb_fingertip__pad_connector_0_APPROX.stl" />
       </geometry>
       <material name="v7_hand">
-        <color rgba="0.80 0.80 0.78 1" />
+        <color rgba="0.5 0.5 0.5 1" />
       </material>
     </visual>
-    <visual name="thumb_fingertip__print">
+    <visual name="thumb_fingertip__pad_connector_1_APPROX__hardware">
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="meshes/thumb_fingertip__print.stl" />
+        <mesh filename="meshes/thumb_fingertip__pad_connector_1_APPROX.stl" />
       </geometry>
       <material name="v7_hand">
-        <color rgba="0.80 0.80 0.78 1" />
+        <color rgba="0.5 0.5 0.5 1" />
+      </material>
+    </visual>
+    <visual name="thumb_fingertip__pad_M1_4_head_0_REF__hardware">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/thumb_fingertip__pad_M1_4_head_0_REF.stl" />
+      </geometry>
+      <material name="v7_hand">
+        <color rgba="0.5 0.5 0.5 1" />
+      </material>
+    </visual>
+    <visual name="thumb_fingertip__pad_M1_4_head_1_REF__hardware">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/thumb_fingertip__pad_M1_4_head_1_REF.stl" />
+      </geometry>
+      <material name="v7_hand">
+        <color rgba="0.5 0.5 0.5 1" />
+      </material>
+    </visual>
+    <visual name="thumb_fingertip__V7_saddle_PRINT_PLA__print">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/thumb_fingertip__V7_saddle_PRINT_PLA.stl" />
+      </geometry>
+      <material name="v7_hand">
+        <color rgba="0.5 0.5 0.5 1" />
       </material>
     </visual>
     <collision name="thumb_fingertip__V7_saddle_PRINT_PLA">
@@ -1091,21 +1289,21 @@
   <joint name="thumb_tip" type="fixed">
     <parent link="thumb_fingertip" />
     <child link="thumb_tip_head" />
-    <origin rpy="0 0 0" xyz="0.00000 -0.06227 -0.01557" />
+    <origin rpy="0 0 0" xyz="0.00000 -0.06250 -0.01562" />
   </joint>
   <joint name="index_tip" type="fixed">
     <parent link="fingertip" />
     <child link="index_tip_head" />
-    <origin rpy="0 0 0" xyz="0.00000 -0.04948 0.01546" />
+    <origin rpy="0 0 0" xyz="0.00000 -0.04976 0.01555" />
   </joint>
   <joint name="middle_tip" type="fixed">
     <parent link="fingertip_2" />
     <child link="middle_tip_head" />
-    <origin rpy="0 0 0" xyz="0.00000 -0.04959 0.01550" />
+    <origin rpy="0 0 0" xyz="0.00000 -0.04986 0.01558" />
   </joint>
   <joint name="ring_tip" type="fixed">
     <parent link="fingertip_3" />
     <child link="ring_tip_head" />
-    <origin rpy="0 0 0" xyz="0.00000 -0.04960 0.01550" />
+    <origin rpy="0 0 0" xyz="0.00000 -0.04988 0.01559" />
   </joint>
 </robot>
