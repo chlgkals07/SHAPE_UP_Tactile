@@ -92,10 +92,11 @@ def mesh_step(step: Path, keep=None, size_max: float = 3.0, size_min: float = 0.
     gmsh.model.occ.importShapes(str(step))
     gmsh.model.occ.synchronize()
     if keep is not None:
+        # Hide the other solids and mesh only what is visible (occ.remove on this STEP stalls).
         drop = [(3, t) for _, t in gmsh.model.getEntities(3)
                 if not keep(gmsh.model.getEntityName(3, t).split("/")[-1])]
-        gmsh.model.occ.remove(drop, recursive=True)
-        gmsh.model.occ.synchronize()
+        gmsh.model.setVisibility(drop, 0, recursive=True)
+        gmsh.option.setNumber("Mesh.MeshOnlyVisible", 1)
     gmsh.option.setNumber("Mesh.MeshSizeMin", size_min)
     gmsh.option.setNumber("Mesh.MeshSizeMax", size_max)
     gmsh.option.setNumber("Mesh.MeshSizeFromCurvature", per_2pi)
@@ -106,6 +107,8 @@ def mesh_step(step: Path, keep=None, size_max: float = 3.0, size_min: float = 0.
     parts = {}
     for _, tag in gmsh.model.getEntities(3):
         name = gmsh.model.getEntityName(3, tag).split("/")[-1]
+        if keep is not None and not keep(name):
+            continue
         vertices, faces, index = [], [], {}
         for _, surf in gmsh.model.getBoundary([(3, tag)], oriented=False):
             node_tags, coords, _ = gmsh.model.mesh.getNodes(2, surf, includeBoundary=True)
