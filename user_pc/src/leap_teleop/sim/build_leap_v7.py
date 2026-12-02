@@ -13,10 +13,10 @@ How it works
 3. Kinematics = dex-urdf LEAP, except joints 3/7/11 (DIP -> fingertip): +4 mm, because the
    distal motors are the "+4 mm" version. Measured on the CAD: the fingertip horns sit
    4.2 +/- 0.3 mm further out than in the URDF; the thumb matches the URDF.
-4. Each part goes to its URDF link (by name), is moved into that link's frame at q = 0 and
-   decimated for display. Collision: the dex-urdf boxes for unchanged links; convex hulls of
-   the CAD parts for the changed links (dip*, fingertip*, thumb_fingertip). Paxini sensing
-   parts get named collision geoms (<digit>_tip_sensor, <digit>_pad_sensor).
+4. Links the V7 did not change (palm, MCP, PIP, thumb base/pip/dip) keep the dex-urdf meshes
+   and boxes. For the changed links (dip*, fingertip*, thumb_fingertip) every CAD part is moved
+   into the link frame at q = 0, lightly decimated for display, and collides as its convex
+   hull. Paxini sensing parts get named collision geoms (<digit>_tip_sensor, <digit>_pad_sensor).
 5. *_tip_head (the fingertip point the IK uses) moves to the new fingertip ends.
 """
 
@@ -269,18 +269,24 @@ def build(step: Path, out_dir: Path = OUT_DIR, cache: Path | None = None, log=pr
 
     report = {"translation_mm": t_mm.tolist(), "stock_residual_mm": residual,
               "distal_plus_mm": DISTAL_PLUS_M * 1000, "links": {}, "tip_heads": {}}
+    # Unchanged links keep the dex-urdf meshes (clean, light); point them at user_pc/assets/meshes.
+    for mesh in root.iter("mesh"):
+        if mesh.get("filename", "").startswith("meshes/"):
+            mesh.set("filename", "../" + mesh.get("filename"))
     for link, roles in by_link.items():
+        if link not in CHANGED_LINKS:
+            continue
         el = links[link]
         for child in list(el):
-            if child.tag == "visual" or (child.tag == "collision" and link in CHANGED_LINKS):
+            if child.tag in ("visual", "collision"):
                 el.remove(child)
         report["links"][link] = {}
         for role, items in roles.items():
             v = np.concatenate([it[1] for it in items])
             offsets = np.cumsum([0] + [len(it[1]) for it in items[:-1]])
             f = np.concatenate([it[2] + o for it, o in zip(items, offsets)])
-            target = (3000 if role.startswith("sensor") else 600 if role == "hardware"
-                      else 12000 if link == "palm_lower" else 6000)
+            target = {"sensor_tip": 8000, "sensor_pad": 8000, "sensor_body": 4000,
+                      "hardware": 1000, "motor": 15000}.get(role, 30000)
             vd, fd = decimate(v, f, target)
             mesh_name = f"{link}__{role}.stl"
             write_stl(out_dir / "meshes" / mesh_name, vd, fd)

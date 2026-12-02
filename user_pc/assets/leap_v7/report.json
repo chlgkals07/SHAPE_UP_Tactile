@@ -14,13 +14,13 @@
      "dip_P7_spacer",
      "dip_P7_carrier"
     ],
-    "faces": 6000
+    "faces": 28852
    },
    "motor": {
     "parts": [
      "dip_distal_motor_plus4mm"
     ],
-    "faces": 5998
+    "faces": 15000
    },
    "sensor_body": {
     "parts": [
@@ -44,57 +44,25 @@
     "faces": 298
    }
   },
-  "mcp_joint": {
-   "print": {
-    "parts": [
-     "mcp_joint"
-    ],
-    "faces": 6000
-   }
-  },
-  "mcp_joint_2": {
-   "print": {
-    "parts": [
-     "mcp_joint_2"
-    ],
-    "faces": 6000
-   }
-  },
   "fingertip_2": {
    "print": {
     "parts": [
      "fingertip_2_horn",
      "fingertip_2_P7"
     ],
-    "faces": 6000
+    "faces": 29482
    },
    "sensor_tip": {
     "parts": [
      "fingertip_2_S2015_0"
     ],
-    "faces": 3000
+    "faces": 8000
    },
    "sensor_body": {
     "parts": [
      "fingertip_2_S2015_1"
     ],
     "faces": 44
-   }
-  },
-  "thumb_temp_base": {
-   "motor": {
-    "parts": [
-     "pip_4"
-    ],
-    "faces": 5998
-   }
-  },
-  "pip_2": {
-   "motor": {
-    "parts": [
-     "pip_2"
-    ],
-    "faces": 6000
    }
   },
   "dip_3": {
@@ -104,13 +72,13 @@
      "dip_3_P7_spacer",
      "dip_3_P7_carrier"
     ],
-    "faces": 6000
+    "faces": 28836
    },
    "motor": {
     "parts": [
      "dip_3_distal_motor_plus4mm"
     ],
-    "faces": 5998
+    "faces": 15000
    },
    "sensor_body": {
     "parts": [
@@ -134,27 +102,19 @@
     "faces": 300
    }
   },
-  "palm_lower": {
-   "print": {
-    "parts": [
-     "palm_lower"
-    ],
-    "faces": 12000
-   }
-  },
   "fingertip_3": {
    "print": {
     "parts": [
      "fingertip_3_horn",
      "fingertip_3_P7"
     ],
-    "faces": 5998
+    "faces": 29548
    },
    "sensor_tip": {
     "parts": [
      "fingertip_3_S2015_0"
     ],
-    "faces": 2998
+    "faces": 8000
    },
    "sensor_body": {
     "parts": [
@@ -169,13 +129,13 @@
      "fingertip_horn",
      "fingertip_P7"
     ],
-    "faces": 5998
+    "faces": 29548
    },
    "sensor_tip": {
     "parts": [
      "fingertip_S2015_0"
     ],
-    "faces": 3000
+    "faces": 8000
    },
    "sensor_body": {
     "parts": [
@@ -191,13 +151,13 @@
      "dip_2_P7_spacer",
      "dip_2_P7_carrier"
     ],
-    "faces": 6000
+    "faces": 28912
    },
    "motor": {
     "parts": [
      "dip_2_distal_motor_plus4mm"
     ],
-    "faces": 6000
+    "faces": 15000
    },
    "sensor_body": {
     "parts": [
@@ -221,58 +181,18 @@
     "faces": 308
    }
   },
-  "pip": {
-   "motor": {
-    "parts": [
-     "pip"
-    ],
-    "faces": 5998
-   }
-  },
-  "thumb_pip": {
-   "print": {
-    "parts": [
-     "thumb_pip"
-    ],
-    "faces": 5998
-   }
-  },
-  "pip_3": {
-   "motor": {
-    "parts": [
-     "pip_3"
-    ],
-    "faces": 5998
-   }
-  },
-  "mcp_joint_3": {
-   "print": {
-    "parts": [
-     "mcp_joint_3"
-    ],
-    "faces": 6000
-   }
-  },
-  "thumb_dip": {
-   "motor": {
-    "parts": [
-     "thumb_dip_STOCK"
-    ],
-    "faces": 6000
-   }
-  },
   "thumb_fingertip": {
    "motor": {
     "parts": [
      "STOCK_tip_side_motor_NOT_PRINT"
     ],
-    "faces": 5998
+    "faces": 15000
    },
    "tpu": {
     "parts": [
      "T4_tip_PRINT_TPU"
     ],
-    "faces": 5998
+    "faces": 12444
    },
    "sensor_body": {
     "parts": [
@@ -291,7 +211,7 @@
     "parts": [
      "S2015_0_PURCHASED"
     ],
-    "faces": 3000
+    "faces": 8000
    },
    "hardware": {
     "parts": [

@@ -7,6 +7,12 @@
     <origin xyz="0 0.038 0.098" rpy="0 -1.57079 0" />
   </joint>
   <link name="palm_lower">
+    <visual>
+      <origin xyz="-0.0200 0.02575 -0.0347" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="../meshes/visual/palm_lower.obj" />
+      </geometry>
+    </visual>
     <collision>
       <origin xyz="-0.009 0.008 -0.011" rpy="0 0 0" />
       <geometry>
@@ -72,17 +78,14 @@
       <mass value="0.237" />
       <inertia ixx="0.000354094" ixy="-0.000001193" ixz="-0.000002445" iyy="0.000260915" iyz="-0.000002905" izz="0.000529257" />
     </inertial>
-    <visual name="palm_lower__print">
-      <origin xyz="0 0 0" rpy="0 0 0" />
-      <geometry>
-        <mesh filename="meshes/palm_lower__print.stl" />
-      </geometry>
-      <material name="v7_print">
-        <color rgba="0.92 0.92 0.9 1" />
-      </material>
-    </visual>
   </link>
   <link name="mcp_joint">
+    <visual>
+      <origin xyz="0.0084 0.0077 0.01465" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="../meshes/visual/mcp_joint.obj" />
+      </geometry>
+    </visual>
     <collision>
       <origin xyz="0 0.018 0.0147" rpy="0 0 0" />
       <geometry>
@@ -124,17 +127,14 @@
       <mass value="0.044" />
       <inertia ixx="0.000011499" ixy="0.000003049" ixz="0.000000121" iyy="0.000007796" iyz="0.000000112" izz="0.000014759" />
     </inertial>
-    <visual name="mcp_joint__print">
-      <origin xyz="0 0 0" rpy="0 0 0" />
-      <geometry>
-        <mesh filename="meshes/mcp_joint__print.stl" />
-      </geometry>
-      <material name="v7_print">
-        <color rgba="0.92 0.92 0.9 1" />
-      </material>
-    </visual>
   </link>
   <link name="pip">
+    <visual>
+      <origin xyz="0.0096 0.0002 0.0007" rpy="-1.57079 -1.57079 0" />
+      <geometry>
+        <mesh filename="../meshes/visual/pip.obj" />
+      </geometry>
+    </visual>
     <collision>
       <origin xyz="0.0075 -0.0002 -0.011" rpy="0 0 0" />
       <geometry>
@@ -146,15 +146,6 @@
       <mass value="0.032" />
       <inertia ixx="0.000004798" ixy="0.000000012" ixz="0.000000004" iyy="0.000002862" iyz="0.000000011" izz="0.000004234" />
     </inertial>
-    <visual name="pip__motor">
-      <origin xyz="0 0 0" rpy="0 0 0" />
-      <geometry>
-        <mesh filename="meshes/pip__motor.stl" />
-      </geometry>
-      <material name="v7_motor">
-        <color rgba="0.18 0.18 0.19 1" />
-      </material>
-    </visual>
   </link>
   <link name="dip">
     <inertial>
@@ -335,6 +326,12 @@
     <joint_properties friction="0.0" />
   </joint>
   <link name="mcp_joint_2">
+    <visual>
+      <origin xyz="0.0084 0.0077 0.01465" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="../meshes/visual/mcp_joint.obj" />
+      </geometry>
+    </visual>
     <collision>
       <origin xyz="0 0.018 0.0147" rpy="0 0 0" />
       <geometry>
@@ -376,17 +373,14 @@
       <mass value="0.044" />
       <inertia ixx="0.000011499" ixy="0.000003049" ixz="0.000000121" iyy="0.000007796" iyz="0.000000112" izz="0.000014759" />
     </inertial>
-    <visual name="mcp_joint_2__print">
-      <origin xyz="0 0 0" rpy="0 0 0" />
-      <geometry>
-        <mesh filename="meshes/mcp_joint_2__print.stl" />
-      </geometry>
-      <material name="v7_print">
-        <color rgba="0.92 0.92 0.9 1" />
-      </material>
-    </visual>
   </link>
   <link name="pip_2">
+    <visual>
+      <origin xyz="0.0096 0.0003 0.0007" rpy="-1.57079 -1.57079 0" />
+      <geometry>
+        <mesh filename="../meshes/visual/pip.obj" />
+      </geometry>
+    </visual>
     <collision>
       <origin xyz="0.0075 -0.0002 -0.011" rpy="0 0 0" />
       <geometry>
@@ -398,15 +392,6 @@
       <mass value="0.032" />
       <inertia ixx="0.000004798" ixy="0.000000012" ixz="0.000000004" iyy="0.000002862" iyz="0.000000011" izz="0.000004234" />
     </inertial>
-    <visual name="pip_2__motor">
-      <origin xyz="0 0 0" rpy="0 0 0" />
-      <geometry>
-        <mesh filename="meshes/pip_2__motor.stl" />
-      </geometry>
-      <material name="v7_motor">
-        <color rgba="0.18 0.18 0.19 1" />
-      </material>
-    </visual>
   </link>
   <link name="dip_2">
     <inertial>
@@ -587,6 +572,12 @@
     <joint_properties friction="0.0" />
   </joint>
   <link name="mcp_joint_3">
+    <visual>
+      <origin xyz="0.0084 0.0077 0.01465" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="../meshes/visual/mcp_joint.obj" />
+      </geometry>
+    </visual>
     <collision>
       <origin xyz="0 0.018 0.0147" rpy="0 0 0" />
       <geometry>
@@ -628,17 +619,14 @@
       <mass value="0.044" />
       <inertia ixx="0.000011499" ixy="0.000003049" ixz="0.000000121" iyy="0.000007796" iyz="0.000000112" izz="0.000014759" />
     </inertial>
-    <visual name="mcp_joint_3__print">
-      <origin xyz="0 0 0" rpy="0 0 0" />
-      <geometry>
-        <mesh filename="meshes/mcp_joint_3__print.stl" />
-      </geometry>
-      <material name="v7_print">
-        <color rgba="0.92 0.92 0.9 1" />
-      </material>
-    </visual>
   </link>
   <link name="pip_3">
+    <visual>
+      <origin xyz="0.0096 0.0003 0.0007" rpy="-1.57079 -1.57079 0" />
+      <geometry>
+        <mesh filename="../meshes/visual/pip.obj" />
+      </geometry>
+    </visual>
     <collision>
       <origin xyz="0.0075 -0.0002 -0.011" rpy="0 0 0" />
       <geometry>
@@ -650,15 +638,6 @@
       <mass value="0.032" />
       <inertia ixx="0.000004798" ixy="0.000000012" ixz="0.000000004" iyy="0.000002862" iyz="0.000000011" izz="0.000004234" />
     </inertial>
-    <visual name="pip_3__motor">
-      <origin xyz="0 0 0" rpy="0 0 0" />
-      <geometry>
-        <mesh filename="meshes/pip_3__motor.stl" />
-      </geometry>
-      <material name="v7_motor">
-        <color rgba="0.18 0.18 0.19 1" />
-      </material>
-    </visual>
   </link>
   <link name="dip_3">
     <inertial>
@@ -839,6 +818,12 @@
     <joint_properties friction="0.0" />
   </joint>
   <link name="thumb_temp_base">
+    <visual>
+      <origin xyz="-0.0053 0.0003 0.00078" rpy="-1.57079 -1.57079 0" />
+      <geometry>
+        <mesh filename="../meshes/visual/pip.obj" />
+      </geometry>
+    </visual>
     <collision>
       <origin xyz="0.0075 -0.0002 -0.011" rpy="0 0 0" />
       <geometry>
@@ -850,17 +835,14 @@
       <mass value="0.032" />
       <inertia ixx="0.000004798" ixy="0.000000012" ixz="0.000000004" iyy="0.000002862" iyz="0.000000011" izz="0.000004234" />
     </inertial>
-    <visual name="thumb_temp_base__motor">
-      <origin xyz="0 0 0" rpy="0 0 0" />
-      <geometry>
-        <mesh filename="meshes/thumb_temp_base__motor.stl" />
-      </geometry>
-      <material name="v7_motor">
-        <color rgba="0.18 0.18 0.19 1" />
-      </material>
-    </visual>
   </link>
   <link name="thumb_pip">
+    <visual>
+      <origin xyz="0.01196 0 -0.0158" rpy="1.57079 0 0" />
+      <geometry>
+        <mesh filename="../meshes/visual/thumb_pip.obj" />
+      </geometry>
+    </visual>
     <collision>
       <origin xyz="0 0 -0.0015" rpy="0 0 0" />
       <geometry>
@@ -884,17 +866,14 @@
       <mass value="0.003" />
       <inertia ixx="0.000000593" ixy="0" ixz="0" iyy="0.000000549" iyz="0" izz="0.000000224" />
     </inertial>
-    <visual name="thumb_pip__print">
-      <origin xyz="0 0 0" rpy="0 0 0" />
-      <geometry>
-        <mesh filename="meshes/thumb_pip__print.stl" />
-      </geometry>
-      <material name="v7_print">
-        <color rgba="0.92 0.92 0.9 1" />
-      </material>
-    </visual>
   </link>
   <link name="thumb_dip">
+    <visual>
+      <origin xyz="0.0439 0.0579 -0.0086" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="../meshes/visual/thumb_dip.obj" />
+      </geometry>
+    </visual>
     <collision>
       <origin xyz="0 0.0105 -0.014" rpy="0 0 0" />
       <geometry>
@@ -930,15 +909,6 @@
       <mass value="0.038" />
       <inertia ixx="0.000008474" ixy="0.000000241" ixz="0.000000026" iyy="0.000003841" iyz="0.000000025" izz="0.000007679" />
     </inertial>
-    <visual name="thumb_dip__motor">
-      <origin xyz="0 0 0" rpy="0 0 0" />
-      <geometry>
-        <mesh filename="meshes/thumb_dip__motor.stl" />
-      </geometry>
-      <material name="v7_motor">
-        <color rgba="0.18 0.18 0.19 1" />
-      </material>
-    </visual>
   </link>
   <link name="thumb_fingertip">
     <inertial>

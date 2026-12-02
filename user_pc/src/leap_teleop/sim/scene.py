@@ -69,8 +69,8 @@ def build_scene(gravity: bool = False, fetch: bool = True, hand: str = "dex"):
     import mujoco
 
     urdf = HANDS[hand]
-    if hand == "dex" and fetch:
-        fetch_meshes()
+    if fetch:
+        fetch_meshes()  # v7 reuses the dex-urdf meshes for its unchanged links
     if not urdf.is_file():
         raise FileNotFoundError(f"{urdf} missing (v7: python3 -m leap_teleop.sim.build_leap_v7)")
     spec = mujoco.MjSpec.from_string(leap_mjcf_from_urdf(urdf))
