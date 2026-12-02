@@ -7,3 +7,5 @@ config/hardware_motors*.yaml
 !config/hardware_motors.example.yaml
 config/manus_calibration.yaml
 logs/
+assets/meshes/
+sim_out/
