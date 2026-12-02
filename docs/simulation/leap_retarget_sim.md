@@ -1,82 +1,103 @@
-# LEAP 리타게팅 시뮬레이션 (MuJoCo, 오프라인)
+# LEAP 리타게팅 테스트 공간 (MuJoCo)
 
-가짜 사람 손 → **실제 텔레옵 리타게터**(`ManusLeapRetargeter`, `leap_manus`가 쓰는 것) → MuJoCo LEAP Hand.
-하드웨어, ROS, 글러브 없이 돌아간다. 목적은 텔레옵이 안 될 때 원인을 층으로 나누는 것이다.
+사람 손을 움직이면 **실제 텔레옵 리타게터**(`ManusLeapRetargeter`, `leap_manus`가 쓰는 것)가 LEAP Hand를 움직이는 MuJoCo 장면.
+하드웨어·ROS·글러브 없이 돌아간다. 두 가지로 쓴다.
 
-| 층 | 입력 | 잘 되면 | 안 되면 |
-|---|---|---|---|
-| ② 리타게팅 알고리즘 | 완벽한 가짜 손 (`--gap-mm 0`, 핀치에서 손끝이 정확히 닿음) | 알고리즘은 정상 | **코드/설계 문제** |
-| ③ 글러브처럼 틀린 입력 | 가짜 손 + 핀치 간격 (`--gap-mm 13`, Manus는 실제로 10~35 mm로 잰다) | 글러브 오차에 강함 | 글러브 오차를 따로 다뤄야 함 |
-| ① 로봇 모델 | (다음 단계) 같은 관절각을 시뮬과 실물에 | URDF·영점이 맞음 | 영점/URDF 문제 |
+- **대화형** (`leap_teleop.sim.viewer`): MuJoCo 뷰어에서 사람 손을 슬라이더/키로 움직이며 LEAP가 어떻게 따라오는지 본다. 발표 데모도 이걸로.
+- **배치** (`leap_teleop.sim.run`): 정해진 동작 × 방법을 돌려 영상과 지표 표를 만든다. 리타게터를 바꿀 때 회귀 비교용.
 
-시뮬의 FK는 IK가 쓰는 `leap_teleop.kinematics`와 같다 (같은 URDF, 테스트에서 1e-9 m 이내로 확인).
+목적은 원인 나누기다. **사람 손 입력이 완벽한데도 LEAP가 못 따라가면 리타게터(코드) 문제**, 완벽한 입력에선 되는데 글러브처럼 틀린 입력(`--gap-mm`)에서 무너지면 글러브·캘리브레이션 문제다.
 
 ## 실행
 
 ```bash
 cd user_pc
-pip install -e ".[sim]"            # mujoco, imageio, imageio-ffmpeg
-MUJOCO_GL=egl python3 -m leap_teleop.sim.run                    # 동작 8개 × 방법 3개, 영상 + 지표
-MUJOCO_GL=egl python3 -m leap_teleop.sim.run --gestures pinch_index --methods ik
-python3 -m leap_teleop.sim.run --no-video --gap-mm 13            # 지표만 (MuJoCo 없어도 됨)
+pip install -e ".[sim]"                                   # mujoco, imageio, imageio-ffmpeg
+python3 -m leap_teleop.sim.viewer                          # 대화형 (화면 있는 PC)
+MUJOCO_GL=egl python3 -m leap_teleop.sim.run               # 배치: 동작 8 × 방법 3, 영상 + 지표
+python3 -m leap_teleop.sim.run --no-video --gap-mm 13      # 지표만, 글러브처럼 13 mm 틀린 핀치
 ```
 
-- 처음 실행할 때 LEAP 메시(약 9 MB)를 dex-urdf `f5e7132`에서 `user_pc/assets/meshes/`로 받는다 (gitignore).
-- 화면이 없는 PC·클라우드는 `MUJOCO_GL=egl` (EGL 없으면 `osmesa`). 화면 있는 PC는 생략해도 된다.
-- 결과: `user_pc/sim_out/<동작>__<방법>__gap<mm>.mp4`, `metrics_gap<mm>.json`.
+처음 실행할 때 LEAP 메시(약 9 MB)를 dex-urdf `f5e7132`에서 `user_pc/assets/meshes/`로 받는다 (gitignore). 화면 없는 PC는 `MUJOCO_GL=egl`.
 
-영상은 세 칸이다: **사람 손**(리타게터의 scale만큼 키워 LEAP 검지 MCP에 맞춰 그림) | **LEAP 손바닥 쪽** (노란 공 = 엄지 끝 IK 목표, 주황 = IP 목표) | **LEAP 옆**.
+### 뷰어 조작
 
-## 구성
-
-| 파일 | 하는 일 |
+| 입력 | 동작 |
 |---|---|
-| `src/leap_teleop/sim/human_hand.py` | 가짜 사람 손. Manus 스켈레톤 템플릿(11/17 녹화 편 손)에 관절을 얹은 FK. `HumanHand`(각도 20 + 키포인트 8)를 Manus 소스와 같은 형식으로 낸다. 동작 정의와 궤적 |
-| `src/leap_teleop/sim/run.py` | 캘리브레이션(`calibrate_manus`와 같은 순서) → 리타게터 → 50 Hz 루프 → 지표, 영상 |
-| `src/leap_teleop/sim/assets.py` | 메시 받기, URDF → MuJoCo 모델 |
-| `tests/test_sim.py` | 핀치가 정확히 닿는지, 좌표계 불변성, MuJoCo FK = 우리 FK |
+| 오른쪽 패널 Control의 `human/*` 슬라이더 | 사람 손 관절 (엄지 opp/abd/mcp/ip, 손가락 spread/mcp/pip/dip) |
+| `1`~`8` | 동작으로 1초 동안 이동: 편 손, 주먹, 검지·중지·약지 핀치, tripod, key pinch, power |
+| `M` | 리타게터 바꾸기: affine → ik → ik_noblend |
+| `G` | 글러브식 핀치 간격 0 ↔ 13 mm |
+| 마우스 드래그 / 휠 | 카메라 회전 / 확대 |
 
-### 가짜 사람 손
-- 손가락: 벌림(손바닥 법선 축) + 굽힘 3개(한 측면 축). 엄지: CMC 맞섬 + CMC 벌림 + MCP + IP.
-- 각도 20개는 `HUMAN_ANGLE_NAMES` 순서, 편 손 = 0. 리타게터는 편 손/주먹 캘리브레이션 대비 비율만 쓰므로 Manus 절대값과 달라도 된다.
-- 접촉 동작은 엄지 4관절을 풀어 엄지 끝을 목표에 **정확히** 놓는다. `--gap-mm`은 엄지를 끝마디 방향으로 그만큼 물린다.
-- 키포인트는 임의의 손목 자세(`GLOVE_FRAME`)로 돌려서 넣는다. 리타게터는 손목 자세와 무관해야 한다.
+`leap/*` 슬라이더는 리타게터가 20 ms마다 덮어쓴다. 왼쪽 위 글: 방법, 엄지–검지 끝 간격, 엄지 접촉(손가락, 힘, 패드 각도), 엄지 명령/실제 각도. 노란 공 = 엄지 끝 IK 목표, 주황 = IP 목표.
+
+## 구조
+
+```text
+leap_teleop/sim/
+  assets.py      LEAP 메시 받기 (dex-urdf 커밋 고정), URDF → MuJoCo 문자열
+  human_hand.py  사람 손: Manus 템플릿 골격(11/17 녹화), Python FK, 동작 정의, 접촉 동작 풀이
+  scene.py       장면 하나: LEAP(액추에이터 + 충돌) + 사람 손(실제 크기, 충돌 없음) + 바닥·조명·카메라
+  session.py     텔레옵 루프 (뷰어와 배치가 공유): 사람 손 → HumanHand → 리타게터 → LEAP 명령 → 물리
+  viewer.py      대화형 뷰어 (launch_passive, 키 입력, 목표 표시, 상태 글)
+  run.py         배치: 동작 × 방법 → 영상 + metrics_gap*.json
+```
+
+한 틱의 흐름 (`TeleopSession.step`, 물리 2 ms):
+
+1. 사람 손: `human/*` 액추에이터의 ctrl(슬라이더나 동작 애니메이션)을 관절 qpos에 그대로 넣는다 (운동학, 물리 영향 없음).
+2. 20 ms마다 (50 Hz, `leap_manus`와 같음): 사람 손의 MuJoCo site 8개 = 키포인트, 관절각 20개 = 글러브 각도로 `HumanHand`를 만들고 `ManusLeapRetargeter`에 넣는다. 결과(도)를 LEAP 액추에이터 ctrl(rad)로.
+3. `mj_step`: LEAP는 위치 액추에이터(kp 3, kv 0.08, 토크 ±0.95 N·m = URDF effort)로 움직이고 URDF 충돌 형상끼리 부딪힌다.
+
+캘리브레이션은 `tools/calibrate_manus.py`와 같은 순서(편 손·주먹 → scale, 편 손 오프셋)로 가짜 손에서 한다. 가짜 손이 Manus 템플릿 손이라 scale이 실제 글러브와 같은 1.536이 나온다.
+
+### 장면
+
+- 좌표 = LEAP URDF: x = 손바닥 법선(손바닥 쪽 +), y = across(검지·엄지 쪽 +), z = 손가락 방향. 중력은 기본 끔(`--gravity`).
+- 사람 손은 **실제 크기**로 LEAP 옆(y −0.20 m)에 같은 손바닥 방향으로 놓는다. 충돌하지 않는다.
+- LEAP 손바닥(`palm_lower`)은 world에 고정이라 MuJoCo가 부모–자식 충돌을 자동으로 거르지 않는다. 손바닥 ↔ MCP 링크(`mcp_joint*`, `thumb_temp_base`)는 직접 제외했다. 안 하면 URDF 박스가 MCP 관절을 0°에 잠근다.
+- 카메라: `front`(두 손), `leap_palm`, `leap_side`, `leap_top`.
+
+### 사람 손
+
+- 손가락: 벌림(손바닥 법선 축) + 굽힘 3개(한 측면 축). 엄지: CMC 맞섬 + CMC 벌림 + MCP + IP. 편 손 = 0.
+- 골격(마디 위치·길이)은 Manus 스켈레톤 그대로다. 보이는 모양은 캡슐이다 (아래 "손 모델").
+- 접촉 동작은 엄지 4관절을 풀어 엄지 끝을 목표에 **정확히** 놓는다. `--gap-mm`/`G`는 엄지를 끝마디 방향으로 그만큼 물린다 (Manus는 실제로 맞댄 핀치를 10~35 mm로 잰다).
+- MuJoCo 사람 손 FK = Python FK (테스트에서 1e-9 m 이내).
 
 ### 동작
 
-| 이름 | 내용 | 지표 대상 |
+| 이름 | 내용 | 지표 대상 손가락 |
 |---|---|---|
-| `open` | 편 손 | — |
-| `fist` | 주먹 | — |
-| `pinch_index` / `pinch_middle` / `pinch_ring` | 엄지 끝 = 그 손가락 끝 | 엄지 끝 ↔ 손가락 끝 |
-| `tripod` | 엄지 끝 = 검지·중지 끝 가운데 | 엄지 끝 ↔ 두 끝 가운데 |
-| `key_pinch` | 손가락 말고 엄지 끝을 검지 가운데 마디 옆면에 | 엄지 끝 ↔ 검지 가운데 마디 |
-| `power` | 원통 쥐기 (엄지는 고정 각도) | — |
+| `open`, `fist` | 편 손, 주먹 | — |
+| `pinch_index` / `pinch_middle` / `pinch_ring` | 엄지 끝 = 그 손가락 끝 | 그 손가락 |
+| `tripod` | 엄지 끝 = 검지·중지 끝 가운데 | 검지 |
+| `key_pinch` | 엄지 끝 = 검지 가운데 마디 옆면 | 검지 |
+| `power` | 원통 쥐기 | — |
 
-궤적: 편 손 0.1 s → 1.0 s 동안 동작으로 → 0.8 s 유지 → 1.0 s 동안 편 손으로 (smoothstep).
-
-### 방법
-
-| 이름 | 내용 |
-|---|---|
-| `affine` | `--thumb affine` |
-| `ik` | `--thumb ik`, `config/manus_leap.yaml` 그대로 (핀치 블렌딩 포함) |
-| `ik_noblend` | `--thumb ik`, 핀치 블렌딩 끔 (12/01 이전) |
-
-새 리타게터(예: hybrid)는 `run.make_retargeter`에 이름을 하나 더하면 같은 표에 들어간다.
-
-### 지표 (`metrics_gap*.json`)
+### 지표 (`metrics_gap*.json`, 유지 구간 끝)
 
 | 항목 | 뜻 |
 |---|---|
-| `human_gap_mm` | 가짜 손에서 엄지 끝 ↔ 목표 (0이면 완벽한 입력) |
-| `leap_gap_mm` | 유지 구간에서 LEAP 엄지 끝 ↔ 같은 목표 (URDF FK) |
-| `ik_tip_residual_mm` | LEAP 엄지 끝 ↔ IK 목표. **작은데 `leap_gap_mm`이 크면 목표가 틀린 것(설계)**, 크면 솔버가 못 닿은 것(작업공간·한계·국소해) |
-| `thumb_deg`, `index_deg` | 유지 구간 LEAP 관절각 |
-| `at_limit` | 엄지 관절 중 URDF 한계에 붙은 것 |
-| `max_jump_deg` | 한 틱 최대 관절 변화 |
+| `tip_gap_mm` | 실제 LEAP 자세에서 엄지 끝 ↔ 대상 손가락 끝 |
+| `contact`, `contact_force_n` | LEAP 엄지 끝마디들이 대상 손가락 끝마디들과 닿았나, 접촉력 합 |
+| `pad_angle_deg` | 엄지가 미는 방향과 대상 손가락 **패드 방향**의 각도. 0° = 패드 정면, 90° = 옆면. 손끝 촉각 센서를 쓰려면 작아야 한다 |
+| `max_penetration_mm` | 가장 깊은 충돌 침투 |
+| `blocked_deg` | 명령과 실제 관절의 최대 차 (충돌·토크 한계로 막힌 양) |
+| `thumb_cmd_deg`, `thumb_actual_deg` | 엄지 12~15번 명령 / 실제 |
+| `max_jump_deg` | 한 틱 최대 명령 변화 |
+
+## 방법 추가
+
+`session.make_retargeter`에 이름을 하나 더한다. `Reading -> ndarray(16)`이면 무엇이든 된다. 뷰어의 `M`과 배치 표에 바로 들어간다.
+
+## 손 모델
+
+지금 사람 손의 **골격은 Manus 스켈레톤 그대로**(리타게팅 테스트에 필요한 부분)이고, 겉모양만 캡슐이다. Manus 손 메시는 Manus Download Center(계정 필요)의 Unity/Unreal 플러그인 안에 있다. 받으면 마디별 메시로 잘라 같은 골격에 붙일 수 있다.
 
 ## 한계
-- 운동학만 본다 (qpos를 직접 넣음). 충돌·접촉력·물체는 아직 없다. 자기충돌로 실물에서 불가능한 자세도 그대로 그려진다.
-- 가짜 손은 Manus 템플릿 손이다. 사람마다 다른 손 크기·모양은 반영하지 않는다.
-- 끝–끝(`*_tip_head`) 기준이다. 패드 접촉, Paxini 모듈은 아직 없다.
+
+- 접촉 모델은 URDF 충돌 형상(박스 + 손끝 메시) 수준이다. 패드의 실제 곡면·마찰·Paxini 모듈은 없다.
+- 사람 손은 한 사람(Manus 템플릿) 크기다.
+- LEAP 액추에이터 게인은 실물 Dynamixel 값과 맞춘 것이 아니다 (kp 3 N·m/rad, 토크 한계만 URDF 값).

@@ -9,7 +9,6 @@ from leap_teleop.sim.assets import leap_mjcf_from_urdf, mesh_paths
 from leap_teleop.sim.human_hand import (
     GESTURES, HandPose, HumanHandModel, gesture_pose, trajectory,
 )
-from leap_teleop.sim.run import GLOVE_FRAME, GLOVE_ORIGIN, run_gesture
 from leap_teleop.types import HUMAN_ANGLE_NAMES
 
 HUMAN = HumanHandModel()
@@ -44,6 +43,10 @@ def test_flexion_moves_toward_the_palm_side():
     assert HUMAN.points(pose)["index"][3][2] > 40.0  # + z = palm side, like the glove frame
 
 
+GLOVE_FRAME = np.array([[0.0, -1.0, 0.0], [0.6, 0.0, -0.8], [0.8, 0.0, 0.6]])
+GLOVE_ORIGIN = np.array([0.3, -0.1, 1.2])
+
+
 def test_human_hand_keypoints_follow_the_world_frame():
     pose = gesture_pose(HUMAN, GESTURES["pinch_index"])
     local = HUMAN.human_hand(pose)
@@ -63,36 +66,25 @@ def test_trajectory_ends_where_it_started():
     assert np.allclose(holds[0].angles(), goal.angles())
 
 
-def test_run_gesture_reports_metrics_without_mujoco():
-    from leap_teleop.config import load_manus_leap, load_postures
-    from leap_teleop.sim.run import USER_PC, make_calibration
-
-    cfg = load_manus_leap(USER_PC / "config/manus_leap.yaml")
-    fist = load_postures(USER_PC / "config/postures.yaml")[1]
-    cal = make_calibration(HUMAN, CHAIN, cfg, fist)
-    assert cal.scale == pytest.approx(138.1 / 89.8, rel=0.02)  # same as the 11/17 glove
-    result, frames = run_gesture("pinch_index", "affine", 0.0, human=HUMAN, chain=CHAIN, cfg=cfg,
-                                 fist_pose=fist, calibration=cal)
-    assert frames == []
-    assert result.human_gap_mm == pytest.approx(0.0, abs=0.05)
-    assert result.leap_gap_mm is not None and result.leap_gap_mm > 0.0
-    assert len(result.thumb_deg) == 4
-
-
 def test_mjcf_keeps_visual_meshes():
     xml = leap_mjcf_from_urdf()
     assert 'discardvisual="false"' in xml
     assert "meshes/visual/palm_lower.obj" in mesh_paths()
 
 
-def test_mujoco_fk_matches_our_chain():
-    mujoco = pytest.importorskip("mujoco")
-    from leap_teleop.sim.assets import load_leap_model, missing_meshes
+def _session(method="ik"):
+    pytest.importorskip("mujoco")
+    from leap_teleop.sim.assets import missing_meshes
+    from leap_teleop.sim.session import TeleopSession
 
     if missing_meshes():
         pytest.skip("LEAP meshes not downloaded (python -m leap_teleop.sim.run fetches them)")
-    model = load_leap_model(fetch=False)
-    data = mujoco.MjData(model)
+    return TeleopSession(method)
+
+
+def test_mujoco_fk_matches_our_chain():
+    session = _session()
+    mujoco, model, data = session.mj, session.model, session.data
     rng = np.random.default_rng(0)
     for _ in range(5):
         q = {str(i): float(rng.uniform(-0.3, 1.2)) for i in range(16)}
@@ -101,3 +93,32 @@ def test_mujoco_fk_matches_our_chain():
         mujoco.mj_kinematics(model, data)
         for link in ("index_tip_head", "thumb_tip_head", "ring_tip_head"):
             assert np.allclose(data.body(link).xpos, CHAIN.link_position(link, q), atol=1e-9)
+
+
+def test_mujoco_human_hand_matches_the_python_fk():
+    from leap_teleop.sim.scene import HUMAN_TO_WORLD, HUMAN_WRIST_POS
+
+    session = _session()
+    for name in ("pinch_index", "fist", "key_pinch"):
+        pose = gesture_pose(HUMAN, GESTURES[name])
+        session.set_pose(pose)
+        for joint, adr in session.info.human_qadr.items():
+            session.data.qpos[adr] = session.data.ctrl[session.info.human_act[joint]]
+        session.mj.mj_kinematics(session.model, session.data)
+        ref = HUMAN.points(pose)
+        world = lambda p: HUMAN_WRIST_POS + HUMAN_TO_WORLD @ p / 1000.0  # noqa: E731
+        for site, point in (("thumb_tip", ref["thumb"][3]), ("thumb_ip", ref["thumb"][2]),
+                            ("index_tip", ref["index"][3]), ("pinky_mcp", ref["pinky"][0])):
+            assert np.allclose(session.data.site_xpos[session.info.site[site]], world(point),
+                               atol=1e-9)
+
+
+def test_session_drives_the_leap_hand_and_reports_contacts():
+    session = _session("affine")
+    session.run_for(0.2)
+    session.gesture("fist", 0.5)
+    session.run_for(1.2)
+    q = session.leap_q_deg()
+    assert q[1] > 45.0  # index MCP really bends: palm-vs-MCP contacts are excluded
+    assert session.max_penetration_mm() < 2.0
+    assert isinstance(session.thumb_contacts(), list)
