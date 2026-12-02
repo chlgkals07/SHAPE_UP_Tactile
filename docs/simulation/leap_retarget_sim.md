@@ -92,6 +92,23 @@ leap_teleop/sim/
 
 `session.make_retargeter`에 이름을 하나 더한다. `Reading -> ndarray(16)`이면 무엇이든 된다. 뷰어의 `M`과 배치 표에 바로 들어간다.
 
+## 우리 손 (LEAP V7, `--hand v7`)
+
+`LEAP_V7_COMPLETE.step`(레포 루트, Git LFS)에서 만든 URDF: `user_pc/assets/leap_v7/leap_v7_right.urdf`.
+
+```bash
+pip install gmsh scipy trimesh fast-simplification      # 다시 만들 때만
+python3 -m leap_teleop.sim.build_leap_v7 --step ../LEAP_V7_COMPLETE.step
+python3 -m leap_teleop.sim.viewer --hand v7
+```
+
+- **기구학 = dex-urdf, 단 관절 3·7·11(DIP → 손끝)만 +4 mm.** CAD의 원위 모터가 `plus4mm` 버전이고, 정합해 보니 손끝 혼이 URDF보다 4.2 ± 0.3 mm 바깥에 있다. 엄지는 URDF와 0.3 mm 안에서 같다.
+- CAD → URDF: 축은 90° 순열(CAD x = 손가락 = URDF z, CAD −z = 손바닥 쪽 = URDF x), 평행이동은 원본 부품(손바닥, MCP, PIP 모터)으로 맞춤. 원본 부품 잔차 중앙값 1.06 mm(메시 해상도 수준).
+- `*_tip_head`(IK가 쓰는 손끝 점)는 새 손끝 끝으로: 손가락 +1.6 mm, 엄지 +2.3 mm(같은 중심선 위).
+- 충돌: 안 바뀐 링크는 dex-urdf 박스, 바뀐 링크(dip*, fingertip*, thumb_fingertip)는 CAD 부품별 볼록 껍질. 센서는 `<손가락>_tip_sensor`, `<손가락>_pad_sensor`.
+- **Paxini** (`sensors.json`, rig.yaml의 places 이름): 손끝 = DP-S2015-Elite 52점(손가락 `fingertip*`, 엄지 `thumb_fingertip`), 패드 = IP-S1610-Elite 25점(손가락 `dip*` = 가운데 마디, **엄지는 끝마디 `thumb_fingertip`**). 벤더 taxel 좌표를 CAD 센서에 올려 링크 좌표로 저장. CAD 센서 표면과의 거리 중앙값 1.1 mm. 패드 센서의 긴 변(16 mm)은 손가락을 가로지르는데, 벤더 y의 부호(어느 쪽이 1번 taxel인지)는 CAD로 알 수 없어서 엄지 쪽(+y)으로 가정했다.
+- 시뮬은 V7 손을 움직이지만 리타게터의 IK는 지금 텔레옵처럼 dex-urdf 기구학을 쓴다. 실물도 그렇다(= 손끝 4 mm 차이를 IK가 모른다).
+
 ## 손 모델
 
 지금 사람 손의 **골격은 Manus 스켈레톤 그대로**(리타게팅 테스트에 필요한 부분)이고, 겉모양만 캡슐이다. Manus 손 메시는 Manus Download Center(계정 필요)의 Unity/Unreal 플러그인 안에 있다. 받으면 마디별 메시로 잘라 같은 골격에 붙일 수 있다.

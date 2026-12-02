@@ -1,0 +1,57 @@
+"""The generated LEAP V7 model (assets/leap_v7, from LEAP_V7_COMPLETE.step via sim.build_leap_v7)."""
+
+import json
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from leap_teleop.kinematics import LEAP_URDF, load_chain
+
+V7 = LEAP_URDF.parent / "leap_v7"
+URDF = V7 / "leap_v7_right.urdf"
+pytestmark = pytest.mark.skipif(not URDF.is_file(), reason="assets/leap_v7 not generated")
+
+
+def test_only_the_distal_joints_are_4_mm_longer():
+    dex, v7 = load_chain(LEAP_URDF), load_chain(URDF)
+    for dip, tip in (("dip", "fingertip"), ("dip_2", "fingertip_2"), ("dip_3", "fingertip_3")):
+        length = lambda c: np.linalg.norm(c.link_position(tip, {}) - c.link_position(dip, {}))  # noqa: E731
+        assert length(v7) - length(dex) == pytest.approx(0.004, abs=1e-6)
+    for link in ("pip", "dip", "thumb_dip", "thumb_fingertip"):
+        assert np.allclose(v7.link_position(link, {}), dex.link_position(link, {}))
+    assert np.allclose(v7.limits([str(i) for i in range(16)]), dex.limits([str(i) for i in range(16)]))
+
+
+def test_every_mesh_exists_and_sensors_have_named_collision():
+    root = ET.parse(URDF).getroot()
+    for mesh in root.iter("mesh"):
+        assert (V7 / mesh.get("filename")).is_file(), mesh.get("filename")
+    names = {c.get("name") for c in root.iter("collision")}
+    for digit in ("thumb", "index", "middle", "ring"):
+        assert f"{digit}_tip_sensor" in names
+        assert f"{digit}_pad_sensor" in names
+
+
+def test_sensors_json_matches_the_rig_places():
+    sensors = {s["place"]: s for s in json.loads((V7 / "sensors.json").read_text())["sensors"]}
+    rig_places = {f"{d}_{s}" for d in ("thumb", "index", "middle", "ring") for s in ("tip", "pad")}
+    assert set(sensors) == rig_places
+    for place, s in sensors.items():
+        assert s["points"] == (52 if place.endswith("tip") else 25)
+        assert len(s["taxels_m"]) == s["points"]
+        rot = np.array(s["frame_rot"])
+        assert np.allclose(rot.T @ rot, np.eye(3), atol=1e-6)
+        assert s["taxel_to_cad_surface_mm"]["median"] < 2.0  # taxels sit on the CAD sensor
+
+
+def test_mujoco_loads_v7():
+    mujoco = pytest.importorskip("mujoco")
+    text = URDF.read_text().replace(
+        '<robot name="leap_v7_right">',
+        f'<robot name="leap_v7_right"><mujoco><compiler meshdir="{V7.resolve()}" '
+        'discardvisual="false" fusestatic="false" strippath="false"/></mujoco>', 1)
+    model = mujoco.MjModel.from_xml_string(text)
+    assert model.njnt == 16
+    assert Path(URDF).stat().st_size > 0

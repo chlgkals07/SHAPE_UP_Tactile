@@ -57,12 +57,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--method", default="ik", choices=METHODS)
     parser.add_argument("--gap-mm", type=float, default=0.0)
     parser.add_argument("--gravity", action="store_true")
+    parser.add_argument("--hand", default="dex", choices=("dex", "v7"),
+                        help="dex = dex-urdf LEAP, v7 = our hand from the STEP (Paxini, +4 mm)")
     args = parser.parse_args(argv)
 
     import mujoco
     import mujoco.viewer
 
-    session = TeleopSession(args.method, gap_mm=args.gap_mm, gravity=args.gravity)
+    session = TeleopSession(args.method, gap_mm=args.gap_mm, gravity=args.gravity,
+                             hand=args.hand)
     pending: list[str] = []
 
     def on_key(keycode: int) -> None:

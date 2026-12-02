@@ -67,11 +67,15 @@ class Contact:
 
 class TeleopSession:
     def __init__(self, method: str = "ik", gap_mm: float = 0.0, gravity: bool = False,
+                 hand: str = "dex",
                  config: Path | None = None, postures: Path | None = None) -> None:
         import mujoco
 
         self.mj = mujoco
-        self.model, self.info = build_scene(gravity=gravity)
+        # The simulated hand can be our V7 build; the retargeter keeps leap_teleop's own
+        # kinematics (dex-urdf), exactly as leap_manus runs it on the real hand.
+        self.hand = hand
+        self.model, self.info = build_scene(gravity=gravity, hand=hand)
         self.data = mujoco.MjData(self.model)
         self.chain = load_chain(LEAP_URDF)
         self.cfg = load_manus_leap(config or USER_PC / "config/manus_leap.yaml")

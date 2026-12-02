@@ -56,14 +56,25 @@ class SceneInfo:
     site: dict[str, int]  # human keypoint name -> site id
 
 
-def build_scene(gravity: bool = False, fetch: bool = True):
-    """(MjModel, SceneInfo)."""
+HANDS = {
+    # dex-urdf LEAP Hand (the kinematics leap_teleop's IK uses)
+    "dex": ASSETS_DIR / "leap_hand_right.urdf",
+    # our hand from LEAP_V7_COMPLETE.step: +4 mm distal motors, new tips, Paxini (build_leap_v7)
+    "v7": ASSETS_DIR / "leap_v7" / "leap_v7_right.urdf",
+}
+
+
+def build_scene(gravity: bool = False, fetch: bool = True, hand: str = "dex"):
+    """(MjModel, SceneInfo). ``hand``: which LEAP model the scene simulates (see HANDS)."""
     import mujoco
 
-    if fetch:
+    urdf = HANDS[hand]
+    if hand == "dex" and fetch:
         fetch_meshes()
-    spec = mujoco.MjSpec.from_string(leap_mjcf_from_urdf())
-    spec.meshdir = str(ASSETS_DIR)
+    if not urdf.is_file():
+        raise FileNotFoundError(f"{urdf} missing (v7: python3 -m leap_teleop.sim.build_leap_v7)")
+    spec = mujoco.MjSpec.from_string(leap_mjcf_from_urdf(urdf))
+    spec.meshdir = str(urdf.parent)
     spec.modelname = "leap_retarget_bench"
     spec.option.timestep = 0.002
     spec.option.gravity = [0.0, 0.0, -9.81] if gravity else [0.0, 0.0, 0.0]

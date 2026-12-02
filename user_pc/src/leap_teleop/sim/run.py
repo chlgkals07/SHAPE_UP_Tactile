@@ -61,8 +61,9 @@ def measure(session: TeleopSession, gesture: str, gap_mm: float, max_jump: float
     )
 
 
-def run_one(gesture: str, method: str, gap_mm: float, renderer=None) -> tuple[Result, list]:
-    session = TeleopSession(method, gap_mm=gap_mm)
+def run_one(gesture: str, method: str, gap_mm: float, renderer=None,
+            hand: str = "dex") -> tuple[Result, list]:
+    session = TeleopSession(method, gap_mm=gap_mm, hand=hand)
     frames: list[np.ndarray] = []
     last = {"cmd": session.command.copy(), "jump": 0.0}
 
@@ -115,6 +116,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
                         help="glove-like thumb gap at contact (Manus reports 10-35 mm)")
     parser.add_argument("--out", type=Path, default=USER_PC / "sim_out")
     parser.add_argument("--no-video", action="store_true")
+    parser.add_argument("--hand", default="dex", choices=("dex", "v7"))
     return parser.parse_args(argv)
 
 
@@ -126,11 +128,11 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         from leap_teleop.sim.scene import build_scene
 
-        renderer = mujoco.Renderer(build_scene()[0], 480, 640)
+        renderer = mujoco.Renderer(build_scene(hand=args.hand)[0], 480, 640)
     results = []
     for gesture in args.gestures:
         for method in args.methods:
-            result, frames = run_one(gesture, method, args.gap_mm, renderer)
+            result, frames = run_one(gesture, method, args.gap_mm, renderer, args.hand)
             results.append(result)
             print(f"[sim] {gesture:13s} {method:10s} gap {fmt(result.tip_gap_mm)} mm  "
                   f"contact {'Y' if result.contact else '-'} {result.contact_force_n:5.2f} N "
@@ -138,9 +140,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                   f"pen {result.max_penetration_mm:4.1f} mm  thumb {result.thumb_actual_deg}",
                   flush=True)
             if frames:
-                write_video(args.out / f"{gesture}__{method}__gap{args.gap_mm:g}.mp4", frames)
+                write_video(args.out / f"{args.hand}__{gesture}__{method}__gap{args.gap_mm:g}.mp4", frames)
     args.out.mkdir(parents=True, exist_ok=True)
-    (args.out / f"metrics_gap{args.gap_mm:g}.json").write_text(
+    (args.out / f"metrics_{args.hand}_gap{args.gap_mm:g}.json").write_text(
         json.dumps([asdict(r) for r in results], indent=1, ensure_ascii=False), encoding="utf-8")
     return 0
 

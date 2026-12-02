@@ -1,0 +1,401 @@
+{
+ "translation_mm": [
+  -0.09149688652644794,
+  38.044429177146505,
+  97.78586515729812
+ ],
+ "stock_residual_mm": 1.0583904083225322,
+ "distal_plus_mm": 4.0,
+ "links": {
+  "dip": {
+   "print": {
+    "parts": [
+     "dip_proximal_horn",
+     "dip_P7_spacer",
+     "dip_P7_carrier"
+    ],
+    "faces": 6000
+   },
+   "motor": {
+    "parts": [
+     "dip_distal_motor_plus4mm"
+    ],
+    "faces": 5998
+   },
+   "sensor_body": {
+    "parts": [
+     "dip_S1610_case"
+    ],
+    "faces": 1578
+   },
+   "sensor_pad": {
+    "parts": [
+     "dip_S1610_ENVELOPE"
+    ],
+    "faces": 2408
+   },
+   "hardware": {
+    "parts": [
+     "dip_connector_0",
+     "dip_connector_1",
+     "dip_side_head_0",
+     "dip_side_head_1"
+    ],
+    "faces": 298
+   }
+  },
+  "mcp_joint": {
+   "print": {
+    "parts": [
+     "mcp_joint"
+    ],
+    "faces": 6000
+   }
+  },
+  "mcp_joint_2": {
+   "print": {
+    "parts": [
+     "mcp_joint_2"
+    ],
+    "faces": 6000
+   }
+  },
+  "fingertip_2": {
+   "print": {
+    "parts": [
+     "fingertip_2_horn",
+     "fingertip_2_P7"
+    ],
+    "faces": 6000
+   },
+   "sensor_tip": {
+    "parts": [
+     "fingertip_2_S2015_0"
+    ],
+    "faces": 3000
+   },
+   "sensor_body": {
+    "parts": [
+     "fingertip_2_S2015_1"
+    ],
+    "faces": 44
+   }
+  },
+  "thumb_temp_base": {
+   "motor": {
+    "parts": [
+     "pip_4"
+    ],
+    "faces": 5998
+   }
+  },
+  "pip_2": {
+   "motor": {
+    "parts": [
+     "pip_2"
+    ],
+    "faces": 6000
+   }
+  },
+  "dip_3": {
+   "print": {
+    "parts": [
+     "dip_3_proximal_horn",
+     "dip_3_P7_spacer",
+     "dip_3_P7_carrier"
+    ],
+    "faces": 6000
+   },
+   "motor": {
+    "parts": [
+     "dip_3_distal_motor_plus4mm"
+    ],
+    "faces": 5998
+   },
+   "sensor_body": {
+    "parts": [
+     "dip_3_S1610_case"
+    ],
+    "faces": 1584
+   },
+   "sensor_pad": {
+    "parts": [
+     "dip_3_S1610_ENVELOPE"
+    ],
+    "faces": 2408
+   },
+   "hardware": {
+    "parts": [
+     "dip_3_connector_0",
+     "dip_3_connector_1",
+     "dip_3_side_head_0",
+     "dip_3_side_head_1"
+    ],
+    "faces": 300
+   }
+  },
+  "palm_lower": {
+   "print": {
+    "parts": [
+     "palm_lower"
+    ],
+    "faces": 12000
+   }
+  },
+  "fingertip_3": {
+   "print": {
+    "parts": [
+     "fingertip_3_horn",
+     "fingertip_3_P7"
+    ],
+    "faces": 5998
+   },
+   "sensor_tip": {
+    "parts": [
+     "fingertip_3_S2015_0"
+    ],
+    "faces": 2998
+   },
+   "sensor_body": {
+    "parts": [
+     "fingertip_3_S2015_1"
+    ],
+    "faces": 44
+   }
+  },
+  "fingertip": {
+   "print": {
+    "parts": [
+     "fingertip_horn",
+     "fingertip_P7"
+    ],
+    "faces": 5998
+   },
+   "sensor_tip": {
+    "parts": [
+     "fingertip_S2015_0"
+    ],
+    "faces": 3000
+   },
+   "sensor_body": {
+    "parts": [
+     "fingertip_S2015_1"
+    ],
+    "faces": 44
+   }
+  },
+  "dip_2": {
+   "print": {
+    "parts": [
+     "dip_2_proximal_horn",
+     "dip_2_P7_spacer",
+     "dip_2_P7_carrier"
+    ],
+    "faces": 6000
+   },
+   "motor": {
+    "parts": [
+     "dip_2_distal_motor_plus4mm"
+    ],
+    "faces": 6000
+   },
+   "sensor_body": {
+    "parts": [
+     "dip_2_S1610_case"
+    ],
+    "faces": 1586
+   },
+   "sensor_pad": {
+    "parts": [
+     "dip_2_S1610_ENVELOPE"
+    ],
+    "faces": 2408
+   },
+   "hardware": {
+    "parts": [
+     "dip_2_connector_0",
+     "dip_2_connector_1",
+     "dip_2_side_head_0",
+     "dip_2_side_head_1"
+    ],
+    "faces": 308
+   }
+  },
+  "pip": {
+   "motor": {
+    "parts": [
+     "pip"
+    ],
+    "faces": 5998
+   }
+  },
+  "thumb_pip": {
+   "print": {
+    "parts": [
+     "thumb_pip"
+    ],
+    "faces": 5998
+   }
+  },
+  "pip_3": {
+   "motor": {
+    "parts": [
+     "pip_3"
+    ],
+    "faces": 5998
+   }
+  },
+  "mcp_joint_3": {
+   "print": {
+    "parts": [
+     "mcp_joint_3"
+    ],
+    "faces": 6000
+   }
+  },
+  "thumb_dip": {
+   "motor": {
+    "parts": [
+     "thumb_dip_STOCK"
+    ],
+    "faces": 6000
+   }
+  },
+  "thumb_fingertip": {
+   "motor": {
+    "parts": [
+     "STOCK_tip_side_motor_NOT_PRINT"
+    ],
+    "faces": 5998
+   },
+   "tpu": {
+    "parts": [
+     "T4_tip_PRINT_TPU"
+    ],
+    "faces": 5998
+   },
+   "sensor_body": {
+    "parts": [
+     "S1610_case_REFERENCE",
+     "S2015_1_PURCHASED"
+    ],
+    "faces": 1626
+   },
+   "sensor_pad": {
+    "parts": [
+     "S1610_cap_REFERENCE"
+    ],
+    "faces": 2408
+   },
+   "sensor_tip": {
+    "parts": [
+     "S2015_0_PURCHASED"
+    ],
+    "faces": 3000
+   },
+   "hardware": {
+    "parts": [
+     "pad_connector_0_APPROX",
+     "pad_connector_1_APPROX",
+     "pad_M1_4_head_0_REF",
+     "pad_M1_4_head_1_REF"
+    ],
+    "faces": 288
+   },
+   "print": {
+    "parts": [
+     "V7_saddle_PRINT_PLA"
+    ],
+    "faces": 3092
+   }
+  }
+ },
+ "tip_heads": {
+  "index_tip_head": {
+   "old_m": [
+    0.0,
+    -0.048,
+    0.015
+   ],
+   "new_m": [
+    0.0,
+    -0.049483000936876236,
+    0.015463437792773822
+   ],
+   "moved_mm": 1.5537266061141086
+  },
+  "middle_tip_head": {
+   "old_m": [
+    0.0,
+    -0.048,
+    0.015
+   ],
+   "new_m": [
+    0.0,
+    -0.04958833901516411,
+    0.015496355942238783
+   ],
+   "moved_mm": 1.6640883535702784
+  },
+  "ring_tip_head": {
+   "old_m": [
+    0.0,
+    -0.048,
+    0.015
+   ],
+   "new_m": [
+    0.0,
+    -0.04960257389060701,
+    0.015500804340814689
+   ],
+   "moved_mm": 1.6790021032250455
+  },
+  "thumb_tip_head": {
+   "old_m": [
+    0.0,
+    -0.06,
+    -0.015
+   ],
+   "new_m": [
+    0.0,
+    -0.06226818624890122,
+    -0.015567046562225306
+   ],
+   "moved_mm": 2.337992870698302
+  }
+ },
+ "sensors": {
+  "index_pad": {
+   "median": 1.0761439390706018,
+   "max": 1.8262051306359468
+  },
+  "index_tip": {
+   "median": 1.0806285885682603,
+   "max": 2.387510493115033
+  },
+  "middle_pad": {
+   "median": 1.0670868427575608,
+   "max": 1.8016375890696539
+  },
+  "middle_tip": {
+   "median": 1.0634733771944824,
+   "max": 2.366507720314033
+  },
+  "ring_pad": {
+   "median": 1.0630174875068528,
+   "max": 1.8101965528447053
+  },
+  "ring_tip": {
+   "median": 1.079479619033094,
+   "max": 2.4068393254516467
+  },
+  "thumb_tip": {
+   "median": 1.0681810908737104,
+   "max": 2.3567792455518215
+  },
+  "thumb_pad": {
+   "median": 1.0627662149278363,
+   "max": 1.7226354067047307
+  }
+ }
+}
