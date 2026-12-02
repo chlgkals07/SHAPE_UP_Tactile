@@ -44,7 +44,7 @@ DIGIT_OF_LINK = {"dip": "index", "fingertip": "index", "dip_2": "middle", "finge
 TIP_HEADS = {"index_tip_head": "fingertip", "middle_tip_head": "fingertip_2",
              "ring_tip_head": "fingertip_3", "thumb_tip_head": "thumb_fingertip"}
 HAND_RGBA = "0.5 0.5 0.5 1"       # the grey MuJoCo gives the dex-urdf LEAP (no material) ...
-SENSOR_RGBA = "0.96 0.62 0.16 1"  # ... except the Paxini sensors (taxels are drawn blue on top)
+SENSOR_RGBA = "0.12 0.12 0.13 1"  # ... except the Paxini sensors (dark, like the real modules)
 
 
 STOCK_PART_LINK = {"palm_lower": "palm_lower", "mcp_joint": "mcp_joint", "mcp_joint_2": "mcp_joint_2",
