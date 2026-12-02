@@ -55,3 +55,21 @@ def test_mujoco_loads_v7():
     model = mujoco.MjModel.from_xml_string(text)
     assert model.njnt == 16
     assert Path(URDF).stat().st_size > 0
+
+
+def test_tactile_sim_feels_a_press_on_the_right_sensor():
+    pytest.importorskip("mujoco")
+    from leap_teleop.sim.session import TeleopSession
+
+    session = TeleopSession("affine", hand="v7")
+    session.run_for(0.2)
+    assert session.tactile.loaded() == {}  # open hand: nothing touches a sensor
+    session.gesture("fist", 0.8)
+    session.run_for(1.2)
+    loaded = session.tactile.loaded()
+    assert {"index_tip", "middle_tip", "ring_tip"} <= set(loaded)  # tips pressed into the palm
+    for place, fz in loaded.items():
+        counts = session.tactile.counts[place]
+        assert counts[:, 2].min() >= 0 and counts[:, 2].max() <= 255
+        assert fz == pytest.approx(session.tactile.resultant_n(place)[2])
+        assert fz > 0.5

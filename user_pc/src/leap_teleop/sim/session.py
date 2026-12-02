@@ -76,6 +76,11 @@ class TeleopSession:
         # kinematics (dex-urdf), exactly as leap_manus runs it on the real hand.
         self.hand = hand
         self.model, self.info = build_scene(gravity=gravity, hand=hand)
+        self.tactile = None
+        if hand == "v7":  # simulated Paxini taxels on our hand
+            from leap_teleop.sim.tactile import TactileSim
+
+            self.tactile = TactileSim(self.model)
         self.data = mujoco.MjData(self.model)
         self.chain = load_chain(LEAP_URDF)
         self.cfg = load_manus_leap(config or USER_PC / "config/manus_leap.yaml")
@@ -165,6 +170,8 @@ class TeleopSession:
             d.ctrl[self.info.leap_act] = np.radians(self.command + self.cfg.urdf_offset_deg)
             self._next_retarget = d.time + 1.0 / RETARGET_HZ
         mj.mj_step(m, d)
+        if self.tactile is not None:
+            self.tactile.update(d)
 
     def run_for(self, seconds: float, on_frame=None, fps: float = 50.0) -> None:
         next_frame = self.data.time

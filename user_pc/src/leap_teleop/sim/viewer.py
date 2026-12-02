@@ -8,6 +8,8 @@ are overwritten by the retargeter every 20 ms). Keys:
   1..8   gestures: open, fist, pinch_index, pinch_middle, pinch_ring, tripod, key_pinch, power
   M      next method (affine -> ik -> ik_noblend)
   G      glove-like pinch gap on/off (0 <-> 13 mm)
+With --hand v7 the Paxini taxels are drawn on the sensors (grey at rest, blue with Fz, as in
+the recorder UI) and the status lists the loaded sensors.
 Yellow sphere = thumb-tip IK target, orange = IP target (IK methods only).
 """
 
@@ -38,6 +40,14 @@ def draw_targets(scn, targets, mujoco) -> None:
         scn.ngeom += 1
 
 
+def tactile_line(session: TeleopSession) -> str:
+    if session.tactile is None:
+        return ""
+    loaded = session.tactile.loaded()
+    text = ", ".join(f"{p} {fz:.1f} N" for p, fz in sorted(loaded.items())) or "none"
+    return f"Paxini Fz: {text}\n"
+
+
 def status_text(session: TeleopSession) -> str:
     by_digit: dict[str, list] = {}
     for c in session.thumb_contacts():
@@ -48,6 +58,7 @@ def status_text(session: TeleopSession) -> str:
     return (f"method {session.method}   glove gap {session.gap_mm:g} mm\n"
             f"thumb-index tip gap {session.tip_gap_mm('index'):.1f} mm\n"
             f"thumb contacts: {touch}\n"
+            f"{tactile_line(session)}"
             f"thumb cmd {np.round(session.command[12:16]).astype(int).tolist()}"
             f"  actual {np.round(session.leap_q_deg()[12:16]).astype(int).tolist()}")
 
@@ -94,6 +105,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 for _ in range(10):  # 20 ms of physics per frame
                     session.step()
                 draw_targets(viewer.user_scn, session.targets, mujoco)
+                if session.tactile is not None:
+                    session.tactile.draw(viewer.user_scn, session.data)
                 try:
                     viewer.set_texts((mujoco.mjtFontScale.mjFONTSCALE_150,
                                       mujoco.mjtGridPos.mjGRID_TOPLEFT, status_text(session), ""))

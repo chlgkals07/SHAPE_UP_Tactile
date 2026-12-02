@@ -43,8 +43,8 @@ DIGIT_OF_LINK = {"dip": "index", "fingertip": "index", "dip_2": "middle", "finge
                  "dip_3": "ring", "fingertip_3": "ring", "thumb_fingertip": "thumb"}
 TIP_HEADS = {"index_tip_head": "fingertip", "middle_tip_head": "fingertip_2",
              "ring_tip_head": "fingertip_3", "thumb_tip_head": "thumb_fingertip"}
-COLORS = {"motor": "0.18 0.18 0.19 1", "print": "0.92 0.92 0.9 1", "tpu": "0.25 0.45 0.75 1",
-          "sensor": "0.95 0.75 0.1 1", "hardware": "0.6 0.6 0.62 1"}
+HAND_RGBA = "0.80 0.80 0.78 1"    # one colour for the whole hand ...
+SENSOR_RGBA = "0.96 0.62 0.16 1"  # ... except the Paxini sensors (taxels are drawn blue on top)
 
 
 STOCK_PART_LINK = {"palm_lower": "palm_lower", "mcp_joint": "mcp_joint", "mcp_joint_2": "mcp_joint_2",
@@ -290,13 +290,10 @@ def build(step: Path, out_dir: Path = OUT_DIR, cache: Path | None = None, log=pr
             vd, fd = decimate(v, f, target)
             mesh_name = f"{link}__{role}.stl"
             write_stl(out_dir / "meshes" / mesh_name, vd, fd)
-            colour = COLORS["sensor" if role.startswith("sensor") else role]
             visual = ET.SubElement(el, "visual", name=f"{link}__{role}")
             ET.SubElement(visual, "origin", xyz="0 0 0", rpy="0 0 0")
             geom = ET.SubElement(visual, "geometry")
             ET.SubElement(geom, "mesh", filename=f"meshes/{mesh_name}")
-            mat = ET.SubElement(visual, "material", name=f"v7_{role}")
-            ET.SubElement(mat, "color", rgba=colour)
             report["links"][link][role] = {"parts": [it[0] for it in items], "faces": int(len(fd))}
             if link not in CHANGED_LINKS or role == "hardware":
                 continue
@@ -368,6 +365,17 @@ def build(step: Path, out_dir: Path = OUT_DIR, cache: Path | None = None, log=pr
                  "parts; the CAD sensors are approximate). frame_rot columns = vendor x, y, z.",
          "sensors": sensors}, indent=1), encoding="utf-8")
     report["sensors"] = {s_["place"]: s_["taxel_to_cad_surface_mm"] for s_ in sensors}
+
+    # One colour for every visual (dex-urdf ones included), sensors apart.
+    for el in [c for c in root if c.tag == "material"]:
+        root.remove(el)
+    for visual in root.iter("visual"):
+        for mat in visual.findall("material"):
+            visual.remove(mat)
+        role = (visual.get("name") or "").split("__")[-1]
+        sensor = role in ("sensor_tip", "sensor_pad", "sensor_body")
+        mat = ET.SubElement(visual, "material", name="v7_sensor" if sensor else "v7_hand")
+        ET.SubElement(mat, "color", rgba=SENSOR_RGBA if sensor else HAND_RGBA)
 
     root.set("name", "leap_v7_right")
     root.insert(0, ET.Comment(

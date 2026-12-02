@@ -41,6 +41,7 @@ class Result:
     thumb_cmd_deg: list[float]
     thumb_actual_deg: list[float]
     max_jump_deg: float  # largest per-tick change of the command
+    tactile_fz_n: dict | None = None  # --hand v7: {place: Fz N} of the loaded Paxini sensors
 
 
 def measure(session: TeleopSession, gesture: str, gap_mm: float, max_jump: float) -> Result:
@@ -58,6 +59,8 @@ def measure(session: TeleopSession, gesture: str, gap_mm: float, max_jump: float
         [round(float(v), 1) for v in session.command[12:16]],
         [round(float(v), 1) for v in q[12:16]],
         round(max_jump, 1),
+        ({p: round(v, 2) for p, v in session.tactile.loaded().items()}
+         if session.tactile is not None else None),
     )
 
 
@@ -95,6 +98,8 @@ def render(renderer, session: TeleopSession, camera: str) -> np.ndarray:
                                     np.array([radius, 0, 0]), np.asarray(pos, dtype=np.float64),
                                     np.eye(3).ravel(), np.asarray(rgba, dtype=np.float32))
                 scn.ngeom += 1
+    if session.tactile is not None:
+        session.tactile.draw(renderer.scene, session.data)
     return renderer.render()
 
 
@@ -137,7 +142,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"[sim] {gesture:13s} {method:10s} gap {fmt(result.tip_gap_mm)} mm  "
                   f"contact {'Y' if result.contact else '-'} {result.contact_force_n:5.2f} N "
                   f"pad {fmt(result.pad_angle_deg)}°  blocked {result.blocked_deg:5.1f}°  "
-                  f"pen {result.max_penetration_mm:4.1f} mm  thumb {result.thumb_actual_deg}",
+                  f"pen {result.max_penetration_mm:4.1f} mm  thumb {result.thumb_actual_deg}"
+                  + (f"  tactile {result.tactile_fz_n}" if result.tactile_fz_n is not None else ""),
                   flush=True)
             if frames:
                 write_video(args.out / f"{args.hand}__{gesture}__{method}__gap{args.gap_mm:g}.mp4", frames)
