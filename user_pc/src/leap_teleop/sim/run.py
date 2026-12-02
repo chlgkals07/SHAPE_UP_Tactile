@@ -74,7 +74,13 @@ def run_one(gesture: str, method: str, gap_mm: float, renderer=None,
         last["jump"] = max(last["jump"], float(np.abs(s.command - last["cmd"]).max()))
         last["cmd"] = s.command.copy()
         if renderer is not None:
-            frames.append(np.concatenate([render(renderer, s, cam) for cam in VIDEO_CAMERAS], 1))
+            frame = np.concatenate([render(renderer, s, cam) for cam in VIDEO_CAMERAS], 1)
+            if s.tactile is not None:  # recorder-style taxel panel under the 3D views
+                from leap_teleop.sim.tactile import panel_image
+
+                panel = panel_image(s.tactile, cell_w=frame.shape[1] // 4, cell_h=200)
+                frame = np.concatenate([frame, panel[:, :frame.shape[1]]], 0)
+            frames.append(frame)
 
     session.run_for(0.3, on_frame)
     session.gesture(gesture, 1.0)
@@ -98,8 +104,6 @@ def render(renderer, session: TeleopSession, camera: str) -> np.ndarray:
                                     np.array([radius, 0, 0]), np.asarray(pos, dtype=np.float64),
                                     np.eye(3).ravel(), np.asarray(rgba, dtype=np.float32))
                 scn.ngeom += 1
-    if session.tactile is not None:
-        session.tactile.draw(renderer.scene, session.data)
     return renderer.render()
 
 

@@ -43,7 +43,7 @@ DIGIT_OF_LINK = {"dip": "index", "fingertip": "index", "dip_2": "middle", "finge
                  "dip_3": "ring", "fingertip_3": "ring", "thumb_fingertip": "thumb"}
 TIP_HEADS = {"index_tip_head": "fingertip", "middle_tip_head": "fingertip_2",
              "ring_tip_head": "fingertip_3", "thumb_tip_head": "thumb_fingertip"}
-HAND_RGBA = "0.80 0.80 0.78 1"    # one colour for the whole hand ...
+HAND_RGBA = "0.5 0.5 0.5 1"       # the grey MuJoCo gives the dex-urdf LEAP (no material) ...
 SENSOR_RGBA = "0.96 0.62 0.16 1"  # ... except the Paxini sensors (taxels are drawn blue on top)
 
 
@@ -81,8 +81,9 @@ def role_of(part: str) -> str:
 
 
 # ---- STEP -> meshes --------------------------------------------------------------------------
-def mesh_step(step: Path) -> dict[str, tuple[np.ndarray, np.ndarray]]:
-    """{part name: (vertices mm, faces)} from every solid in the STEP."""
+def mesh_step(step: Path, keep=None, size_max: float = 3.0, size_min: float = 0.4,
+              per_2pi: int = 12) -> dict[str, tuple[np.ndarray, np.ndarray]]:
+    """{part name: (vertices mm, faces)} for the STEP solids whose name passes ``keep``."""
     import gmsh
 
     gmsh.initialize()
@@ -90,9 +91,14 @@ def mesh_step(step: Path) -> dict[str, tuple[np.ndarray, np.ndarray]]:
     gmsh.option.setNumber("Geometry.OCCImportLabels", 1)
     gmsh.model.occ.importShapes(str(step))
     gmsh.model.occ.synchronize()
-    gmsh.option.setNumber("Mesh.MeshSizeMin", 0.4)
-    gmsh.option.setNumber("Mesh.MeshSizeMax", 3.0)
-    gmsh.option.setNumber("Mesh.MeshSizeFromCurvature", 12)
+    if keep is not None:
+        drop = [(3, t) for _, t in gmsh.model.getEntities(3)
+                if not keep(gmsh.model.getEntityName(3, t).split("/")[-1])]
+        gmsh.model.occ.remove(drop, recursive=True)
+        gmsh.model.occ.synchronize()
+    gmsh.option.setNumber("Mesh.MeshSizeMin", size_min)
+    gmsh.option.setNumber("Mesh.MeshSizeMax", size_max)
+    gmsh.option.setNumber("Mesh.MeshSizeFromCurvature", per_2pi)
     gmsh.option.setNumber("Mesh.Algorithm", 6)
     gmsh.model.mesh.generate(2)
     parts = {}
@@ -211,6 +217,57 @@ def place_sensor(segment: str, body_v: np.ndarray, out_hint: np.ndarray, y_hint:
     return rot, origin, origin + taxels @ rot.T
 
 
+def rot_z(angle: float) -> np.ndarray:
+    c, s_ = np.cos(angle), np.sin(angle)
+    return np.array([[c, -s_, 0.0], [s_, c, 0.0], [0.0, 0.0, 1.0]])
+
+
+def fit_taxels_to_surface(taxels: np.ndarray, rot0: np.ndarray, origin0: np.ndarray,
+                          surface: np.ndarray, rotate: bool = True, iters: int = 80):
+    """ICP of the vendor taxel cloud (with its dome curvature) onto the CAD sensor's outer
+    surface, from the frame place_sensor guessed. ``rotate`` False = translation only (flat pads:
+    a plane does not fix the in-plane angle, the CAD outline from place_sensor does). With
+    rotation, the frame turned 180 degrees about its normal is also tried and only kept if it
+    fits clearly better. Returns (rot, origin, placed taxels, median distance m)."""
+    from scipy.spatial import cKDTree
+
+    tree = cKDTree(surface)
+    results = []
+    for turn in ((0.0, np.pi) if rotate else (0.0,)):
+        rot = rot0 @ rot_z(turn)
+        origin = origin0.copy()
+        for _ in range(iters):
+            placed = origin + taxels @ rot.T
+            d, j = tree.query(placed)
+            keep = d <= np.percentile(d, 90)
+            a, b = placed[keep], surface[j[keep]]
+            ca, cb = a.mean(0), b.mean(0)
+            if rotate:
+                u, _, vt = np.linalg.svd((a - ca).T @ (b - cb))
+                step = vt.T @ np.diag([1.0, 1.0, np.sign(np.linalg.det(vt.T @ u.T))]) @ u.T
+            else:
+                step = np.eye(3)
+            rot, origin = step @ rot, step @ (origin - ca) + cb
+        placed = origin + taxels @ rot.T
+        err = float(np.median(tree.query(placed)[0]))
+        if rot[:, 2] @ rot0[:, 2] > 0.8:
+            results.append((rot, origin, placed, err))
+    best = results[0]
+    if len(results) > 1 and results[1][3] < 0.8 * best[3]:
+        best = results[1]
+    return best
+
+
+def outer_surface(v: np.ndarray, f: np.ndarray, normal: np.ndarray, n: int = 20000):
+    """Dense points on the faces of a sensor mesh that do not face back into the finger."""
+    a, b, c = v[f[:, 0]], v[f[:, 1]], v[f[:, 2]]
+    fn = np.cross(b - a, c - a)
+    area = np.linalg.norm(fn, axis=1)
+    ok = (fn @ normal) / np.maximum(area, 1e-12) > -0.2
+    rng = np.random.default_rng(1)
+    return surface_samples(v, f[ok], n, rng)
+
+
 # ---- build -------------------------------------------------------------------------------------
 def decimate(v, f, target):
     import fast_simplification
@@ -228,7 +285,11 @@ def write_stl(path: Path, v, f) -> None:
     trimesh.Trimesh(v, f, process=False).export(path)
 
 
-def build(step: Path, out_dir: Path = OUT_DIR, cache: Path | None = None, log=print) -> dict:
+FINE_MESH = dict(size_max=0.8, size_min=0.15, per_2pi=28)  # changed links, for display
+
+
+def build(step: Path, out_dir: Path = OUT_DIR, cache: Path | None = None,
+          fine_cache: Path | None = None, log=print) -> dict:
     import trimesh
 
     from leap_teleop.sim.assets import load_leap_model
@@ -245,6 +306,15 @@ def build(step: Path, out_dir: Path = OUT_DIR, cache: Path | None = None, log=pr
         if cache is not None:
             np.savez_compressed(cache, parts=np.array(parts, dtype=object))
     log(f"[v7] {len(parts)} solids")
+    # The changed links are meshed again, finer (the stock parts above are only for the fit).
+    if fine_cache is not None and fine_cache.is_file():
+        data = np.load(fine_cache, allow_pickle=True)
+        fine = {k: tuple(v) for k, v in data["parts"].item().items()}
+    else:
+        log("[v7] fine meshing of the changed links (several minutes)")
+        fine = mesh_step(step, keep=lambda n: link_of(n) in CHANGED_LINKS, **FINE_MESH)
+        if fine_cache is not None:
+            np.savez_compressed(fine_cache, parts=np.array(fine, dtype=object))
 
     stock = stock_world_points_mm(load_leap_model())
     t_mm, residual = fit_translation(parts, stock, rng)
@@ -265,6 +335,8 @@ def build(step: Path, out_dir: Path = OUT_DIR, cache: Path | None = None, log=pr
     by_link: dict[str, dict[str, list]] = {}
     for name, (v, f) in parts.items():
         link, role = link_of(name), role_of(name)
+        if link in CHANGED_LINKS:
+            v, f = fine[name]
         by_link.setdefault(link, {}).setdefault(role, []).append((name, to_link(v, link), f))
 
     report = {"translation_mm": t_mm.tolist(), "stock_residual_mm": residual,
@@ -282,19 +354,16 @@ def build(step: Path, out_dir: Path = OUT_DIR, cache: Path | None = None, log=pr
                 el.remove(child)
         report["links"][link] = {}
         for role, items in roles.items():
-            v = np.concatenate([it[1] for it in items])
-            offsets = np.cumsum([0] + [len(it[1]) for it in items[:-1]])
-            f = np.concatenate([it[2] + o for it, o in zip(items, offsets)])
-            target = {"sensor_tip": 8000, "sensor_pad": 8000, "sensor_body": 4000,
-                      "hardware": 1000, "motor": 15000}.get(role, 30000)
-            vd, fd = decimate(v, f, target)
-            mesh_name = f"{link}__{role}.stl"
-            write_stl(out_dir / "meshes" / mesh_name, vd, fd)
-            visual = ET.SubElement(el, "visual", name=f"{link}__{role}")
-            ET.SubElement(visual, "origin", xyz="0 0 0", rpy="0 0 0")
-            geom = ET.SubElement(visual, "geometry")
-            ET.SubElement(geom, "mesh", filename=f"meshes/{mesh_name}")
-            report["links"][link][role] = {"parts": [it[0] for it in items], "faces": int(len(fd))}
+            report["links"][link][role] = {}
+            for part, pv, pf in items:  # one visual per CAD part, lightly decimated
+                vd, fd = decimate(pv, pf, 2000 if role == "hardware" else 60000)
+                mesh_name = f"{link}__{part}.stl"
+                write_stl(out_dir / "meshes" / mesh_name, vd, fd)
+                visual = ET.SubElement(el, "visual", name=f"{link}__{part}__{role}")
+                ET.SubElement(visual, "origin", xyz="0 0 0", rpy="0 0 0")
+                ET.SubElement(ET.SubElement(visual, "geometry"), "mesh",
+                              filename=f"meshes/{mesh_name}")
+                report["links"][link][role][part] = int(len(fd))
             if link not in CHANGED_LINKS or role == "hardware":
                 continue
             # Collision: one convex hull per CAD part (MuJoCo collides meshes by their hull).
@@ -350,8 +419,12 @@ def build(step: Path, out_dir: Path = OUT_DIR, cache: Path | None = None, log=pr
             y_hint = along_hint if segment == "tip" else rot_l.T @ np.array([0.0, 1.0, 0.0])
             rot, origin, taxels = place_sensor(segment, body, out_hint, y_hint)
             code = SENSOR_MODELS[segment][0]
-            surface = np.concatenate([v for role in ("sensor_tip", "sensor_pad")
-                                      for _, v, _ in by_link[link].get(role, [])])
+            # Refine on the sensing part's outer surface (S2015 body / S1610 envelope or cap).
+            sens = [(v, f) for role in ("sensor_tip", "sensor_pad")
+                    for _, v, f in by_link[link].get(role, [])]
+            surface = np.concatenate([outer_surface(v, f, rot[:, 2]) for v, f in sens])
+            rot, origin, taxels, _ = fit_taxels_to_surface(vendor_taxels(segment), rot, origin,
+                                                           surface, rotate=segment == "tip")
             from scipy.spatial import cKDTree
             gap = cKDTree(surface).query(taxels)[0] * 1000
             sensors.append({
@@ -393,8 +466,10 @@ def main(argv=None) -> int:
     parser.add_argument("--step", type=Path, required=True)
     parser.add_argument("--out", type=Path, default=OUT_DIR)
     parser.add_argument("--cache", type=Path, default=None, help="npz cache of the STEP meshes")
+    parser.add_argument("--fine-cache", type=Path, default=None,
+                        help="npz cache of the fine meshes of the changed links")
     args = parser.parse_args(argv)
-    report = build(args.step, args.out, args.cache)
+    report = build(args.step, args.out, args.cache, args.fine_cache)
     print(json.dumps({k: report[k] for k in ("translation_mm", "stock_residual_mm", "tip_heads")},
                      indent=1))
     return 0

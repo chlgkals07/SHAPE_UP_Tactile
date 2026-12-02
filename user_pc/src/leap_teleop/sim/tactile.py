@@ -40,6 +40,7 @@ class Sensor:
     geom_id: int
     rot: np.ndarray  # link frame <- vendor frame (columns x, y, z)
     taxels: np.ndarray  # (n, 3) link frame, m
+    vendor_mm: np.ndarray  # (n, 3) the vendor coordinates (mm), for the 2D panel
 
 
 class TactileSim:
@@ -52,9 +53,10 @@ class TactileSim:
         self.sensors: dict[str, Sensor] = {}
         for s in data:
             geom = model.geom(f"{s['place']}_sensor").id
-            self.sensors[s["place"]] = Sensor(
-                s["place"], model.body(s["link"]).id, geom,
-                np.array(s["frame_rot"]), np.array(s["taxels_m"]))
+            rot, taxels = np.array(s["frame_rot"]), np.array(s["taxels_m"])
+            vendor = (taxels - np.array(s["frame_origin_m"])) @ rot * 1000.0
+            self.sensors[s["place"]] = Sensor(s["place"], model.body(s["link"]).id, geom, rot,
+                                              taxels, vendor)
         self._by_geom = {s.geom_id: s for s in self.sensors.values()}
         self.counts = {p: np.zeros((len(s.taxels), 3), dtype=np.int16) for p, s in self.sensors.items()}
         self.newtons = {p: np.zeros((len(s.taxels), 3)) for p, s in self.sensors.items()}
@@ -128,3 +130,60 @@ class TactileSim:
                                 np.array([radius, 0, 0]), np.asarray(pos, dtype=np.float64),
                                 np.eye(3).ravel(), np.array([*rgb, 1.0], dtype=np.float32))
                 scn.ngeom += 1
+
+
+# ---- 2D panel, as the recorder UI draws a sensor -------------------------------------------------
+PANEL_ORDER = (("thumb_tip", "index_tip", "middle_tip", "ring_tip"),
+               ("thumb_pad", "index_pad", "middle_pad", "ring_pad"))
+VIEW_YAW, VIEW_PITCH = -0.35, 0.6  # recorder DEFAULT_VIEW
+
+
+def _project(points: np.ndarray) -> np.ndarray:
+    """recorder app.js project(): yaw about the sensor normal, then tip back. -> (x, y up, depth)."""
+    cy, sy, cp, sp = np.cos(VIEW_YAW), np.sin(VIEW_YAW), np.cos(VIEW_PITCH), np.sin(VIEW_PITCH)
+    x, y, z = points.T
+    x1, y1 = x * cy - y * sy, x * sy + y * cy
+    return np.column_stack((x1, y1 * cp + z * sp, -y1 * sp + z * cp))
+
+
+def _rgb255(counts: float) -> tuple[int, int, int]:
+    if counts <= 0:
+        rgb = REST
+    else:
+        rgb = RAMP_LOW + (RAMP_HIGH - RAMP_LOW) * min(1.0, counts / FULL_SCALE_COUNTS)
+    return tuple(int(round(c * 255)) for c in rgb)
+
+
+def panel_image(sim: "TactileSim", cell_w: int = 200, cell_h: int = 170) -> np.ndarray:
+    """RGB image (uint8) of the 8 sensors: tips on top, pads below, thumb..ring left to right.
+    Each sensor is drawn from its vendor 3D taxel coordinates (with the dome curvature) the way
+    the recorder UI does: grey at rest, blue ramp to 3 N, dot size with Fz, resultant Fz label."""
+    from PIL import Image, ImageDraw
+
+    rows, cols = len(PANEL_ORDER), len(PANEL_ORDER[0])
+    image = Image.new("RGB", (cols * cell_w, rows * cell_h), (255, 255, 255))
+    draw = ImageDraw.Draw(image)
+    for r, row in enumerate(PANEL_ORDER):
+        for c, place in enumerate(row):
+            x0, y0 = c * cell_w, r * cell_h
+            draw.rectangle([x0, y0, x0 + cell_w - 1, y0 + cell_h - 1], outline=(220, 222, 226))
+            if place not in sim.sensors:
+                continue
+            fz_counts = sim.counts[place][:, 2]
+            fz = float(fz_counts.sum()) * NEWTON_PER_COUNT
+            draw.text((x0 + 8, y0 + 6), f"{place}", fill=(40, 40, 40))
+            draw.text((x0 + cell_w - 70, y0 + 6), f"Fz {fz:4.1f} N",
+                      fill=(24, 95, 165) if fz > 0 else (140, 140, 140))
+            proj = _project(sim.sensors[place].vendor_mm)
+            lo, hi = proj[:, :2].min(0), proj[:, :2].max(0)
+            mid = (lo + hi) / 2
+            area_w, area_h, top = cell_w - 16, cell_h - 34, y0 + 26
+            scale = min(area_w / (hi[0] - lo[0] + 3.8), area_h / (hi[1] - lo[1] + 3.8))
+            for k in np.argsort(proj[:, 2]):  # far points first
+                px = x0 + cell_w / 2 + (proj[k, 0] - mid[0]) * scale
+                py = top + area_h / 2 - (proj[k, 1] - mid[1]) * scale
+                counts = float(fz_counts[k])
+                rad = max(3.0, (0.4 + min(1.5, max(0.0, counts * 0.05))) * scale)
+                draw.ellipse([px - rad, py - rad, px + rad, py + rad], fill=_rgb255(counts),
+                             outline=(24, 95, 165) if counts > 0 else (174, 180, 189))
+    return np.asarray(image)

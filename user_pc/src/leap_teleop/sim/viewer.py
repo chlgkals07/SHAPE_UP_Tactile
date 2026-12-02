@@ -8,8 +8,9 @@ are overwritten by the retargeter every 20 ms). Keys:
   1..8   gestures: open, fist, pinch_index, pinch_middle, pinch_ring, tripod, key_pinch, power
   M      next method (affine -> ik -> ik_noblend)
   G      glove-like pinch gap on/off (0 <-> 13 mm)
-With --hand v7 the Paxini taxels are drawn on the sensors (grey at rest, blue with Fz, as in
-the recorder UI) and the status lists the loaded sensors.
+With --hand v7 a recorder-style panel of the 8 Paxini sensors sits in the lower right corner
+(grey at rest, blue with Fz; --taxels-on-hand also draws them on the hand) and the status
+lists the loaded sensors.
 Yellow sphere = thumb-tip IK target, orange = IP target (IK methods only).
 """
 
@@ -40,6 +41,21 @@ def draw_targets(scn, targets, mujoco) -> None:
         scn.ngeom += 1
 
 
+def show_panel(viewer, session: TeleopSession, mujoco) -> None:
+    """The recorder-style taxel panel in the lower right corner of the viewer window."""
+    from leap_teleop.sim.tactile import panel_image
+
+    image = panel_image(session.tactile)
+    window = viewer.viewport
+    if window is None or window.width < image.shape[1] or window.height < image.shape[0]:
+        return
+    rect = mujoco.MjrRect(window.width - image.shape[1], 0, image.shape[1], image.shape[0])
+    try:
+        viewer.set_images((rect, image))
+    except Exception:  # noqa: BLE001 - viewers without image overlays
+        pass
+
+
 def tactile_line(session: TeleopSession) -> str:
     if session.tactile is None:
         return ""
@@ -68,6 +84,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--method", default="ik", choices=METHODS)
     parser.add_argument("--gap-mm", type=float, default=0.0)
     parser.add_argument("--gravity", action="store_true")
+    parser.add_argument("--taxels-on-hand", action="store_true",
+                        help="also draw the taxels on the hand (v7); the panel is always shown")
     parser.add_argument("--hand", default="dex", choices=("dex", "v7"),
                         help="dex = dex-urdf LEAP, v7 = our hand from the STEP (Paxini, +4 mm)")
     args = parser.parse_args(argv)
@@ -106,7 +124,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                     session.step()
                 draw_targets(viewer.user_scn, session.targets, mujoco)
                 if session.tactile is not None:
-                    session.tactile.draw(viewer.user_scn, session.data)
+                    if args.taxels_on_hand:
+                        session.tactile.draw(viewer.user_scn, session.data)
+                    show_panel(viewer, session, mujoco)
                 try:
                     viewer.set_texts((mujoco.mjtFontScale.mjFONTSCALE_150,
                                       mujoco.mjtGridPos.mjGRID_TOPLEFT, status_text(session), ""))
