@@ -100,6 +100,8 @@ def mesh_step(step: Path, keep=None, size_max: float = 3.0, size_min: float = 0.
     gmsh.option.setNumber("Mesh.MeshSizeMax", size_max)
     gmsh.option.setNumber("Mesh.MeshSizeFromCurvature", per_2pi)
     gmsh.option.setNumber("Mesh.Algorithm", 6)
+    gmsh.option.setNumber("General.NumThreads", 4)
+    gmsh.option.setNumber("Mesh.MaxNumThreads2D", 4)
     gmsh.model.mesh.generate(2)
     parts = {}
     for _, tag in gmsh.model.getEntities(3):
@@ -285,7 +287,7 @@ def write_stl(path: Path, v, f) -> None:
     trimesh.Trimesh(v, f, process=False).export(path)
 
 
-FINE_MESH = dict(size_max=0.8, size_min=0.15, per_2pi=28)  # changed links, for display
+FINE_MESH = dict(size_max=1.5, size_min=0.2, per_2pi=20)  # changed links, for display
 
 
 def build(step: Path, out_dir: Path = OUT_DIR, cache: Path | None = None,
