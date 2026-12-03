@@ -319,10 +319,100 @@
         <mesh filename="meshes/fingertip__fingertip_horn__hull.stl" />
       </geometry>
     </collision>
-    <collision name="fingertip__fingertip_P7">
+    <collision name="fingertip__fingertip_P7__cvx0">
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="meshes/fingertip__fingertip_P7__hull.stl" />
+        <mesh filename="meshes/fingertip__fingertip_P7__cvx0.stl" />
+      </geometry>
+    </collision>
+    <collision name="fingertip__fingertip_P7__cvx1">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/fingertip__fingertip_P7__cvx1.stl" />
+      </geometry>
+    </collision>
+    <collision name="fingertip__fingertip_P7__cvx2">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/fingertip__fingertip_P7__cvx2.stl" />
+      </geometry>
+    </collision>
+    <collision name="fingertip__fingertip_P7__cvx3">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/fingertip__fingertip_P7__cvx3.stl" />
+      </geometry>
+    </collision>
+    <collision name="fingertip__fingertip_P7__cvx4">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/fingertip__fingertip_P7__cvx4.stl" />
+      </geometry>
+    </collision>
+    <collision name="fingertip__fingertip_P7__cvx5">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/fingertip__fingertip_P7__cvx5.stl" />
+      </geometry>
+    </collision>
+    <collision name="fingertip__fingertip_P7__cvx6">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/fingertip__fingertip_P7__cvx6.stl" />
+      </geometry>
+    </collision>
+    <collision name="fingertip__fingertip_P7__cvx7">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/fingertip__fingertip_P7__cvx7.stl" />
+      </geometry>
+    </collision>
+    <collision name="fingertip__fingertip_P7__cvx8">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/fingertip__fingertip_P7__cvx8.stl" />
+      </geometry>
+    </collision>
+    <collision name="fingertip__fingertip_P7__cvx9">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/fingertip__fingertip_P7__cvx9.stl" />
+      </geometry>
+    </collision>
+    <collision name="fingertip__fingertip_P7__cvx10">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/fingertip__fingertip_P7__cvx10.stl" />
+      </geometry>
+    </collision>
+    <collision name="fingertip__fingertip_P7__cvx11">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/fingertip__fingertip_P7__cvx11.stl" />
+      </geometry>
+    </collision>
+    <collision name="fingertip__fingertip_P7__cvx12">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/fingertip__fingertip_P7__cvx12.stl" />
+      </geometry>
+    </collision>
+    <collision name="fingertip__fingertip_P7__cvx13">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/fingertip__fingertip_P7__cvx13.stl" />
+      </geometry>
+    </collision>
+    <collision name="fingertip__fingertip_P7__cvx14">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/fingertip__fingertip_P7__cvx14.stl" />
+      </geometry>
+    </collision>
+    <collision name="fingertip__fingertip_P7__cvx15">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/fingertip__fingertip_P7__cvx15.stl" />
       </geometry>
     </collision>
     <visual name="fingertip__fingertip_S2015_0__sensor_tip">
@@ -625,10 +715,100 @@
         <mesh filename="meshes/fingertip_2__fingertip_2_horn__hull.stl" />
       </geometry>
     </collision>
-    <collision name="fingertip_2__fingertip_2_P7">
+    <collision name="fingertip_2__fingertip_2_P7__cvx0">
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="meshes/fingertip_2__fingertip_2_P7__hull.stl" />
+        <mesh filename="meshes/fingertip_2__fingertip_2_P7__cvx0.stl" />
+      </geometry>
+    </collision>
+    <collision name="fingertip_2__fingertip_2_P7__cvx1">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/fingertip_2__fingertip_2_P7__cvx1.stl" />
+      </geometry>
+    </collision>
+    <collision name="fingertip_2__fingertip_2_P7__cvx2">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/fingertip_2__fingertip_2_P7__cvx2.stl" />
+      </geometry>
+    </collision>
+    <collision name="fingertip_2__fingertip_2_P7__cvx3">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/fingertip_2__fingertip_2_P7__cvx3.stl" />
+      </geometry>
+    </collision>
+    <collision name="fingertip_2__fingertip_2_P7__cvx4">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/fingertip_2__fingertip_2_P7__cvx4.stl" />
+      </geometry>
+    </collision>
+    <collision name="fingertip_2__fingertip_2_P7__cvx5">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/fingertip_2__fingertip_2_P7__cvx5.stl" />
+      </geometry>
+    </collision>
+    <collision name="fingertip_2__fingertip_2_P7__cvx6">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/fingertip_2__fingertip_2_P7__cvx6.stl" />
+      </geometry>
+    </collision>
+    <collision name="fingertip_2__fingertip_2_P7__cvx7">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/fingertip_2__fingertip_2_P7__cvx7.stl" />
+      </geometry>
+    </collision>
+    <collision name="fingertip_2__fingertip_2_P7__cvx8">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/fingertip_2__fingertip_2_P7__cvx8.stl" />
+      </geometry>
+    </collision>
+    <collision name="fingertip_2__fingertip_2_P7__cvx9">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/fingertip_2__fingertip_2_P7__cvx9.stl" />
+      </geometry>
+    </collision>
+    <collision name="fingertip_2__fingertip_2_P7__cvx10">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/fingertip_2__fingertip_2_P7__cvx10.stl" />
+      </geometry>
+    </collision>
+    <collision name="fingertip_2__fingertip_2_P7__cvx11">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/fingertip_2__fingertip_2_P7__cvx11.stl" />
+      </geometry>
+    </collision>
+    <collision name="fingertip_2__fingertip_2_P7__cvx12">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/fingertip_2__fingertip_2_P7__cvx12.stl" />
+      </geometry>
+    </collision>
+    <collision name="fingertip_2__fingertip_2_P7__cvx13">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/fingertip_2__fingertip_2_P7__cvx13.stl" />
+      </geometry>
+    </collision>
+    <collision name="fingertip_2__fingertip_2_P7__cvx14">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/fingertip_2__fingertip_2_P7__cvx14.stl" />
+      </geometry>
+    </collision>
+    <collision name="fingertip_2__fingertip_2_P7__cvx15">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/fingertip_2__fingertip_2_P7__cvx15.stl" />
       </geometry>
     </collision>
     <visual name="fingertip_2__fingertip_2_S2015_0__sensor_tip">
@@ -931,10 +1111,100 @@
         <mesh filename="meshes/fingertip_3__fingertip_3_horn__hull.stl" />
       </geometry>
     </collision>
-    <collision name="fingertip_3__fingertip_3_P7">
+    <collision name="fingertip_3__fingertip_3_P7__cvx0">
       <origin xyz="0 0 0" rpy="0 0 0" />
       <geometry>
-        <mesh filename="meshes/fingertip_3__fingertip_3_P7__hull.stl" />
+        <mesh filename="meshes/fingertip_3__fingertip_3_P7__cvx0.stl" />
+      </geometry>
+    </collision>
+    <collision name="fingertip_3__fingertip_3_P7__cvx1">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/fingertip_3__fingertip_3_P7__cvx1.stl" />
+      </geometry>
+    </collision>
+    <collision name="fingertip_3__fingertip_3_P7__cvx2">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/fingertip_3__fingertip_3_P7__cvx2.stl" />
+      </geometry>
+    </collision>
+    <collision name="fingertip_3__fingertip_3_P7__cvx3">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/fingertip_3__fingertip_3_P7__cvx3.stl" />
+      </geometry>
+    </collision>
+    <collision name="fingertip_3__fingertip_3_P7__cvx4">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/fingertip_3__fingertip_3_P7__cvx4.stl" />
+      </geometry>
+    </collision>
+    <collision name="fingertip_3__fingertip_3_P7__cvx5">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/fingertip_3__fingertip_3_P7__cvx5.stl" />
+      </geometry>
+    </collision>
+    <collision name="fingertip_3__fingertip_3_P7__cvx6">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/fingertip_3__fingertip_3_P7__cvx6.stl" />
+      </geometry>
+    </collision>
+    <collision name="fingertip_3__fingertip_3_P7__cvx7">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/fingertip_3__fingertip_3_P7__cvx7.stl" />
+      </geometry>
+    </collision>
+    <collision name="fingertip_3__fingertip_3_P7__cvx8">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/fingertip_3__fingertip_3_P7__cvx8.stl" />
+      </geometry>
+    </collision>
+    <collision name="fingertip_3__fingertip_3_P7__cvx9">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/fingertip_3__fingertip_3_P7__cvx9.stl" />
+      </geometry>
+    </collision>
+    <collision name="fingertip_3__fingertip_3_P7__cvx10">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/fingertip_3__fingertip_3_P7__cvx10.stl" />
+      </geometry>
+    </collision>
+    <collision name="fingertip_3__fingertip_3_P7__cvx11">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/fingertip_3__fingertip_3_P7__cvx11.stl" />
+      </geometry>
+    </collision>
+    <collision name="fingertip_3__fingertip_3_P7__cvx12">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/fingertip_3__fingertip_3_P7__cvx12.stl" />
+      </geometry>
+    </collision>
+    <collision name="fingertip_3__fingertip_3_P7__cvx13">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/fingertip_3__fingertip_3_P7__cvx13.stl" />
+      </geometry>
+    </collision>
+    <collision name="fingertip_3__fingertip_3_P7__cvx14">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/fingertip_3__fingertip_3_P7__cvx14.stl" />
+      </geometry>
+    </collision>
+    <collision name="fingertip_3__fingertip_3_P7__cvx15">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/fingertip_3__fingertip_3_P7__cvx15.stl" />
       </geometry>
     </collision>
     <visual name="fingertip_3__fingertip_3_S2015_0__sensor_tip">
