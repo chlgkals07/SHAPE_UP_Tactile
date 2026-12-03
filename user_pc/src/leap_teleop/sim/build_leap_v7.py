@@ -290,11 +290,31 @@ def write_stl(path: Path, v, f) -> None:
     trimesh.Trimesh(v, f, process=False).export(path)
 
 
+# Parts whose convex hull would cover the sensor they hold: the finger tip shell (P7) is a cup
+# around the S2015; as one hull it fills the cup (28 % of the sensor's tip end). These collide as
+# a CoACD convex decomposition instead. The three P7 are the same part: decomposed once.
+DECOMPOSE_SUFFIX = "_P7"
+DECOMPOSE_LINKS = ("fingertip", "fingertip_2", "fingertip_3")
+
+
+def convex_pieces(v: np.ndarray, f: np.ndarray, cache: Path | None) -> list[tuple]:
+    if cache is not None and cache.is_file():
+        data = np.load(cache, allow_pickle=True)
+        return list(data["pieces"])
+    import coacd
+
+    coacd.set_log_level("error")
+    pieces = coacd.run_coacd(coacd.Mesh(v, f), threshold=0.03, max_convex_hull=16)
+    if cache is not None:
+        np.savez_compressed(cache, pieces=np.array(pieces, dtype=object))
+    return pieces
+
+
 FINE_MESH = dict(size_max=1.5, size_min=0.2, per_2pi=20)  # changed links, for display
 
 
 def build(step: Path, out_dir: Path = OUT_DIR, cache: Path | None = None,
-          fine_cache: Path | None = None, log=print) -> dict:
+          fine_cache: Path | None = None, pieces_cache: Path | None = None, log=print) -> dict:
     import trimesh
 
     from leap_teleop.sim.assets import load_leap_model
@@ -371,8 +391,26 @@ def build(step: Path, out_dir: Path = OUT_DIR, cache: Path | None = None,
                 report["links"][link][role][part] = int(len(fd))
             if link not in CHANGED_LINKS or role == "hardware":
                 continue
-            # Collision: one convex hull per CAD part (MuJoCo collides meshes by their hull).
+            # Collision: one convex hull per CAD part (MuJoCo collides meshes by their hull),
+            # except the tip shells, which get their convex decomposition (see DECOMPOSE_*).
             for part, pv, pf in items:
+                if link in DECOMPOSE_LINKS and part.endswith(DECOMPOSE_SUFFIX):
+                    if "p7_pieces" not in report:
+                        log("[v7] convex decomposition of the tip shell (several minutes)")
+                        ref_v, ref_f = next((v, f) for p_, v, f in by_link["fingertip"]["print"]
+                                            if p_.endswith(DECOMPOSE_SUFFIX))
+                        ref_v, ref_f = decimate(ref_v, ref_f, 12000)
+                        pieces = convex_pieces(ref_v, ref_f, pieces_cache)
+                        report["p7_pieces"] = len(pieces)
+                    for k, (cv, cf) in enumerate(pieces):
+                        hull = trimesh.Trimesh(cv, cf).convex_hull
+                        piece_name = f"{link}__{part}__cvx{k}.stl"
+                        write_stl(out_dir / "meshes" / piece_name, hull.vertices, hull.faces)
+                        col = ET.SubElement(el, "collision", name=f"{link}__{part}__cvx{k}")
+                        ET.SubElement(col, "origin", xyz="0 0 0", rpy="0 0 0")
+                        ET.SubElement(ET.SubElement(col, "geometry"), "mesh",
+                                      filename=f"meshes/{piece_name}")
+                    continue
                 hull = trimesh.Trimesh(pv, pf, process=False).convex_hull
                 hull_name = f"{link}__{part}__hull.stl"
                 write_stl(out_dir / "meshes" / hull_name, hull.vertices, hull.faces)
@@ -473,8 +511,10 @@ def main(argv=None) -> int:
     parser.add_argument("--cache", type=Path, default=None, help="npz cache of the STEP meshes")
     parser.add_argument("--fine-cache", type=Path, default=None,
                         help="npz cache of the fine meshes of the changed links")
+    parser.add_argument("--pieces-cache", type=Path, default=None,
+                        help="npz cache of the tip shell's convex decomposition")
     args = parser.parse_args(argv)
-    report = build(args.step, args.out, args.cache, args.fine_cache)
+    report = build(args.step, args.out, args.cache, args.fine_cache, args.pieces_cache)
     print(json.dumps({k: report[k] for k in ("translation_mm", "stock_residual_mm", "tip_heads")},
                      indent=1))
     return 0
