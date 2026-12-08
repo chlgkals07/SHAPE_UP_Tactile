@@ -25,7 +25,7 @@ from leap_teleop.tools.calibrate_manus import hand_scale, offsets_usable, open_t
 from leap_teleop.types import KEYPOINT_NAMES, HumanHand, Reading
 
 USER_PC = Path(__file__).resolve().parents[3]
-METHODS = ("affine", "ik", "ik_noblend")
+METHODS = ("affine", "ik", "ik_noblend", "contact")
 RETARGET_HZ = 50.0
 # LEAP bodies per digit, distal first (for contact checks).
 DIGIT_BODIES = {
@@ -43,7 +43,9 @@ def pose_to_ctrl(pose: HandPose) -> dict[str, float]:
     return out
 
 
-def make_retargeter(method: str, cfg, calibration, fist_pose, chain) -> ManusLeapRetargeter:
+def make_retargeter(method: str, cfg, calibration, fist_pose, chain, hand_chain=None):
+    """``chain``: leap_teleop's kinematics (dex-urdf, as leap_manus uses). ``hand_chain``: the
+    simulated hand's own kinematics, used by the experimental "contact" method."""
     if method == "affine":
         return ManusLeapRetargeter(cfg, calibration, fist_pose, chain, "affine")
     if method == "ik":
@@ -51,6 +53,10 @@ def make_retargeter(method: str, cfg, calibration, fist_pose, chain) -> ManusLea
     if method == "ik_noblend":
         return ManusLeapRetargeter(replace(cfg, pinch_blend_mm=(0.0, 0.0)), calibration,
                                    fist_pose, chain, "ik")
+    if method == "contact":
+        from leap_teleop.retarget.contact_ik import ContactRetargeter
+
+        return ContactRetargeter(cfg, calibration, fist_pose, hand_chain or chain)
     raise ValueError(f"unknown method {method!r}; choose from {METHODS}")
 
 
@@ -83,13 +89,17 @@ class TeleopSession:
             self.tactile = TactileSim(self.model)
         self.data = mujoco.MjData(self.model)
         self.chain = load_chain(LEAP_URDF)
+        from leap_teleop.sim.scene import HANDS
+
+        self.hand_chain = load_chain(HANDS[hand])
         self.cfg = load_manus_leap(config or USER_PC / "config/manus_leap.yaml")
         self.fist_pose = load_postures(postures or USER_PC / "config/postures.yaml")[1]
         self.human = HumanHandModel()
         self.gap_mm = gap_mm
         self.calibration = self._calibrate()
         self.method = method
-        self.retarget = make_retargeter(method, self.cfg, self.calibration, self.fist_pose, self.chain)
+        self.retarget = make_retargeter(method, self.cfg, self.calibration, self.fist_pose,
+                                        self.chain, self.hand_chain)
         self.command = np.zeros(16)  # degrees, last LEAP command
         self.targets = None  # (tip*, ip*) IK targets, world m
         self._next_retarget = 0.0
@@ -112,7 +122,8 @@ class TeleopSession:
 
     def set_method(self, method: str) -> None:
         self.method = method
-        self.retarget = make_retargeter(method, self.cfg, self.calibration, self.fist_pose, self.chain)
+        self.retarget = make_retargeter(method, self.cfg, self.calibration, self.fist_pose,
+                                        self.chain, self.hand_chain)
 
     def _pad_normals(self) -> dict[str, np.ndarray]:
         """Each distal body's pad direction (local frame): the LEAP palm side (+x) at q = 0."""

@@ -26,7 +26,7 @@ python3 -m leap_teleop.sim.run --no-video --gap-mm 13      # 지표만, 글러�
 |---|---|
 | 오른쪽 패널 Control의 `human/*` 슬라이더 | 사람 손 관절 (엄지 opp/abd/mcp/ip, 손가락 spread/mcp/pip/dip) |
 | `1`~`8` | 동작으로 1초 동안 이동: 편 손, 주먹, 검지·중지·약지 핀치, tripod, key pinch, power |
-| `M` | 리타게터 바꾸기: affine → ik → ik_noblend |
+| `M` | 리타게터 바꾸기: affine → ik → ik_noblend → contact |
 | `G` | 글러브식 핀치 간격 0 ↔ 13 mm |
 | 마우스 드래그 / 휠 | 카메라 회전 / 확대 |
 
@@ -108,6 +108,41 @@ python3 -m leap_teleop.sim.viewer --hand v7
 - 충돌: 안 바뀐 링크는 dex-urdf 박스, 바뀐 링크(dip*, fingertip*, thumb_fingertip)는 CAD 부품별 볼록 껍질. 센서는 `<손가락>_tip_sensor`, `<손가락>_pad_sensor`.
 - **Paxini** (`sensors.json`, rig.yaml의 places 이름): 손끝 = DP-S2015-Elite 52점(손가락 `fingertip*`, 엄지 `thumb_fingertip`), 패드 = IP-S1610-Elite 25점(손가락 `dip*` = 가운데 마디, **엄지는 끝마디 `thumb_fingertip`**). 벤더 taxel 좌표를 CAD 센서에 올려 링크 좌표로 저장. CAD 센서 표면과의 거리 중앙값 1.1 mm. 패드 센서의 긴 변(16 mm)은 손가락을 가로지르는데, 벤더 y의 부호(어느 쪽이 1번 taxel인지)는 CAD로 알 수 없어서 엄지 쪽(+y)으로 가정했다.
 - 시뮬은 V7 손을 움직이지만 리타게터의 IK는 지금 텔레옵처럼 dex-urdf 기구학을 쓴다. 실물도 그렇다(= 손끝 4 mm 차이를 IK가 모른다).
+
+## 실험 방법 `contact` (엄지–검지 접촉 IK, 12/08)
+
+`retarget/contact_ik.py` — production `leap_manus`는 그대로 두고 시뮬에서만 쓰는 새 방법.
+`--methods contact`, 뷰어 `M` 키로 고른다. `--hand v7`이면 V7 기구학으로 푼다.
+
+- **게이트** `w = ramp(d: 70→20 mm) · ramp(r: 0.45→0.25)`, `r = d / |검지 끝 − 검지 MCP|`.
+  가짜 손 기준 r은 pinch 0, tripod 0.2, power 0.57, key 0.7, fist 0.9라서 fist·power·key는 affine 그대로.
+- **w > 0**: 엄지 12–15 + 검지 1–3을 같이 푼다.
+  - 상대 벡터: 사람 엄지←검지 방향 u, 거리 g(d), d ≤ 10 mm면 6 mm 누름.
+  - 센서면 향하기 hinge: 두 tip 센서의 −x 면 사이 각이 60°를 넘을 때만 벌점.
+  - 자연스러운 관절 박스(검지 DIP ≥ 15°), 진입할 때 pinch seed 1개 추가.
+- **관절 블렌드** `q = q_aff + w (q* − q_aff)`: w에 대해 연속이라 모드 경계에서 점프가 없다.
+- **목표점은 Paxini tip 센서 taxel 중심.** tip_head(손가락 중심선)를 맞추면 손가락이 서로 파고드는 목표가 되고,
+  실제로는 모서리부터 부딪힌다. 처음 시도에서 패드 각 90°가 나왔다.
+- **V7 엄지의 한계** (MuJoCo 무작위 탐색): 두 tip 센서 면이 평행하게 마주 보는 자세는 자연 범위에 없다.
+  최선이 28°이고, 그것도 관절 15 = −58°일 때다. 그래서 평행이 아니라 hinge로 둔다.
+  그 결과 엄지 끝마디가 −30°(과신전 한계)에 붙는다.
+
+결과 (가짜 손, V7, 유지 구간 끝, tip 센서 Fz N / 명령 점프 최대 deg):
+
+| 동작 | gap | affine 엄지/검지 | ik 엄지/검지 | **contact 엄지/검지** | 점프 ik → contact |
+|---|---|---|---|---|---|
+| pinch_index | 0 | 0 / 0 | 0.7 / 3.0 | **1.8 / 1.8** | 53 → 18 |
+| tripod | 0 | 0 / 0 | 0 / 0 | **1.7 / 1.6** | 53 → 16 |
+| pinch_index | 13 mm | 0 / 0 | 0.2 / 0.3 | 1.0 / 0 | 53 → 15 |
+| tripod | 13 mm | 0 / 0 | 0 / 0 | 0 / 0 | 53 → 8 |
+| fist | 0 | 10.0 / 6.5 | 0 / 13.8 | 10.0 / 6.6 (= affine) | 53 → 20 |
+| power | 0 | 0 / 0 | 0.7 / 0 | 0 / 0 (= affine) | 53 → 5 |
+
+남은 것:
+
+- 글러브 오차 13 mm에서는 검지 센서에 하중이 안 걸린다.
+- middle/ring pinch는 HumanHand에 middle_tip/ring_tip 키포인트가 없어서 아직 안 된다.
+- key pinch(옆 집기)는 다른 목표(검지 옆면)가 필요하다.
 
 ## 손 모델
 
