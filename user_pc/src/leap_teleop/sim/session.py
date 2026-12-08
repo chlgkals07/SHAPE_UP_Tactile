@@ -20,12 +20,17 @@ from leap_teleop.retarget.manus_leap import ManusLeapRetargeter
 from leap_teleop.sim.human_hand import (
     FINGERS, GESTURES, HandPose, HumanHandModel, gesture_pose, smoothstep,
 )
-from leap_teleop.sim.scene import FINGER_JOINTS, HUMAN_SITES, THUMB_JOINTS, build_scene
+from leap_teleop.sim.scene import (FINGER_JOINTS, HUMAN_SITES, HUMAN_TO_WORLD, HUMAN_WRIST_POS,
+                                   THUMB_JOINTS, build_scene)
 from leap_teleop.tools.calibrate_manus import hand_scale, offsets_usable, open_thumb_offsets_mm
 from leap_teleop.types import KEYPOINT_NAMES, HumanHand, Reading
 
 USER_PC = Path(__file__).resolve().parents[3]
-METHODS = ("affine", "ik", "ik_noblend", "contact")
+METHODS = ("affine", "ik", "ik_noblend", "contact", "dexpilot", "keyframe")
+# Keyframe calibration poses -> robot target: the finger the thumb pinches (contact IK),
+# "dexpilot" (affine fingers + DexPilot's opposed thumb) or None (the affine command).
+KEYFRAMES = {"open": None, "fist": "dexpilot", "pinch_index": "index", "pinch_middle": "middle",
+             "pinch_ring": "ring", "tripod": "index", "key_pinch": "dexpilot", "power": "dexpilot"}
 RETARGET_HZ = 50.0
 # LEAP bodies per digit, distal first (for contact checks).
 DIGIT_BODIES = {
@@ -43,7 +48,8 @@ def pose_to_ctrl(pose: HandPose) -> dict[str, float]:
     return out
 
 
-def make_retargeter(method: str, cfg, calibration, fist_pose, chain, hand_chain=None):
+def make_retargeter(method: str, cfg, calibration, fist_pose, chain, hand_chain=None,
+                    keyframes=None):
     """``chain``: leap_teleop's kinematics (dex-urdf, as leap_manus uses). ``hand_chain``: the
     simulated hand's own kinematics, used by the experimental "contact" method."""
     if method == "affine":
@@ -57,6 +63,14 @@ def make_retargeter(method: str, cfg, calibration, fist_pose, chain, hand_chain=
         from leap_teleop.retarget.contact_ik import ContactRetargeter
 
         return ContactRetargeter(cfg, calibration, fist_pose, hand_chain or chain)
+    if method == "dexpilot":
+        from leap_teleop.retarget.dexpilot import DexPilotRetargeter
+
+        return DexPilotRetargeter(cfg, calibration, fist_pose, hand_chain or chain)
+    if method == "keyframe":
+        from leap_teleop.retarget.keyframe import KeyframeRetargeter
+
+        return KeyframeRetargeter(cfg, calibration, fist_pose, hand_chain or chain, keyframes)
     raise ValueError(f"unknown method {method!r}; choose from {METHODS}")
 
 
@@ -99,7 +113,7 @@ class TeleopSession:
         self.calibration = self._calibrate()
         self.method = method
         self.retarget = make_retargeter(method, self.cfg, self.calibration, self.fist_pose,
-                                        self.chain, self.hand_chain)
+                                        self.chain, self.hand_chain, self.keyframes())
         self.command = np.zeros(16)  # degrees, last LEAP command
         self.targets = None  # (tip*, ip*) IK targets, world m
         self._next_retarget = 0.0
@@ -120,10 +134,22 @@ class TeleopSession:
             cal = replace(cal, thumb_tip_offset_mm=tip_mm, thumb_ip_offset_mm=ip_mm)
         return cal
 
+    def keyframes(self) -> dict:
+        """The operator's calibration poses as the glove reports them (with the session's gap:
+        a real glove's pinch error is in the recording too)."""
+        out = {}
+        for name, target in KEYFRAMES.items():
+            pose = gesture_pose(self.human, GESTURES[name], self.gap_mm)
+            hand = self.human.human_hand(pose)  # palm frame; nodes in the same frame
+            nodes = tuple((n, tuple((np.asarray(p[:3]) - HUMAN_WRIST_POS) @ HUMAN_TO_WORLD) + p[3:])
+                          for n, p in self._nodes(pose))  # world -> palm frame (m)
+            out[name] = (HumanHand(hand.angles, hand.keypoints, nodes), target)
+        return out
+
     def set_method(self, method: str) -> None:
         self.method = method
         self.retarget = make_retargeter(method, self.cfg, self.calibration, self.fist_pose,
-                                        self.chain, self.hand_chain)
+                                        self.chain, self.hand_chain, self.keyframes())
 
     def _pad_normals(self) -> dict[str, np.ndarray]:
         """Each distal body's pad direction (local frame): the LEAP palm side (+x) at q = 0."""
@@ -155,10 +181,22 @@ class TeleopSession:
         return pose
 
     def human_reading(self) -> HumanHand:
-        """What the glove source would deliver: 20 angles (deg) + 8 keypoints (m, world)."""
+        """What the glove source would deliver: 20 angles (deg) + 8 keypoints (m, world), plus
+        every skeleton node as the Manus node publishes them ("Chain/Joint", (x, y, z, q))."""
         sites = {n: self.data.site_xpos[self.info.site[n]].copy() for n in HUMAN_SITES}
         keypoints = np.array([sites[n] for n in KEYPOINT_NAMES])
-        return HumanHand(self.current_pose().angles(), keypoints)
+        pose = self.current_pose()
+        return HumanHand(pose.angles(), keypoints, self._nodes(pose))
+
+    def _nodes(self, pose: HandPose) -> tuple:
+        pts = self.human.points(pose)
+        world = lambda p: tuple(HUMAN_WRIST_POS + HUMAN_TO_WORLD @ p / 1000.0)  # noqa: E731
+        out = [("Hand/Invalid", world(pts["wrist"]) + (0.0, 0.0, 0.0, 1.0))]
+        for chain, joints in (("Thumb", ("MCP", "PIP", "DIP", "TIP")),) + tuple(
+                (f.capitalize(), ("PIP", "IP", "DIP", "TIP")) for f in FINGERS):
+            for joint, p in zip(joints, pts[chain.lower()]):
+                out.append((f"{chain}/{joint}", world(p) + (0.0, 0.0, 0.0, 1.0)))
+        return tuple(out)
 
     # ---- stepping ------------------------------------------------------------------------
     def step(self) -> None:

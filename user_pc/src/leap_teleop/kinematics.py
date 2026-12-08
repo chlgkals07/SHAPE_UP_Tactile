@@ -64,6 +64,33 @@ class Chain:
     def link_position(self, link: str, q: Mapping[str, float]) -> np.ndarray:
         return self.link_pose(link, q)[1]
 
+    def position_jacobian(self, link: str, q: Mapping[str, float],
+                          names: Sequence[str]) -> tuple[np.ndarray, np.ndarray]:
+        """Position of ``link`` and d(position)/d(q[name]) as (3, len(names)) columns.
+
+        Revolute joints only (the LEAP Hand): column = axis_world x (p_link - p_joint).
+        Joints not on the path to ``link`` get zero columns.
+        """
+        path = []
+        joint = self._by_child.get(link)
+        while joint is not None:
+            path.append(joint)
+            joint = self._by_child.get(joint.parent)
+        rotation, position = np.eye(3), np.zeros(3)
+        axes = {}
+        for joint in reversed(path):
+            position = rotation @ joint.origin_xyz + position
+            rotation = rotation @ joint.origin_rotation
+            if joint.axis is not None:
+                axes[joint.name] = (rotation @ joint.axis, position.copy())
+                rotation = rotation @ _axis_angle(joint.axis, float(q.get(joint.name, 0.0)))
+        jac = np.zeros((3, len(names)))
+        for k, name in enumerate(names):
+            if name in axes:
+                axis, origin = axes[name]
+                jac[:, k] = np.cross(axis, position - origin)
+        return position, jac
+
     def limits(self, names: Sequence[str]) -> tuple[np.ndarray, np.ndarray]:
         joints = [self._by_name[name] for name in names]
         return (np.array([j.lower for j in joints]), np.array([j.upper for j in joints]))

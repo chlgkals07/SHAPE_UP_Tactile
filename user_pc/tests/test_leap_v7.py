@@ -75,11 +75,11 @@ def test_tactile_sim_feels_a_press_on_the_right_sensor():
         assert fz > 0.5
 
 
-def _contact_run(gesture):
+def _contact_run(gesture, method="contact"):
     pytest.importorskip("mujoco")
     from leap_teleop.sim.session import TeleopSession
 
-    session = TeleopSession("contact", hand="v7")
+    session = TeleopSession(method, hand="v7")
     session.run_for(0.3)
     session.gesture(gesture, 1.0)
     session.run_for(1.6)
@@ -97,3 +97,10 @@ def test_contact_method_leaves_the_fist_to_affine():
     session = _contact_run("fist")
     affine = session.retarget.affine(session.human_reading())
     assert np.abs(session.command - affine).max() < 1.0  # gate off: r = d / reach ~ 0.9
+
+
+def test_keyframe_method_pinches_index_and_middle_on_tip_sensors():
+    for gesture, tip in (("pinch_index", "index_tip"), ("pinch_middle", "middle_tip")):
+        session = _contact_run(gesture, method="keyframe")
+        loaded = session.tactile.loaded()
+        assert loaded.get("thumb_tip", 0.0) > 0.5 and loaded.get(tip, 0.0) > 0.5, (gesture, loaded)

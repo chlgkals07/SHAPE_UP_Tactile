@@ -14,7 +14,7 @@ from __future__ import annotations
 import argparse
 import json
 from collections.abc import Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
 import numpy as np
@@ -42,13 +42,20 @@ class Result:
     thumb_actual_deg: list[float]
     max_jump_deg: float  # largest per-tick change of the command
     tactile_fz_n: dict | None = None  # --hand v7: {place: Fz N} of the loaded Paxini sensors
+    # Smoothness over the whole run (approach, hold, release), from the 50 Hz command:
+    thumb_peak_dps: float = 0.0  # fastest LEAP thumb joint command, deg/s
+    human_thumb_peak_dps: float = 0.0  # fastest human thumb angle, deg/s (the input's own pace)
+    thumb_travel_deg: float = 0.0  # sum over thumb joints of |command change|
+    human_thumb_travel_deg: float = 0.0
 
 
-def measure(session: TeleopSession, gesture: str, gap_mm: float, max_jump: float) -> Result:
+def measure(session: TeleopSession, gesture: str, gap_mm: float, max_jump: float,
+            motion: dict | None = None) -> Result:
     digit = CHECK_DIGIT.get(gesture)
     contacts = [c for c in session.thumb_contacts() if digit and c.digit == digit]
     best = max(contacts, key=lambda c: c.force_n, default=None)
     q = session.leap_q_deg()
+    motion = motion or {}
     return Result(
         gesture, session.method, gap_mm,
         round(session.tip_gap_mm(digit), 1) if digit else None,
@@ -61,18 +68,41 @@ def measure(session: TeleopSession, gesture: str, gap_mm: float, max_jump: float
         round(max_jump, 1),
         ({p: round(v, 2) for p, v in session.tactile.loaded().items()}
          if session.tactile is not None else None),
+        *(round(float(motion.get(k, 0.0)), 1)
+          for k in ("peak", "human_peak", "travel", "human_travel")),
     )
+
+
+class Motion:
+    """Per-frame command/human thumb changes (the first frame only sets the baseline)."""
+
+    def __init__(self, fps: float) -> None:
+        self.fps = fps
+        self.last: tuple[np.ndarray, np.ndarray] | None = None
+        self.jump = 0.0
+        self.stats = {"peak": 0.0, "human_peak": 0.0, "travel": 0.0, "human_travel": 0.0}
+
+    def add(self, s: TeleopSession) -> None:
+        cmd, human = s.command.copy(), s.current_pose().thumb.copy()
+        if self.last is not None:
+            d_cmd, d_human = np.abs(cmd - self.last[0]), np.abs(human - self.last[1])
+            self.jump = max(self.jump, float(d_cmd.max()))
+            st = self.stats
+            st["peak"] = max(st["peak"], float(d_cmd[12:16].max()) * self.fps)
+            st["human_peak"] = max(st["human_peak"], float(d_human.max()) * self.fps)
+            st["travel"] += float(d_cmd[12:16].sum())
+            st["human_travel"] += float(d_human.sum())
+        self.last = (cmd, human)
 
 
 def run_one(gesture: str, method: str, gap_mm: float, renderer=None,
             hand: str = "dex") -> tuple[Result, list]:
     session = TeleopSession(method, gap_mm=gap_mm, hand=hand)
     frames: list[np.ndarray] = []
-    last = {"cmd": session.command.copy(), "jump": 0.0}
+    motion = Motion(fps=50.0)
 
     def on_frame(s: TeleopSession) -> None:
-        last["jump"] = max(last["jump"], float(np.abs(s.command - last["cmd"]).max()))
-        last["cmd"] = s.command.copy()
+        motion.add(s)
         if renderer is not None:
             frame = np.concatenate([render(renderer, s, cam) for cam in VIDEO_CAMERAS], 1)
             if s.tactile is not None:  # recorder-style taxel panel under the 3D views
@@ -85,9 +115,13 @@ def run_one(gesture: str, method: str, gap_mm: float, renderer=None,
     session.run_for(0.3, on_frame)
     session.gesture(gesture, 1.0)
     session.run_for(2.0, on_frame)
-    result = measure(session, gesture, gap_mm, last["jump"])
     session.play(HandPose(), 1.0)
+    held = measure(session, gesture, gap_mm, 0.0)  # state at the end of the hold
     session.run_for(1.0, on_frame)
+    result = replace(held, max_jump_deg=round(motion.jump, 1),
+                     **{f: round(motion.stats[k], 1) for f, k in (
+                         ("thumb_peak_dps", "peak"), ("human_thumb_peak_dps", "human_peak"),
+                         ("thumb_travel_deg", "travel"), ("human_thumb_travel_deg", "human_travel"))})
     return result, frames
 
 
@@ -146,7 +180,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"[sim] {gesture:13s} {method:10s} gap {fmt(result.tip_gap_mm)} mm  "
                   f"contact {'Y' if result.contact else '-'} {result.contact_force_n:5.2f} N "
                   f"pad {fmt(result.pad_angle_deg)}°  blocked {result.blocked_deg:5.1f}°  "
-                  f"pen {result.max_penetration_mm:4.1f} mm  thumb {result.thumb_actual_deg}"
+                  f"pen {result.max_penetration_mm:4.1f} mm  thumb {result.thumb_actual_deg}  "
+                  f"speed {result.thumb_peak_dps:4.0f}/{result.human_thumb_peak_dps:3.0f} deg/s"
                   + (f"  tactile {result.tactile_fz_n}" if result.tactile_fz_n is not None else ""),
                   flush=True)
             if frames:
