@@ -42,6 +42,8 @@ def solve(rt, human, command, thumb_q0, thumb_prior, tip_target, ip_target, weig
     beta = min(1.0, sum(weights[f] for f in active))
     aff = {f: np.radians(command[FINGER_SLICE[f]] + offset[FINGER_SLICE[f]]) for f in active}
     lo_t, hi_t = rt._lower.copy(), rt._upper.copy()
+    if face.thumb_palm_max_deg > 0.0:  # joint 12: thumb_pip would hit the palm housing
+        hi_t[0] = max(lo_t[0], min(hi_t[0], np.radians(face.thumb_palm_max_deg + offset[12])))
     if ip_fixed is not None:
         dev = np.radians(face.ip_dev_deg) * beta
         lo_t[3] = max(lo_t[3], ip_fixed - dev)
@@ -71,9 +73,21 @@ def solve(rt, human, command, thumb_q0, thumb_prior, tip_target, ip_target, weig
     root_l = np.sqrt(face.weight)
     previous = thumb_q0.copy()
 
+    cache: dict = {}
+
+    def pose(link: str, joints: tuple, q: np.ndarray):
+        # The forward-difference Jacobian moves one joint at a time: every other chain's FK
+        # is reused, so a column costs one chain instead of all of them.
+        key = (link, q.tobytes())
+        if key not in cache:
+            if len(cache) > 64:
+                cache.clear()
+            cache[key] = chain.link_pose(link, dict(zip(joints, q)))
+        return cache[key]
+
     def residual(x: np.ndarray) -> np.ndarray:
         q_t = x[:4]
-        rotation, ip = chain.link_pose("thumb_fingertip", dict(zip(THUMB_JOINTS, q_t)))
+        rotation, ip = pose("thumb_fingertip", THUMB_JOINTS, q_t)
         tip = ip + rotation @ tip_local
         c_t = ip + rotation @ thumb_face.center_m
         n_t = rotation @ thumb_face.normal
@@ -81,7 +95,7 @@ def solve(rt, human, command, thumb_q0, thumb_prior, tip_target, ip_target, weig
                  w_p * (q_t - thumb_prior), (w_s + k_s * beta) * (q_t - previous)]
         for k, f in enumerate(active):
             q_f = x[4 + 4 * k: 8 + 4 * k]
-            r_f, p_f = chain.link_pose(faces[f].link, dict(zip(FINGER_JOINTS[f], q_f)))
+            r_f, p_f = pose(faces[f].link, FINGER_JOINTS[f], q_f)
             c_f = p_f + r_f @ faces[f].center_m
             n_f = r_f @ faces[f].normal
             w = weights[f]

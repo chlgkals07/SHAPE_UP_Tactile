@@ -47,6 +47,7 @@ PARTNER_JOINTS = {"index": ("0", "1", "2", "3"), "middle": ("4", "5", "6", "7"),
                   "ring": ("8", "9", "10", "11")}
 PARTNER_SLICE = {"index": slice(0, 4), "middle": slice(4, 8), "ring": slice(8, 12)}
 PARTNER_NODE = {"index": "Index/TIP", "middle": "Middle/TIP", "ring": "Ring/TIP"}
+DIP_NODE = {"index": "Index/DIP", "middle": "Middle/DIP", "ring": "Ring/DIP"}
 
 
 def smoothstep_weight(distance_mm: float, near: float, far: float) -> float:
@@ -65,6 +66,26 @@ def human_tip(human: HumanHand, finger: str) -> np.ndarray | None:
             point = np.asarray(pose[:3], dtype=np.float64)
             return point if np.all(np.isfinite(point)) else None
     return None
+
+
+def human_node(human: HumanHand, name: str) -> np.ndarray | None:
+    for node, pose in human.nodes or ():
+        if node == name:
+            point = np.asarray(pose[:3], dtype=np.float64)
+            return point if np.all(np.isfinite(point)) else None
+    return None
+
+
+def tip_gate(human: HumanHand, finger: str, tip: np.ndarray, gate_mm) -> float:
+    """1 when the operator's thumb tip is at ``finger``'s tip (pinch), 0 when it lies along the
+    finger (fist, key pinch, power): |thumb - DIP| - |thumb - tip| through gate_mm."""
+    low, high = gate_mm
+    dip = human_node(human, DIP_NODE[finger])
+    if high <= low or dip is None:
+        return 1.0
+    thumb = human.point("thumb_tip")
+    margin = 1000.0 * float(np.linalg.norm(thumb - dip) - np.linalg.norm(thumb - tip))
+    return 1.0 - smoothstep_weight(margin, low, high)
 
 
 def _unit(vector: np.ndarray) -> np.ndarray:
@@ -137,6 +158,7 @@ class ManusLeapRetargeter:
         if self._sensor_target:  # tip head -> thumb face centre, thumb distal link frame
             self._centre_from_tip = cfg.thumb_face.sensors["thumb"].center_m - self._tip_in_distal
         self._q_prev: np.ndarray | None = None
+        self._pulp_settling = False  # leaving pulp mode: keep the rate limit until caught up
         self._filter = OneEuroFilter(cfg.one_euro_min_cutoff, cfg.one_euro_beta)
         self._last: tuple[float, np.ndarray] | None = None
 
@@ -151,10 +173,14 @@ class ManusLeapRetargeter:
             self._filter.reset()
         command = self.affine(reading.human)
         if self._thumb_mode == "ik" and reading.human.keypoints is not None:
-            if self._pulp and self.pulp_ik(reading.human, command):
-                pass  # thumb and the fingers near it written into command
+            dt = 0.0 if self._last is None else reading.timestamp - self._last[0]
+            if self._pulp and self.pulp_ik(reading.human, command, dt):
+                self._pulp_settling = True  # thumb and the fingers near it written into command
             else:
+                before = self._q_prev
                 command[THUMB] = self.thumb_ik(reading.human, command)
+                if self._pulp_settling:
+                    self._settle_thumb(before, command, dt)
         else:
             self._q_prev = None  # when keypoints return, restart IK from the affine thumb
         output = self._filter.filter(command, reading.timestamp)
@@ -271,7 +297,7 @@ class ManusLeapRetargeter:
         _, normal = self.sensor_face(partner, dict(zip(PARTNER_JOINTS[partner], q)))
         return float(np.sqrt(self._face.weight * weight)), normal
 
-    def pulp_ik(self, human: HumanHand, command: np.ndarray) -> bool:
+    def pulp_ik(self, human: HumanHand, command: np.ndarray, dt: float = 0.0) -> bool:
         """thumb_face.target pulp (retarget/pulp_pinch.py). False when no finger is near."""
         from leap_teleop.retarget import pulp_pinch
 
@@ -285,6 +311,8 @@ class ManusLeapRetargeter:
                 continue
             weight = smoothstep_weight(float(np.linalg.norm(thumb_h - tip)) * 1000.0,
                                        *face.blend_mm)
+            if weight > 0.0:
+                weight *= tip_gate(human, f, tip, face.tip_gate_mm)
             if weight > 0.0:
                 weights[f] = weight
                 vectors[f] = self._scale * rotation @ (thumb_h - tip)
@@ -313,6 +341,18 @@ class ManusLeapRetargeter:
         thumb, fingers = pulp_pinch.solve(
             self, human, command, previous, prior, tip_target, ip_target + shift,
             weights, vectors, ip_fixed, self._finger_dev)
+        # The objective is not convex: when the weights move, the optimum can jump branch.
+        # Bound how fast the pulp solution may move (thumb, finger offsets); off at dt 0.
+        step = np.radians(face.max_rate_dps) * min(max(dt, 0.0), 0.1)
+        if step > 0.0:
+            if self._q_prev is not None:
+                thumb = self._q_prev + np.clip(thumb - self._q_prev, -step, step)
+            for f, q in fingers.items():
+                s = PARTNER_SLICE[f]
+                aff = np.radians(command[s] + self._cfg.urdf_offset_deg[s])
+                last = self._finger_dev.get(f, np.zeros(4))
+                bound = np.radians(face.finger_dev_deg) * weights[f]
+                fingers[f] = aff + np.clip(last + np.clip(q - aff - last, -step, step), -bound, bound)
         self._q_prev = thumb
         command[THUMB] = np.degrees(thumb) - offset
         self._finger_dev = {}
@@ -321,6 +361,19 @@ class ManusLeapRetargeter:
             self._finger_dev[f] = q - np.radians(command[s] + self._cfg.urdf_offset_deg[s])
             command[s] = np.degrees(q) - self._cfg.urdf_offset_deg[s]
         return True
+
+    def _settle_thumb(self, before: np.ndarray | None, command: np.ndarray, dt: float) -> None:
+        """After pulp mode, the plain thumb IK may sit on another branch: approach it at max_rate."""
+        step = np.radians(self._face.max_rate_dps) * min(max(dt, 0.0), 0.1)
+        if before is None or step <= 0.0:
+            self._pulp_settling = False
+            return
+        offset = self._cfg.urdf_offset_deg[THUMB]
+        target = np.radians(command[THUMB] + offset)
+        limited = before + np.clip(target - before, -step, step)
+        self._pulp_settling = bool(np.any(np.abs(target - before) > step))
+        self._q_prev = limited
+        command[THUMB] = np.degrees(limited) - offset
 
     def sensor_face(self, digit: str, joints: dict) -> tuple[np.ndarray, np.ndarray]:
         """Centre and outward normal of a configured sensor face, URDF root frame (m)."""

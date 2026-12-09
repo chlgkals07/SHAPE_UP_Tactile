@@ -94,6 +94,10 @@ class ThumbFaceConfig:
     partner: str = "index"
     weight: float = 0.0
     blend_mm: tuple[float, float] = (15.0, 50.0)  # (near, far)
+    # pulp mode: w_f also needs the operator's thumb tip at f's tip, not along the finger:
+    # (|thumb tip - f DIP node| - |thumb tip - f tip|) mm rising from tip_gate_mm[0] (gate 0) to
+    # [1] (gate 1). Pinch ~ +20 mm, fist/key/power <= 0. No DIP node: gate 1. [0, 0]: off.
+    tip_gate_mm: tuple[float, float] = (0.0, 10.0)
     # Pinch position term. "tip": as without thumb_face (thumb tip head onto the index tip head).
     # "sensor": the pinch blend goes to the partner's sensor face centre and the thumb point it
     # pulls slides from the tip head to the thumb sensor face centre (same blend weight).
@@ -106,6 +110,10 @@ class ThumbFaceConfig:
     ip_dev_deg: float = 30.0
     finger_prior: float = 0.3
     pulp_smooth: float = 0.3  # rad weight on the change from the last tick (thumb, finger offsets)
+    # pulp mode: thumb joint 12 command at most this (LEAP deg); past it thumb_pip hits palm_lower
+    # (V7 CAD: 113-117 deg for joint 13 <= 40 deg, more beyond). 0: no limit.
+    thumb_palm_max_deg: float = 110.0
+    max_rate_dps: float = 300.0  # pulp mode: thumb and finger offsets move at most this fast (0: off)
     press_mm: float = 3.0  # robot pulp gap = scale * operator gap - press_mm * w (force at touch)
     sensors: Mapping[str, SensorFace] = field(default_factory=dict)
 
@@ -249,6 +257,7 @@ def _thumb_face(data, path) -> ThumbFaceConfig:
         partner=str(data.get("partner", "index")),
         weight=float(data.get("weight", 0.0)),
         blend_mm=(near, far),
+        tip_gate_mm=tuple(float(v) for v in data.get("tip_gate_mm", (0.0, 10.0))),
         target=str(data.get("target", "tip")),
         fingers=tuple(str(f) for f in data.get("fingers", FACE_FINGERS)),
         finger_dev_deg=float(data.get("finger_dev_deg", 15.0)),
@@ -256,6 +265,8 @@ def _thumb_face(data, path) -> ThumbFaceConfig:
         finger_prior=float(data.get("finger_prior", 0.3)),
         pulp_smooth=float(data.get("pulp_smooth", 0.3)),
         press_mm=float(data.get("press_mm", 3.0)),
+        max_rate_dps=float(data.get("max_rate_dps", 300.0)),
+        thumb_palm_max_deg=float(data.get("thumb_palm_max_deg", 110.0)),
         sensors=sensors,
     )
     if cfg.target not in ("tip", "sensor", "pulp"):
@@ -268,6 +279,8 @@ def _thumb_face(data, path) -> ThumbFaceConfig:
         raise ValueError(f"{where}.partner must be one of {FACE_PARTNERS}")
     if not 0.0 <= near < far:
         raise ValueError(f"{where}.blend_mm must be [near, far] with 0 <= near < far")
+    if len(cfg.tip_gate_mm) != 2 or cfg.tip_gate_mm[0] > cfg.tip_gate_mm[1]:
+        raise ValueError(f"{where}.tip_gate_mm must be [low, high] with low <= high")
     if cfg.weight < 0.0:
         raise ValueError(f"{where}.weight must be non-negative")
     if cfg.enabled:

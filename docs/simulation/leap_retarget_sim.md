@@ -371,3 +371,45 @@ open → index → open → middle → index → tripod → fist → power → r
 - 운동학 재생 A/B (face_replay, w = 0/1/2/4): index는 n·n이 +0.42에서 +0.36→+0.25로, 닫았을 때 침투는 −6.3에서 −2.9→+4.7 mm로 바뀌었다. 첫 접촉은 w ≤ 1까지 tip–tip이고 w ≥ 2부터 housing이다. ring은 47 mm 못 미치던 것이 8–16 mm까지 다가가지만 닿지는 않는다.
 - 기하 상한 (지금 녹화의 손가락 자세, 하우징 충돌 없이 센서 중심끼리 3 mm 안에서 엄지 4관절을 자유롭게 썼을 때): index는 n·n 최선 −0.19인데 IP를 −23°로 젖혀야 한다. ring은 −0.30인데 12번 관절 120°(한계), IP −76°가 필요하다. 지금 손가락 자세로는 면끼리 완전히 마주 보는 핀치를 할 수 없다.
 - 영상: `python3 -m leap_teleop.sim.face_video --partner index|ring --weight 1` (물리 + taxel, off | on 나란히).
+
+### 센서 바닥 면끼리 마주 보게: pulp 모드 (thumb_face.target: pulp)
+
+목표: 엄지와 손가락의 tip 센서 **바닥 면(pulp)이 서로 마주 보고 닿게** 유도. 핀치뿐 아니라 tripod, 주먹, key pinch, power도 망가뜨리지 않아야 한다.
+
+**구조** (`retarget/pulp_pinch.py`, `ManusLeapRetargeter.pulp_ik`)
+- 손가락 f(index, middle, ring)마다 가중치 `w_f = smoothstep(|사람 엄지끝 − f 끝|, 15–50 mm) × tip_gate_f`. 상태 없음, 선택 없음.
+  - `tip_gate`: `|엄지끝 − f의 DIP 노드| − |엄지끝 − f 끝|`이 0→10 mm에서 0→1. 사람 엄지가 손가락 **끝**에 있으면(핀치 약 +20 mm) 1, 손가락 **중간**에 걸쳐 있으면(주먹·key pinch·power ≤ 0) 0. DIP 노드가 없으면 1.
+- w_f > 0인 손가락이 있으면 엄지 4관절 + 그 손가락들(각 4관절)을 한 번에 푼다. 항:
+  - 센서 면 중심 간 벡터 = 사람 엄지–손끝 벡터 × scale − press_mm·w·n_f (운영자가 벌리면 로봇도 벌어짐, 닿으면 press만큼 더 들어감)
+  - `weight·w·(1 + n_t·n_f)²` (면이 마주 보게)
+  - 손가락은 기존 명령에서 최대 `finger_dev_deg·w`, 엄지 IP는 글러브 값에서 최대 `ip_dev_deg·β`
+  - 엄지 12번 관절 상한 `thumb_palm_max_deg` = 110°: V7 CAD 시뮬에서 113–117°를 넘으면 thumb_pip이 손바닥 하우징(palm_lower)에 닿아 엄지가 막혔다 (pinch_middle에서 13 N, 6° 부족).
+- 비볼록이라 가중치가 변할 때 해가 다른 가지로 점프한다. 해(엄지, 손가락 보정량)의 변화를 `max_rate_dps` = 300°/s로 제한하고, pulp 모드를 빠져나온 뒤에도 기존 IK 해를 따라잡을 때까지 같은 제한을 둔다.
+- solver: 한 관절씩 미는 forward-difference Jacobian에서 바뀌지 않은 체인의 FK를 캐시 (p99 53 → 14 ms).
+- 기본 설정: weight 8, finger_prior 0.1, pulp_smooth 0, press_mm 6, finger_dev_deg 20, ip_dev_deg 30.
+
+**시퀀스 벤치** (물리, open → pinch_index → open → pinch_middle → pinch_index → tripod → fist → power → pinch_ring → open)
+
+| | 엄지 최대 / p99 °/s | n·n (index / middle / tripod / ring) | 간격 따라가기 ρ (i/m/r) | 경로 의존 |
+|---|---|---|---|---|
+| ik (production) | 537 / 253 | +0.15 / +0.67 / +0.47 / +0.80 | 0.89 / 0.35 / 0.51 | 0.1° |
+| ik_pulp | PULP_ROW |
+
+운동학 확인 (같은 시퀀스, 손가락 관절까지 포함한 최대 명령 속도): off 537 °/s → pulp 416 °/s. 남은 최대값은 핀치에서 빠질 때 손가락 옆 관절(1, 9) 보정량이 `finger_dev·w` 경계를 따라 줄어드는 구간이다.
+
+다른 동작에서 pulp − off 최대 차이 (운동학, 홀드 끝):
+
+| | 엄지 ° | 손가락 ° | 가중치 |
+|---|---|---|---|
+| fist | 0.1 | 0.0 | 없음 (gate 0) |
+| key_pinch | 0.1 | 0.0 | 없음 |
+| power | 10.9 | 4.6 | index 0.23 |
+| pinch_index / middle / ring, tripod | 24–39 | 20 | 1.0 |
+
+**한계**
+- **ring은 face-to-face가 안 된다.** 마주 보게 하려면 엄지 12번 관절이 약 120°여야 하는데, 그 전에 thumb_pip이 손바닥 하우징에 닿는다. 상한 110°에서는 엄지 센서가 약지 하우징 옆면에 닿는다. CAD 기준이고 실물에서 확인이 필요하다.
+- 힘이 작다: 센서끼리 닿아도 Fz 0.3–0.7 N. 시뮬 LEAP의 위치 제어 강성이 낮아서 press 6 mm가 관절 오차 1° 정도에 그친다. 실기에서 press_mm를 다시 맞춰야 한다.
+- 경로 의존 약 4°: 비볼록 + warm start. 같은 손 자세라도 지나온 길에 따라 손가락 옆 관절 해가 몇 도 다르다.
+- 이 모드는 상대 손가락도 최대 20°·w 움직인다 (처음 범위였던 "상대 손가락은 기존 명령 유지"와 다르다). 손가락을 고정하면 면 정렬 상한이 index −0.19였다.
+- `tip_gate`는 Manus raw node `X/DIP`가 distal 관절이라는 가정이다. 실제 녹화에서 노드 이름과 위치를 확인해야 한다.
+- 영상: `python3 -m leap_teleop.sim.face_video --partner index` (close → 살짝 벌림 → close), `--sequence` (여러 동작).

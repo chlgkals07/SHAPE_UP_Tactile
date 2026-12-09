@@ -90,7 +90,7 @@ urdf_offset_deg: {}
 thumb_face:
   enabled: false
   partner: index
-  weight: 2.0
+  weight: 8.0        # pulp 기준 (tip/sensor 모드에서 쓰던 값은 2)
   blend_mm: [15.0, 50.0]
   # 핀치 위치 항. tip = 기존(엄지 tip head → 검지 tip head). sensor = 블렌딩 목표가 partner 센서 면 중심
   # + 사람 엄지-partner 벡터가 되고, 엄지 쪽 점도 같은 가중치(pinch_blend_mm)로 tip head → 엄지 센서 면
@@ -101,11 +101,16 @@ thumb_face:
   #   finger_dev_deg × w, 엄지 IP(ip_joint affine)는 글러브 값에서 최대 ip_dev_deg × w까지만 벗어난다.
   #   멀면 w = 0이라 기존 명령 그대로. 로봇 pulp 간격 = 사람 엄지-손끝 벡터 × scale (벌리면 같이 벌어짐).
   fingers: [index, middle, ring]
+  # pulp: 사람 엄지 끝이 그 손가락 "끝"에 있을 때만 (핀치). |엄지-DIP 노드| - |엄지-손끝| (mm)가
+  #   [0, 10]에서 0 → 1. 핀치는 약 +20, 주먹·key pinch·power는 0 이하라 유도가 꺼진다. DIP 노드가 없으면 1.
+  tip_gate_mm: [0.0, 10.0]
   finger_dev_deg: 20.0
   ip_dev_deg: 30.0
-  finger_prior: 0.3
-  pulp_smooth: 0.3   # 이전 tick 해에서 벗어나는 데 대한 가중치 (해 가지 점프 방지)
-  press_mm: 3.0      # 운영자가 닿으면 로봇은 이만큼 더 들어가게 명령 (위치 제어 → 힘). w에 비례
+  finger_prior: 0.1
+  pulp_smooth: 0.0   # 이전 tick 해에서 벗어나는 데 대한 가중치 (해 가지 점프 방지)
+  thumb_palm_max_deg: 110.0  # 엄지 12번 관절 명령 상한. 넘으면 thumb_pip이 손바닥 하우징에 닿는다 (V7 CAD 시뮬 113~117°)
+  max_rate_dps: 300.0  # pulp 해(엄지, 손가락 보정량)가 움직이는 최대 속도. 가중치가 변할 때 해 가지 점프를 막는다
+  press_mm: 6.0      # 운영자가 닿으면 로봇은 이만큼 더 들어가게 명령 (위치 제어 → 힘). w에 비례
   sensors:
     thumb: {link: thumb_fingertip, center_mm: [-19.9, -52.4, -14.4], normal: [-0.9998, -0.018, 0.012], source: cad}
     index: {link: fingertip, center_mm: [-13.9, -39.4, 14.2], normal: [-0.9998, -0.022, -0.001], source: cad}

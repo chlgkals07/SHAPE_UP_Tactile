@@ -7,7 +7,10 @@ coloured by Fz. Plots: operator thumb-partner tip distance vs the two robot tip-
 gaps, n_thumb . n_partner (-1 = facing), and Fz on the thumb and partner tip sensors.
 
     MUJOCO_GL=egl PYTHONPATH=src python3 -m leap_teleop.sim.face_video --partner index
-Output: sim_out/face_<partner>_off_vs_w<weight>.mp4
+    MUJOCO_GL=egl PYTHONPATH=src python3 -m leap_teleop.sim.face_video --sequence
+--sequence: open -> pinch index/middle -> tripod -> fist -> power -> pinch ring -> open; the
+plots and close-up follow the thumb and the finger named in each phase.
+Output: sim_out/face_<partner|sequence>_off_vs_<target>_w<weight>.mp4
 """
 
 from __future__ import annotations
@@ -27,8 +30,13 @@ from leap_teleop.sim.session import USER_PC, TeleopSession
 from leap_teleop.sim.squeeze_video import draw_taxels, font, header, label
 
 FPS = 50.0
-PINCH = {"index": "pinch_index", "ring": "pinch_ring"}
-TIP_BODY = {"index": "index_tip_head", "ring": "ring_tip_head"}
+PINCH = {"index": "pinch_index", "middle": "pinch_middle", "ring": "pinch_ring"}
+TIP_BODY = {"index": "index_tip_head", "middle": "middle_tip_head", "ring": "ring_tip_head"}
+# --sequence: (gesture, finger the plots and close-up follow). fist/power are not pinches: they
+# show that the pulp guidance leaves the other grasps alone.
+SEQUENCE = (("pinch_index", "index"), ("open", "index"), ("pinch_middle", "middle"),
+            ("pinch_index", "index"), ("tripod", "index"), ("fist", "index"), ("power", "index"),
+            ("pinch_ring", "ring"), ("open", "ring"))
 OFF_RGB, ON_RGB, HUMAN_RGB = (150, 150, 150), (40, 110, 220), (20, 20, 20)
 
 
@@ -46,11 +54,15 @@ class Side:
         self.opt.flags[mujoco.mjtVisFlag.mjVIS_CONTACTFORCE] = True
         self.s.model.vis.map.force = 0.002
         self.s.model.vis.scale.forcewidth = 0.03
-        m = self.s.model
-        self.g_thumb, self.g_partner = m.geom("thumb_tip_sensor").id, m.geom(f"{partner}_tip_sensor").id
-        self.faces = {d: self.s.cfg.thumb_face.sensors[d] for d in ("thumb", partner)}
+        self.g_thumb = self.s.model.geom("thumb_tip_sensor").id
         self.trace = {k: [] for k in ("t", "human", "gap", "ndot", "fz_t", "fz_p")}
         self._look = None
+        self.set_partner(partner)
+
+    def set_partner(self, partner: str) -> None:
+        self.partner = partner
+        self.g_partner = self.s.model.geom(f"{partner}_tip_sensor").id
+        self.faces = {d: self.s.cfg.thumb_face.sensors[d] for d in ("thumb", partner)}
 
     def record(self) -> None:
         s, tr = self.s, self.trace
@@ -70,7 +82,7 @@ class Side:
         mj, s = self.mj, self.s
         cam = mj.MjvCamera()
         cam.type = mj.mjtCamera.mjCAMERA_FREE
-        look = s.data.body(TIP_BODY[self.partner]).xpos + np.array([0.0, 0.0, -0.01])
+        look = 0.5 * (s.data.body(TIP_BODY[self.partner]).xpos + s.data.body("thumb_tip_head").xpos)
         self._look = look if self._look is None else 0.9 * self._look + 0.1 * look
         cam.lookat[:] = self._look
         cam.distance, cam.azimuth, cam.elevation = 0.11, 135.0, 5.0
@@ -121,6 +133,14 @@ def plots(off: Side, on: Side, t_end: float, width: int) -> np.ndarray:
     return np.vstack((gap, ndot, fz))
 
 
+def sequence_legs(s: TeleopSession):
+    yield "rest", None, 0.3, "index"
+    for name, partner in SEQUENCE:
+        yield f"{name.replace('_', ' ')} (thumb-{partner} plotted)", \
+            gesture_pose(s.human, GESTURES[name], 0.0), 1.0, partner
+        yield "hold", None, 0.8, partner
+
+
 def legs(s: TeleopSession, partner: str):
     pinch = GESTURES[PINCH[partner]]
     pose = lambda gap: gesture_pose(s.human, pinch, gap)  # noqa: E731
@@ -135,25 +155,34 @@ def legs(s: TeleopSession, partner: str):
 
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument("--partner", choices=("index", "ring"), default="index")
-    p.add_argument("--weight", type=float, default=1.0)
+    p.add_argument("--partner", choices=tuple(PINCH), default="index")
+    p.add_argument("--weight", type=float, default=None, help="default: config/manus_leap.yaml")
+    p.add_argument("--sequence", action="store_true",
+                   help="open/pinches/tripod/fist/power sequence instead of the close-open-close pinch")
     p.add_argument("--target", choices=("tip", "sensor", "pulp"), default="pulp")
     p.add_argument("--slow", type=float, default=1.5)
     p.add_argument("--out", type=Path, default=USER_PC / "sim_out")
     args = p.parse_args(argv)
 
     def on_cfg(cfg):
-        face = replace(cfg.thumb_face, enabled=True, partner=args.partner, weight=args.weight,
+        weight = cfg.thumb_face.weight if args.weight is None else args.weight
+        face = replace(cfg.thumb_face, enabled=True, partner=args.partner, weight=weight,
                        target=args.target)
         return replace(cfg, thumb_face=face)
 
     off = Side(args.partner, lambda cfg: cfg, "thumb_face off (as tracked)")
-    on = Side(args.partner, on_cfg, f"thumb_face on: {args.target} target, w={args.weight:g}")
-    steps = list(legs(off.s, args.partner))
-    t_end = sum(sec for _, _, sec in steps)
+    on = Side(args.partner, on_cfg, "")
+    weight = on.cfg.thumb_face.weight
+    on.title = f"thumb_face on: {args.target} target, w={weight:g}"
+    if args.sequence:
+        steps = list(sequence_legs(off.s))
+    else:
+        steps = [(*leg, args.partner) for leg in legs(off.s, args.partner)]
+    t_end = sum(sec for _, _, sec, _ in steps)
     frames = []
-    for phase, pose, seconds in steps:
+    for phase, pose, seconds, partner in steps:
         for side in (off, on):
+            side.set_partner(partner)
             if pose is not None:
                 side.s.play(pose, seconds)
         for _ in range(int(round(seconds * FPS))):
@@ -163,14 +192,16 @@ def main(argv=None) -> int:
                     side.s.step()
                 side.record()
             views = np.hstack((off.view(), on.view()))
-            top = header(views.shape[1], f"Thumb–{args.partner} pinch: Paxini face alignment, off vs on",
+            what = "gesture sequence" if args.sequence else f"Thumb–{args.partner} pinch"
+            top = header(views.shape[1], f"{what}: Paxini tip-sensor faces, off vs on",
                          "same fake-operator motion; physics + simulated taxels; V7 CAD sensor faces "
                          "(not yet measured on the hand)", phase)
             frames.append(np.vstack((top, views, plots(off, on, t_end, views.shape[1]))))
-    name = f"face_{args.partner}_off_vs_{args.target}_w{args.weight:g}.mp4"
+    tag = "sequence" if args.sequence else args.partner
+    name = f"face_{tag}_off_vs_{args.target}_w{weight:g}.mp4"
     write_video(args.out / name, frames, fps=FPS / args.slow)
     (args.out / name.replace(".mp4", ".json")).write_text(
-        json.dumps({"off": off.trace, "on": on.trace, "phases": [(ph, sec) for ph, _, sec in steps]}))
+        json.dumps({"off": off.trace, "on": on.trace, "phases": [(ph, sec, pa) for ph, _, sec, pa in steps]}))
     print(f"[video] {args.out / name}  ({len(frames)} frames)")
     return 0
 

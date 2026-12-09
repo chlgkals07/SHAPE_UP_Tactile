@@ -386,3 +386,62 @@ def test_sensor_target_is_validated(tmp_path):
     (tmp_path / "m.yaml").write_text(text)
     with pytest.raises(ValueError, match="target"):
         load_manus_leap(tmp_path / "m.yaml")
+
+
+def pulp_cfg(**changes):
+    return face_cfg(**{"target": "pulp", "weight": 8.0, "fingers": ("index",), "blend_mm": (5.0, 200.0),
+                       "max_rate_dps": 0.0, **changes})
+
+
+def test_pulp_far_from_every_finger_is_the_existing_command():
+    cal = replace(CAL, scale=1.0)
+    far = HumanHand(CAL.open_angles, leap_keypoints(np.zeros(4)))
+    off = make("ik", cfg=replace(CFG, ip_joint="ik", prior_weight=0.0, smooth_weight=0.0), cal=cal)
+    on = make("ik", cfg=pulp_cfg(blend_mm=(5.0, 10.0)), cal=cal)
+    reading = Reading(timestamp=1.0, human=far)
+    assert np.array_equal(off(reading), on(reading))
+    assert on.last_finger_weights == {}
+
+
+def test_pulp_opposes_the_tip_sensor_faces_and_bounds_the_finger():
+    cal = replace(CAL, scale=1.0)
+    human = pinch_human()
+    off = make("ik", cfg=replace(pulp_cfg(), thumb_face=replace(pulp_cfg().thumb_face, enabled=False)), cal=cal)
+    on = make("ik", cfg=pulp_cfg(), cal=cal)
+    facing = []
+    for r in (off, on):
+        for k in range(30):  # hold the pose: warm-started solver and filter settle
+            command = r(Reading(timestamp=1.0 + 0.02 * k, human=human))
+        q = np.radians(command + CFG.urdf_offset_deg)
+        _, n_t = r.sensor_face("thumb", dict(zip(THUMB_JOINTS, q[12:16])))
+        _, n_i = r.sensor_face("index", {str(i): q[i] for i in range(4)})
+        facing.append(float(n_t @ n_i))
+    assert facing[1] < facing[0] - 0.1
+    affine = on.affine(human)[0:4]
+    assert np.all(np.abs(on(Reading(timestamp=2.0, human=human))[0:4] - affine)
+                  <= on._cfg.thumb_face.finger_dev_deg + 1e-6)
+
+
+def test_pulp_rate_limit_bounds_the_thumb_step():
+    cal = replace(CAL, scale=1.0)
+    on = make("ik", cfg=pulp_cfg(max_rate_dps=100.0), cal=cal)
+    far = HumanHand(CAL.open_angles, leap_keypoints(np.zeros(4)))
+    a = on(Reading(timestamp=1.0, human=far))
+    b = on(Reading(timestamp=1.02, human=pinch_human()))
+    assert np.abs(b[THUMB] - a[THUMB]).max() <= 100.0 * 0.02 + 1e-6
+
+
+def test_tip_gate_is_one_at_the_fingertip_and_zero_along_the_finger():
+    from leap_teleop.retarget.manus_leap import tip_gate
+
+    tip, dip = np.array([0.0, 0.0, 0.0]), np.array([0.0, 0.025, 0.0])
+    keypoints = np.zeros((len(KEYPOINT_NAMES), 3))
+
+    def hand(thumb):
+        k = keypoints.copy()
+        k[KEYPOINT_NAMES.index("thumb_tip")] = thumb
+        return HumanHand(CAL.open_angles, k, nodes=(("Index/DIP", (*dip, 0, 0, 0, 1)),))
+
+    assert tip_gate(hand(np.array([0.0, -0.005, 0.0])), "index", tip, (0.0, 10.0)) == 1.0  # pinch
+    assert tip_gate(hand(np.array([0.0, 0.02, 0.01])), "index", tip, (0.0, 10.0)) == 0.0  # along
+    assert tip_gate(HumanHand(CAL.open_angles, keypoints), "index", tip, (0.0, 10.0)) == 1.0  # no node
