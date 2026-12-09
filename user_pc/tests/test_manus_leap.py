@@ -422,13 +422,17 @@ def test_pulp_opposes_the_tip_sensor_faces_and_bounds_the_finger():
                   <= on._cfg.thumb_face.finger_dev_deg + 1e-6)
 
 
-def test_pulp_rate_limit_bounds_the_thumb_step():
+def test_pulp_correction_is_rate_limited_and_bounded():
     cal = replace(CAL, scale=1.0)
-    on = make("ik", cfg=pulp_cfg(max_rate_dps=100.0), cal=cal)
+    on = make("ik", cfg=pulp_cfg(max_rate_dps=100.0, thumb_dev_deg=5.0), cal=cal)
     far = HumanHand(CAL.open_angles, leap_keypoints(np.zeros(4)))
-    a = on(Reading(timestamp=1.0, human=far))
-    b = on(Reading(timestamp=1.02, human=pinch_human()))
-    assert np.abs(b[THUMB] - a[THUMB]).max() <= 100.0 * 0.02 + 1e-6
+    on(Reading(timestamp=1.0, human=far))
+    assert on._thumb_corr is None  # far: the existing command
+    on(Reading(timestamp=1.02, human=pinch_human()))
+    assert np.abs(on._thumb_corr).max() <= np.radians(100.0 * 0.02) + 1e-9
+    for k in range(50):
+        on(Reading(timestamp=1.04 + 0.02 * k, human=pinch_human()))
+    assert np.abs(on._thumb_corr[:3]).max() <= np.radians(5.0) + 1e-9
 
 
 def test_tip_gate_is_one_at_the_fingertip_and_zero_along_the_finger():

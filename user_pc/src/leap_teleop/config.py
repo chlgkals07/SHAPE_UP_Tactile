@@ -113,6 +113,10 @@ class ThumbFaceConfig:
     # pulp mode: thumb joint 12 command at most this (LEAP deg); past it thumb_pip hits palm_lower
     # (V7 CAD: 113-117 deg for joint 13 <= 40 deg, more beyond). 0: no limit.
     thumb_palm_max_deg: float = 110.0
+    # pulp mode: no face cost while the two faces are within this angle of opposed (0: always)
+    face_tol_deg: float = 0.0
+    # pulp mode: thumb joints 12-14 may leave the existing thumb IK command by thumb_dev_deg * beta
+    thumb_dev_deg: float = 15.0
     max_rate_dps: float = 300.0  # pulp mode: thumb and finger offsets move at most this fast (0: off)
     press_mm: float = 3.0  # robot pulp gap = scale * operator gap - press_mm * w (force at touch)
     sensors: Mapping[str, SensorFace] = field(default_factory=dict)
@@ -266,6 +270,8 @@ def _thumb_face(data, path) -> ThumbFaceConfig:
         pulp_smooth=float(data.get("pulp_smooth", 0.3)),
         press_mm=float(data.get("press_mm", 3.0)),
         max_rate_dps=float(data.get("max_rate_dps", 300.0)),
+        face_tol_deg=float(data.get("face_tol_deg", 0.0)),
+        thumb_dev_deg=float(data.get("thumb_dev_deg", 15.0)),
         thumb_palm_max_deg=float(data.get("thumb_palm_max_deg", 110.0)),
         sensors=sensors,
     )

@@ -91,7 +91,7 @@ thumb_face:
   enabled: false
   partner: index
   weight: 8.0        # pulp 기준 (tip/sensor 모드에서 쓰던 값은 2)
-  blend_mm: [15.0, 50.0]
+  blend_mm: [15.0, 90.0]   # pulp: 멀리서부터 조금씩 (tip/sensor 모드에서 쓰던 값은 [15, 50])
   # 핀치 위치 항. tip = 기존(엄지 tip head → 검지 tip head). sensor = 블렌딩 목표가 partner 센서 면 중심
   # + 사람 엄지-partner 벡터가 되고, 엄지 쪽 점도 같은 가중치(pinch_blend_mm)로 tip head → 엄지 센서 면
   # 중심으로 옮겨간다. partner가 ring이면 약지를 따라간다. weight 0 + sensor = 위치 항만 바꾼 것.
@@ -104,8 +104,10 @@ thumb_face:
   # pulp: 사람 엄지 끝이 그 손가락 "끝"에 있을 때만 (핀치). |엄지-DIP 노드| - |엄지-손끝| (mm)가
   #   [0, 10]에서 0 → 1. 핀치는 약 +20, 주먹·key pinch·power는 0 이하라 유도가 꺼진다. DIP 노드가 없으면 1.
   tip_gate_mm: [0.0, 10.0]
-  finger_dev_deg: 20.0
-  ip_dev_deg: 30.0
+  finger_dev_deg: 10.0
+  ip_dev_deg: 15.0
+  thumb_dev_deg: 15.0  # pulp: 엄지 12~14번이 기존 엄지 IK 명령에서 벗어나는 최대 각도 × β
+  face_tol_deg: 30.0   # pulp: 두 면이 마주 봄에서 이 각도 안이면 면 항 0 (완전히 마주 보게 억지로 꺾지 않음)
   finger_prior: 0.1
   pulp_smooth: 0.0   # 이전 tick 해에서 벗어나는 데 대한 가중치 (해 가지 점프 방지)
   thumb_palm_max_deg: 110.0  # 엄지 12번 관절 명령 상한. 넘으면 thumb_pip이 손바닥 하우징에 닿는다 (V7 CAD 시뮬 113~117°)

@@ -41,7 +41,7 @@ OFF_RGB, ON_RGB, HUMAN_RGB = (150, 150, 150), (40, 110, 220), (20, 20, 20)
 
 
 class Side:
-    def __init__(self, partner: str, cfg_change, title: str, size=(640, 480)) -> None:
+    def __init__(self, partner: str, cfg_change, title: str, size=(560, 400)) -> None:
         import mujoco
 
         self.mj, self.partner, self.title = mujoco, partner, title
@@ -57,6 +57,7 @@ class Side:
         self.g_thumb = self.s.model.geom("thumb_tip_sensor").id
         self.trace = {k: [] for k in ("t", "human", "gap", "ndot", "fz_t", "fz_p")}
         self._look = None
+        self._wide_look = None
         self.set_partner(partner)
 
     def set_partner(self, partner: str) -> None:
@@ -77,6 +78,19 @@ class Side:
         fz = s.tactile.resultant_n
         tr["fz_t"].append(float(fz("thumb_tip")[2]))
         tr["fz_p"].append(float(fz(f"{self.partner}_tip")[2]))
+
+    def wide(self) -> np.ndarray:
+        """The whole hand, fixed camera: shows the approach path, not just the contact."""
+        mj, s = self.mj, self.s
+        cam = mj.MjvCamera()
+        cam.type = mj.mjtCamera.mjCAMERA_FREE
+        if self._wide_look is None:
+            self._wide_look = s.data.body("palm_lower").xpos.copy() + np.array([0.0, 0.0, 0.03])
+        cam.lookat[:] = self._wide_look
+        cam.distance, cam.azimuth, cam.elevation = 0.30, 150.0, -25.0
+        self.r.update_scene(s.data, cam, scene_option=self.opt)
+        draw_taxels(s.tactile, self.r.scene, s.data, ("thumb_tip", f"{self.partner}_tip"))
+        return label(self.r.render(), self.title, "whole hand (fixed camera)")
 
     def view(self) -> np.ndarray:
         mj, s = self.mj, self.s
@@ -116,20 +130,22 @@ def strip(box_w, box_h, t_end, series, vmin, vmax, title, ticks):
     return np.asarray(im)
 
 
-def plots(off: Side, on: Side, t_end: float, width: int) -> np.ndarray:
-    a, b = off.trace, on.trace
-    gap = strip(width, 190, t_end, [
-        (a["human"], a["t"], HUMAN_RGB, 3, False), (a["gap"], a["t"], OFF_RGB, 3, False),
-        (b["gap"], b["t"], ON_RGB, 3, False)], -5, 60,
-        "tip distance (mm, robot capped at 50): operator (black) | robot tip-sensor surface gap: off (grey) / on (blue)",
+SIDE_RGB = ((150, 150, 150), (220, 120, 40), (40, 110, 220))
+
+
+def plots(sides, t_end: float, width: int) -> np.ndarray:
+    a = sides[0].trace
+    names = " / ".join(f"{side.short} ({c})" for side, c in zip(sides, ("grey", "orange", "blue")))
+    gap = strip(width, 190, t_end, [(a["human"], a["t"], HUMAN_RGB, 3, False)] + [
+        (sd.trace["gap"], sd.trace["t"], rgb, 3, False) for sd, rgb in zip(sides, SIDE_RGB)], -5, 60,
+        f"tip distance (mm, robot capped at 50): operator (black) | robot tip-sensor gap: {names}",
         (0, 20, 40, 60))
-    ndot = strip(width, 150, t_end, [(a["ndot"], a["t"], OFF_RGB, 3, False),
-                                     (b["ndot"], b["t"], ON_RGB, 3, False)], -1, 1,
+    ndot = strip(width, 150, t_end, [(sd.trace["ndot"], sd.trace["t"], rgb, 3, False)
+                                     for sd, rgb in zip(sides, SIDE_RGB)], -1, 1,
                  "n_thumb · n_partner  (-1 = sensor faces opposed)", (-1, 0, 1))
-    fz = strip(width, 150, t_end, [
-        (a["fz_t"], a["t"], OFF_RGB, 3, False), (a["fz_p"], a["t"], OFF_RGB, 2, True),
-        (b["fz_t"], b["t"], ON_RGB, 3, False), (b["fz_p"], b["t"], ON_RGB, 2, True)], 0, 6,
-        "tip sensor Fz (N): thumb solid, partner dashed", (0, 3, 6))
+    fz = strip(width, 150, t_end, [item for sd, rgb in zip(sides, SIDE_RGB) for item in (
+        (sd.trace["fz_t"], sd.trace["t"], rgb, 3, False), (sd.trace["fz_p"], sd.trace["t"], rgb, 2, True))],
+        0, 6, "tip sensor Fz (N): thumb solid, partner dashed", (0, 3, 6))
     return np.vstack((gap, ndot, fz))
 
 
@@ -157,6 +173,7 @@ def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--partner", choices=tuple(PINCH), default="index")
     p.add_argument("--weight", type=float, default=None, help="default: config/manus_leap.yaml")
+    p.add_argument("--strong", action="store_true", help="add the first (strong) pulp setting as a column")
     p.add_argument("--sequence", action="store_true",
                    help="open/pinches/tripod/fist/power sequence instead of the close-open-close pinch")
     p.add_argument("--target", choices=("tip", "sensor", "pulp"), default="pulp")
@@ -164,44 +181,56 @@ def main(argv=None) -> int:
     p.add_argument("--out", type=Path, default=USER_PC / "sim_out")
     args = p.parse_args(argv)
 
-    def on_cfg(cfg):
-        weight = cfg.thumb_face.weight if args.weight is None else args.weight
-        face = replace(cfg.thumb_face, enabled=True, partner=args.partner, weight=weight,
-                       target=args.target)
+    def pulp(cfg, **changes):
+        face = replace(cfg.thumb_face, enabled=True, partner=args.partner, target=args.target, **changes)
+        if args.weight is not None:
+            face = replace(face, weight=args.weight)
         return replace(cfg, thumb_face=face)
 
-    off = Side(args.partner, lambda cfg: cfg, "thumb_face off (as tracked)")
-    on = Side(args.partner, on_cfg, "")
-    weight = on.cfg.thumb_face.weight
-    on.title = f"thumb_face on: {args.target} target, w={weight:g}"
+    columns = [("off", "thumb_face off (as tracked)", lambda cfg: cfg)]
+    if args.strong:  # the first pulp setting (12/09): strong, late, large corrections
+        columns.append(("strong", "pulp strong: tol 0, blend 50 mm, dev 20/30/90 deg",
+                        lambda cfg: pulp(cfg, face_tol_deg=0.0, blend_mm=(15.0, 50.0), finger_dev_deg=20.0,
+                                         ip_dev_deg=30.0, thumb_dev_deg=90.0)))
+    columns.append(("gentle", "", lambda cfg: pulp(cfg)))
+    sides = []
+    for short, title, change in columns:
+        side = Side(args.partner, change, title)
+        side.short = short
+        sides.append(side)
+    f = sides[-1].cfg.thumb_face
+    weight = f.weight
+    sides[-1].title = (f"pulp gentle: tol {f.face_tol_deg:g}, blend {f.blend_mm[1]:g} mm, "
+                       f"dev {f.finger_dev_deg:g}/{f.ip_dev_deg:g}/{f.thumb_dev_deg:g} deg")
     if args.sequence:
-        steps = list(sequence_legs(off.s))
+        steps = list(sequence_legs(sides[0].s))
     else:
-        steps = [(*leg, args.partner) for leg in legs(off.s, args.partner)]
+        steps = [(*leg, args.partner) for leg in legs(sides[0].s, args.partner)]
     t_end = sum(sec for _, _, sec, _ in steps)
     frames = []
     for phase, pose, seconds, partner in steps:
-        for side in (off, on):
+        for side in sides:
             side.set_partner(partner)
             if pose is not None:
                 side.s.play(pose, seconds)
         for _ in range(int(round(seconds * FPS))):
-            for side in (off, on):
+            for side in sides:
                 end = side.s.data.time + 1.0 / FPS
                 while side.s.data.time < end:
                     side.s.step()
                 side.record()
-            views = np.hstack((off.view(), on.view()))
+            wide = np.hstack([side.wide() for side in sides])
+            close = np.hstack([side.view() for side in sides])
             what = "gesture sequence" if args.sequence else f"Thumb–{args.partner} pinch"
-            top = header(views.shape[1], f"{what}: Paxini tip-sensor faces, off vs on",
+            top = header(wide.shape[1], f"{what}: Paxini tip-sensor faces",
                          "same fake-operator motion; physics + simulated taxels; V7 CAD sensor faces "
-                         "(not yet measured on the hand)", phase)
-            frames.append(np.vstack((top, views, plots(off, on, t_end, views.shape[1]))))
+                         "(not yet measured on the hand). Top: whole hand. Middle: contact close-up.", phase)
+            frames.append(np.vstack((top, wide, close, plots(sides, t_end, wide.shape[1]))))
     tag = "sequence" if args.sequence else args.partner
-    name = f"face_{tag}_off_vs_{args.target}_w{weight:g}.mp4"
+    name = f"face_{tag}_{'_'.join(sd.short for sd in sides)}_{args.target}_w{weight:g}.mp4"
     write_video(args.out / name, frames, fps=FPS / args.slow)
     (args.out / name.replace(".mp4", ".json")).write_text(
-        json.dumps({"off": off.trace, "on": on.trace, "phases": [(ph, sec, pa) for ph, _, sec, pa in steps]}))
+        json.dumps({**{sd.short: sd.trace for sd in sides}, "phases": [(ph, sec, pa) for ph, _, sec, pa in steps]}))
     print(f"[video] {args.out / name}  ({len(frames)} frames)")
     return 0
 

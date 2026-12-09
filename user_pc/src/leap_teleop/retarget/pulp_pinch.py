@@ -7,7 +7,8 @@ When some w_f > 0, one IK solves the thumb (4 joints) together with every such f
 
     (1 - beta)^2 |tip(q_t) - tip*|^2 + w_ip |ip(q_t) - ip*|^2              operator's thumb
   + sum_f w_f |c_t(q_t) - c_f(q_f) - s R v_f|^2                           pulp centres
-  + sum_f lambda w_f (1 + n_t(q_t) . n_f(q_f))^2                          pulp faces opposed
+  + sum_f lambda w_f max(0, 1 + n_t . n_f - (1 - cos tol))^2             pulp faces opposed
+                                                                         (within face_tol_deg: 0)
   + w_p |q_t - q_t,aff|^2 + w_s |q_t - q_t,prev|^2 + k_f |q_f - q_f,aff|^2
   + k_s (|q_t - q_t,prev|^2 + |(q_f - q_f,aff) - (last tick's offset)|^2)
 
@@ -33,23 +34,24 @@ FINGER_SLICE = {"index": slice(0, 4), "middle": slice(4, 8), "ring": slice(8, 12
 FINGER_JOINTS = {f: tuple(str(i) for i in range(s.start, s.stop)) for f, s in FINGER_SLICE.items()}
 
 
-def solve(rt, human, command, thumb_q0, thumb_prior, tip_target, ip_target, weights, vectors,
-          ip_fixed: float | None, finger_prev: dict) -> tuple[np.ndarray, dict]:
-    """Thumb (radians) and {finger: radians} for the pulp pinch. ``rt``: ManusLeapRetargeter."""
+def solve(rt, human, command, thumb_q0, thumb_base, tip_target, ip_target, weights, vectors,
+          finger_prev: dict) -> tuple[np.ndarray, dict]:
+    """Thumb (radians) and {finger: radians} for the pulp pinch. ``rt``: ManusLeapRetargeter.
+
+    ``thumb_base``: the existing thumb command (radians); the thumb may leave it by at most
+    thumb_dev_deg * beta (joints 12-14) and ip_dev_deg * beta (15).
+    """
     cfg, face = rt._cfg, rt._cfg.thumb_face
     chain, offset = rt._chain, cfg.urdf_offset_deg
     active = [f for f in face.fingers if weights.get(f, 0.0) > 0.0]
     beta = min(1.0, sum(weights[f] for f in active))
     aff = {f: np.radians(command[FINGER_SLICE[f]] + offset[FINGER_SLICE[f]]) for f in active}
-    lo_t, hi_t = rt._lower.copy(), rt._upper.copy()
+    dev_t = np.radians([face.thumb_dev_deg] * 3 + [face.ip_dev_deg]) * beta
+    lo_t = np.maximum(rt._lower, thumb_base - dev_t)
+    hi_t = np.minimum(rt._upper, thumb_base + dev_t)
     if face.thumb_palm_max_deg > 0.0:  # joint 12: thumb_pip would hit the palm housing
-        hi_t[0] = max(lo_t[0], min(hi_t[0], np.radians(face.thumb_palm_max_deg + offset[12])))
-    if ip_fixed is not None:
-        dev = np.radians(face.ip_dev_deg) * beta
-        lo_t[3] = max(lo_t[3], ip_fixed - dev)
-        hi_t[3] = min(hi_t[3], ip_fixed + dev)
-        if lo_t[3] > hi_t[3]:
-            lo_t[3] = hi_t[3] = float(np.clip(ip_fixed, rt._lower[3], rt._upper[3]))
+        hi_t[0] = min(hi_t[0], np.radians(face.thumb_palm_max_deg + offset[12]))
+    lo_t, hi_t = np.minimum(lo_t, hi_t), np.maximum(lo_t, hi_t)
     lows, highs, x0 = [lo_t], [hi_t], [np.clip(thumb_q0, lo_t, hi_t)]
     for f in active:
         lo_f, hi_f = chain.limits(FINGER_JOINTS[f])
@@ -71,7 +73,9 @@ def solve(rt, human, command, thumb_q0, thumb_prior, tip_target, ip_target, weig
     dev_prev = {f: finger_prev.get(f, np.zeros(4)) for f in active}
     press = face.press_mm / 1000.0
     root_l = np.sqrt(face.weight)
+    slack = 1.0 - np.cos(np.radians(face.face_tol_deg))  # 1 + n_t.n_f at the tolerance angle
     previous = thumb_q0.copy()
+    thumb_prior = thumb_base
 
     cache: dict = {}
 
@@ -100,10 +104,10 @@ def solve(rt, human, command, thumb_q0, thumb_prior, tip_target, ip_target, weig
             n_f = r_f @ faces[f].normal
             w = weights[f]
             terms += [np.sqrt(w) * (c_t - c_f - vectors[f] + press * w * n_f) * CM,
-                      [root_l * np.sqrt(w) * (1.0 + n_t @ n_f)],
+                      [root_l * np.sqrt(w) * max(0.0, 1.0 + n_t @ n_f - slack)],
                       k_f * (q_f - aff[f]),
                       k_s * w * (q_f - aff[f] - dev_prev[f])]
         return np.concatenate(terms)
 
-    x = least_squares(residual, x0, lower, upper, iterations=10)
+    x = least_squares(residual, x0, lower, upper, iterations=6)
     return x[:4], {f: x[4 + 4 * k: 8 + 4 * k] for k, f in enumerate(active)}
