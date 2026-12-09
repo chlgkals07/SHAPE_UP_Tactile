@@ -13,7 +13,7 @@ def run(face_changes, label, iters=None):
     s = TeleopSession("affine", hand="v7")
     cfg = s.cfg
     if face_changes is not None:
-        cfg = replace(cfg, thumb_face=replace(cfg.thumb_face, enabled=True, target="pulp", **face_changes))
+        cfg = replace(cfg, thumb_face=replace(cfg.thumb_face, **{"enabled": True, "target": "pulp", **face_changes}))
     rt = ManusLeapRetargeter(cfg, s.calibration, s.fist_pose, s.chain, "ik")
     v7 = load_chain(V7_URDF); F = s.cfg.thumb_face.sensors
     pose = gesture_pose(s.human, GESTURES["open"]); t = 0.0; rows = []
