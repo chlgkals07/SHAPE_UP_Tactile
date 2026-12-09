@@ -104,6 +104,8 @@ thumb_face:
   finger_dev_deg: 20.0
   ip_dev_deg: 30.0
   finger_prior: 0.3
+  pulp_smooth: 0.3   # 이전 tick 해에서 벗어나는 데 대한 가중치 (해 가지 점프 방지)
+  press_mm: 3.0      # 운영자가 닿으면 로봇은 이만큼 더 들어가게 명령 (위치 제어 → 힘). w에 비례
   sensors:
     thumb: {link: thumb_fingertip, center_mm: [-19.9, -52.4, -14.4], normal: [-0.9998, -0.018, 0.012], source: cad}
     index: {link: fingertip, center_mm: [-13.9, -39.4, 14.2], normal: [-0.9998, -0.022, -0.001], source: cad}

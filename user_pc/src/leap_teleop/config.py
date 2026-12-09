@@ -105,6 +105,8 @@ class ThumbFaceConfig:
     finger_dev_deg: float = 15.0
     ip_dev_deg: float = 30.0
     finger_prior: float = 0.3
+    pulp_smooth: float = 0.3  # rad weight on the change from the last tick (thumb, finger offsets)
+    press_mm: float = 3.0  # robot pulp gap = scale * operator gap - press_mm * w (force at touch)
     sensors: Mapping[str, SensorFace] = field(default_factory=dict)
 
 
@@ -252,6 +254,8 @@ def _thumb_face(data, path) -> ThumbFaceConfig:
         finger_dev_deg=float(data.get("finger_dev_deg", 15.0)),
         ip_dev_deg=float(data.get("ip_dev_deg", 30.0)),
         finger_prior=float(data.get("finger_prior", 0.3)),
+        pulp_smooth=float(data.get("pulp_smooth", 0.3)),
+        press_mm=float(data.get("press_mm", 3.0)),
         sensors=sensors,
     )
     if cfg.target not in ("tip", "sensor", "pulp"):

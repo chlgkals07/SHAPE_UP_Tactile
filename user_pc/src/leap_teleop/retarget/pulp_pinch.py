@@ -9,11 +9,14 @@ When some w_f > 0, one IK solves the thumb (4 joints) together with every such f
   + sum_f w_f |c_t(q_t) - c_f(q_f) - s R v_f|^2                           pulp centres
   + sum_f lambda w_f (1 + n_t(q_t) . n_f(q_f))^2                          pulp faces opposed
   + w_p |q_t - q_t,aff|^2 + w_s |q_t - q_t,prev|^2 + k_f |q_f - q_f,aff|^2
+  + k_s (|q_t - q_t,prev|^2 + |(q_f - q_f,aff) - (last tick's offset)|^2)
 
 beta = min(1, sum w_f); c, n: sensor face centre / outward normal (thumb_face.sensors);
 v_f: operator thumb tip minus f tip, rotated into the LEAP palm frame and scaled (s), so the
 robot pulp gap follows the operator's gap (0 when the operator touches; opening again opens
-the robot). Finger f may leave its affine command by at most finger_dev_deg * w_f, the thumb IP
+the robot), minus press_mm * w_f along the finger's normal so a touching operator gives force.
+The k_s term keeps the solution on one branch between ticks (the objective is not convex).
+Finger f may leave its affine command by at most finger_dev_deg * w_f, the thumb IP
 (ip_joint affine) its glove value by ip_dev_deg * beta: far from a pinch both bounds are 0 and
 the command is exactly the existing one.
 """
@@ -62,6 +65,9 @@ def solve(rt, human, command, thumb_q0, thumb_prior, tip_target, ip_target, weig
     tip_local = rt._tip_in_distal
     w_ip, w_p, w_s = (np.sqrt(w) for w in (cfg.ip_weight, cfg.prior_weight, cfg.smooth_weight))
     k_f = np.sqrt(face.finger_prior)
+    k_s = np.sqrt(face.pulp_smooth)
+    dev_prev = {f: finger_prev.get(f, np.zeros(4)) for f in active}
+    press = face.press_mm / 1000.0
     root_l = np.sqrt(face.weight)
     previous = thumb_q0.copy()
 
@@ -72,16 +78,17 @@ def solve(rt, human, command, thumb_q0, thumb_prior, tip_target, ip_target, weig
         c_t = ip + rotation @ thumb_face.center_m
         n_t = rotation @ thumb_face.normal
         terms = [(1.0 - beta) * (tip - tip_target) * CM, w_ip * (ip - ip_target) * CM,
-                 w_p * (q_t - thumb_prior), w_s * (q_t - previous)]
+                 w_p * (q_t - thumb_prior), (w_s + k_s * beta) * (q_t - previous)]
         for k, f in enumerate(active):
             q_f = x[4 + 4 * k: 8 + 4 * k]
             r_f, p_f = chain.link_pose(faces[f].link, dict(zip(FINGER_JOINTS[f], q_f)))
             c_f = p_f + r_f @ faces[f].center_m
             n_f = r_f @ faces[f].normal
             w = weights[f]
-            terms += [np.sqrt(w) * (c_t - c_f - vectors[f]) * CM,
+            terms += [np.sqrt(w) * (c_t - c_f - vectors[f] + press * w * n_f) * CM,
                       [root_l * np.sqrt(w) * (1.0 + n_t @ n_f)],
-                      k_f * (q_f - aff[f])]
+                      k_f * (q_f - aff[f]),
+                      k_s * w * (q_f - aff[f] - dev_prev[f])]
         return np.concatenate(terms)
 
     x = least_squares(residual, x0, lower, upper, iterations=10)
