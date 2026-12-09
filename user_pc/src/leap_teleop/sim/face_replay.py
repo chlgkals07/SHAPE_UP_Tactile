@@ -37,7 +37,7 @@ from leap_teleop.types import HUMAN_ANGLE_NAMES, KEYPOINT_NAMES, HumanHand, Read
 SLEW_DEG_S = 120.0  # LeapHandHardwareController default max_joint_speed_degrees_per_second
 SLEW_MAX_DT = 0.1  # its max_command_interval_seconds
 SUBSTEPS = 6
-PARTNER_BODIES = {"index": ("fingertip", "dip", "pip"), "ring": ("fingertip_3", "dip_3", "pip_3")}
+PARTNER_BODIES = {"index": ("fingertip", "dip", "pip"), "middle": ("fingertip_2", "dip_2", "pip_2"), "ring": ("fingertip_3", "dip_3", "pip_3")}
 THUMB_BODIES = ("thumb_fingertip", "thumb_dip", "thumb_pip")
 PINCH = {"index": "pinch_index", "ring": "pinch_ring"}
 V7_URDF = LEAP_URDF.parent / "leap_v7" / "leap_v7_right.urdf"
