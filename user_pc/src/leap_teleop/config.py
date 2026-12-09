@@ -93,6 +93,10 @@ class ThumbFaceConfig:
     partner: str = "index"
     weight: float = 0.0
     blend_mm: tuple[float, float] = (15.0, 50.0)  # (near, far)
+    # Pinch position term. "tip": as without thumb_face (thumb tip head onto the index tip head).
+    # "sensor": the pinch blend goes to the partner's sensor face centre and the thumb point it
+    # pulls slides from the tip head to the thumb sensor face centre (same blend weight).
+    target: str = "tip"
     sensors: Mapping[str, SensorFace] = field(default_factory=dict)
 
 
@@ -235,8 +239,11 @@ def _thumb_face(data, path) -> ThumbFaceConfig:
         partner=str(data.get("partner", "index")),
         weight=float(data.get("weight", 0.0)),
         blend_mm=(near, far),
+        target=str(data.get("target", "tip")),
         sensors=sensors,
     )
+    if cfg.target not in ("tip", "sensor"):
+        raise ValueError(f"{where}.target must be 'tip' or 'sensor'")
     if cfg.partner not in FACE_PARTNERS:
         raise ValueError(f"{where}.partner must be one of {FACE_PARTNERS}")
     if not 0.0 <= near < far:

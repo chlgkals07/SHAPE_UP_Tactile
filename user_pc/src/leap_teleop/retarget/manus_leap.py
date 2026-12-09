@@ -120,7 +120,7 @@ class ManusLeapRetargeter:
         to_urdf = self._leap_basis / 1000.0
         self._tip_shift = to_urdf @ (calibration.thumb_tip_offset_mm - cfg.thumb_tip_bias_mm)
         self._ip_shift = to_urdf @ calibration.thumb_ip_offset_mm
-        self._face = cfg.thumb_face if cfg.thumb_face.enabled and cfg.thumb_face.weight > 0 else None
+        self._face = cfg.thumb_face if cfg.thumb_face.enabled else None
         self.last_face_weight = 0.0  # w(d_h) of the latest tick (for logs and replays)
         if self._face is not None:  # thumb tip head and face normal in the thumb distal link
             rotation, ip = chain.link_pose("thumb_fingertip", {})
@@ -128,6 +128,10 @@ class ManusLeapRetargeter:
             if cfg.thumb_face.sensors["thumb"].link != "thumb_fingertip":
                 raise ValueError("thumb_face.sensors.thumb.link must be thumb_fingertip")
             self._thumb_face_normal = cfg.thumb_face.sensors["thumb"].normal
+        self._sensor_target = self._face is not None and self._face.target == "sensor"
+        self._beta = 0.0  # this tick's pinch blend weight (sensor target)
+        if self._sensor_target:  # tip head -> thumb face centre, thumb distal link frame
+            self._centre_from_tip = cfg.thumb_face.sensors["thumb"].center_m - self._tip_in_distal
         self._q_prev: np.ndarray | None = None
         self._filter = OneEuroFilter(cfg.one_euro_min_cutoff, cfg.one_euro_beta)
         self._last: tuple[float, np.ndarray] | None = None
@@ -194,7 +198,23 @@ class ManusLeapRetargeter:
                 w_s * (q - previous),
             ))
 
-        if face is not None:  # + sqrt(lambda_face w) * (1 + n_thumb . n_partner); one FK pass
+        if self._sensor_target:  # thumb point: tip head + beta (face centre - tip head)
+            beta, slide = self._beta, self._beta * self._centre_from_tip
+
+            def residual(q: np.ndarray) -> np.ndarray:  # noqa: F811
+                rotation, ip = self._chain.link_pose("thumb_fingertip", dict(zip(THUMB_JOINTS, q)))
+                tip = ip + rotation @ (self._tip_in_distal + slide)
+                terms = [
+                    (tip - tip_target) * CM,
+                    w_ip * (ip - ip_target) * CM,
+                    w_p * (q - prior),
+                    w_s * (q - previous),
+                ]
+                if face is not None:
+                    root, n_partner = face
+                    terms.append([root * (1.0 + (rotation @ self._thumb_face_normal) @ n_partner)])
+                return np.concatenate(terms)
+        elif face is not None:  # + sqrt(lambda_face w) * (1 + n_thumb . n_partner); one FK pass
             root, n_partner = face
 
             def residual(q: np.ndarray) -> np.ndarray:  # noqa: F811
@@ -237,7 +257,7 @@ class ManusLeapRetargeter:
         d_h = float(np.linalg.norm(human.point("thumb_tip") - tip)) * 1000.0
         weight = smoothstep_weight(d_h, *self._face.blend_mm)
         self.last_face_weight = weight
-        if weight == 0.0:
+        if weight == 0.0 or self._face.weight == 0.0:
             return None
         q = np.radians(command[PARTNER_SLICE[partner]]
                        + self._cfg.urdf_offset_deg[PARTNER_SLICE[partner]])
@@ -271,6 +291,9 @@ class ManusLeapRetargeter:
         """
         tip, ip = self.raw_thumb_targets(human)
         tip, ip = tip - self._tip_shift, ip - self._ip_shift
+        self._beta = 0.0
+        if self._sensor_target and human_tip(human, self._face.partner) is not None:
+            return self._sensor_pinch_targets(human, command, tip, ip)
         weight = self.pinch_weight(human)
         if command is None or weight == 0.0:
             return tip, ip
@@ -280,6 +303,28 @@ class ManusLeapRetargeter:
         pinch_tip = index_tip + self._scale * rotation @ (
             human.point("thumb_tip") - human.point("index_tip"))
         shift = weight * (pinch_tip - tip)  # whole thumb moves, so it keeps its shape
+        return tip + shift, ip + shift
+
+    def _sensor_pinch_targets(self, human, command, tip, ip):
+        """thumb_face.target sensor: blend toward the partner's sensor face centre plus the
+        operator's thumb-from-partner tip vector; the weight also slides the IK's thumb point
+        from the tip head to the thumb face centre (thumb_ik)."""
+        self._beta = 0.0
+        partner = self._face.partner
+        partner_tip = human_tip(human, partner)
+        near, far = self._cfg.pinch_blend_mm
+        if command is None or partner_tip is None or far <= 0.0:
+            return tip, ip
+        vector = human.point("thumb_tip") - partner_tip
+        weight = float(np.clip((far - np.linalg.norm(vector) * 1000.0) / (far - near), 0.0, 1.0))
+        if weight == 0.0:
+            return tip, ip
+        q = np.radians(command[PARTNER_SLICE[partner]]
+                       + self._cfg.urdf_offset_deg[PARTNER_SLICE[partner]])
+        centre, _ = self.sensor_face(partner, dict(zip(PARTNER_JOINTS[partner], q)))
+        rotation = self._leap_basis @ human_palm_basis(human, self._cfg.flip_normal).T
+        shift = weight * (centre + self._scale * rotation @ vector - tip)
+        self._beta = weight
         return tip + shift, ip + shift
 
     def pinch_weight(self, human: HumanHand) -> float:

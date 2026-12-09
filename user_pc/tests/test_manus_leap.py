@@ -341,7 +341,7 @@ def test_ring_partner_without_a_ring_node_leaves_the_thumb_unchanged():
     on = make("ik", cfg=replace(face_cfg(partner="ring"), prior_weight=CFG.prior_weight,
                                 smooth_weight=CFG.smooth_weight), cal=cal)
     reading = Reading(timestamp=1.0, human=human)
-    assert np.array_equal(off(reading), on(reading))
+    assert np.allclose(off(reading), on(reading), atol=1e-6)  # one-FK residual: rounding only
     assert on.last_face_weight == 0.0
 
 
@@ -363,4 +363,26 @@ def test_enabled_face_needs_both_sensors(tmp_path):
     text = "\n".join(line for line in text.splitlines() if not line.startswith("    index: {link"))
     (tmp_path / "m.yaml").write_text(text)
     with pytest.raises(ValueError, match="needs sensors"):
+        load_manus_leap(tmp_path / "m.yaml")
+
+
+def test_sensor_target_puts_the_thumb_face_centre_on_the_partner_face_centre():
+    cal = replace(CAL, scale=1.0)
+    human = pinch_human()  # the LEAP itself as the operator: thumb tip on index tip at d_h ~ 0
+    cfg = replace(face_cfg(weight=0.0, target="sensor"), pinch_blend_mm=(500.0, 1000.0))
+    retarget = make("ik", cfg=cfg, cal=cal)
+    command = retarget.affine(human)
+    vector = human.point("thumb_tip") - human.point("index_tip")
+    thumb = np.radians(retarget.thumb_ik(human, command))
+    centre_t, _ = retarget.sensor_face("thumb", dict(zip(THUMB_JOINTS, thumb)))
+    centre_i, _ = retarget.sensor_face("index", {k: np.radians(v) for k, v in zip(
+        ("0", "1", "2", "3"), command[0:4])})
+    assert np.linalg.norm(centre_t - (centre_i + vector)) < np.linalg.norm(
+        retarget.thumb_points(thumb)[0] - (centre_i + vector))
+
+
+def test_sensor_target_is_validated(tmp_path):
+    text = (ROOT / "config" / "manus_leap.yaml").read_text().replace("  target: sensor", "  target: pad")
+    (tmp_path / "m.yaml").write_text(text)
+    with pytest.raises(ValueError, match="target"):
         load_manus_leap(tmp_path / "m.yaml")

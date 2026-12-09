@@ -237,6 +237,7 @@ def main(argv=None) -> None:
                         help="operator calibration (default: the fake hand's, as in sim)")
     parser.add_argument("--weights", type=float, nargs="*",
                         help="run 'on' once per thumb_face.weight (default: the config's)")
+    parser.add_argument("--target", choices=("tip", "sensor"), help="override thumb_face.target")
     parser.add_argument("--out", type=Path)
     args = parser.parse_args(argv)
     if args.make_recording:
@@ -246,7 +247,8 @@ def main(argv=None) -> None:
     from leap_teleop.sim.session import TeleopSession
 
     s = TeleopSession(method="affine", hand="v7", config=args.config)
-    cfg = s.cfg
+    cfg = s.cfg if args.target is None else replace(
+        s.cfg, thumb_face=replace(s.cfg.thumb_face, target=args.target))
     calibration = load_manus_calibration(args.calibration) if args.calibration else s.calibration
     recording = load_recording(args.recording)
     collider = Collider(args.partner)

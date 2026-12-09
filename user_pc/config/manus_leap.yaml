@@ -83,14 +83,20 @@ urdf_offset_deg: {}
 #   엄지 관절(12~14, ip_joint: affine이면 15는 글러브를 따름)만 움직인다. 상대 손가락은 기존 명령 그대로.
 # partner: index 또는 ring (자동 선택 없음). ring은 Manus raw node "Ring/TIP"이 있어야 켜진다.
 # sensors: link 좌표계(관절 0°)의 면 중심(mm)과 바깥쪽 법선. source: cad = assets/leap_v7/sensors.json
-#   (V7 CAD의 센서 몸체에 맞춘 값, 법선 부호는 "손바닥 쪽"을 가정). 실물에서 확인하면 measured로 바꾼다.
+#   (V7 CAD의 센서 몸체에 맞춘 값). 법선 = taxel 배치의 얇은 축(하우징 → taxel 방향).
+#   중심 = taxel 평균점에서 법선을 따라 CAD 센서 몸체의 바깥 표면까지 간 점 (평균점보다 7.1~7.2 mm
+#   바깥: 돔 모양 + 외피). 위치 항이 이 점끼리 맞추므로 "닿는 표면"이어야 한다. 실물에서 확인하면 measured.
 #   확인: python3 -m leap_teleop.tools.check_sensor_faces (FK로 중심·법선 출력)
 thumb_face:
   enabled: false
   partner: index
   weight: 2.0
   blend_mm: [15.0, 50.0]
+  # 핀치 위치 항. tip = 기존(엄지 tip head → 검지 tip head). sensor = 블렌딩 목표가 partner 센서 면 중심
+  # + 사람 엄지-partner 벡터가 되고, 엄지 쪽 점도 같은 가중치(pinch_blend_mm)로 tip head → 엄지 센서 면
+  # 중심으로 옮겨간다. partner가 ring이면 약지를 따라간다. weight 0 + sensor = 위치 항만 바꾼 것.
+  target: sensor
   sensors:
-    thumb: {link: thumb_fingertip, center_mm: [-12.8, -52.3, -14.4], normal: [-0.9998, -0.018, 0.012], source: cad}
-    index: {link: fingertip, center_mm: [-6.7, -39.2, 14.2], normal: [-0.9998, -0.022, -0.001], source: cad}
-    ring: {link: fingertip_3, center_mm: [-6.7, -39.2, 14.3], normal: [-0.9997, -0.023, -0.001], source: cad}
+    thumb: {link: thumb_fingertip, center_mm: [-19.9, -52.4, -14.4], normal: [-0.9998, -0.018, 0.012], source: cad}
+    index: {link: fingertip, center_mm: [-13.9, -39.4, 14.2], normal: [-0.9998, -0.022, -0.001], source: cad}
+    ring: {link: fingertip_3, center_mm: [-13.9, -39.4, 14.3], normal: [-0.9997, -0.023, -0.001], source: cad}
