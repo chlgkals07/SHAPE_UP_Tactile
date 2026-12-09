@@ -107,6 +107,8 @@ thumb_face:
   finger_dev_deg: 10.0
   ip_dev_deg: 15.0
   thumb_dev_deg: 15.0  # pulp: 엄지 12~14번이 기존 엄지 IK 명령에서 벗어나는 최대 각도 × β
+  dip_offset_deg: 30.0  # target offset: 핀치 가중치 w에 비례해 손가락 DIP를 덜 굽힘 (센서 면을 엄지 쪽으로)
+  pip_offset_deg: 15.0  # target offset: PIP도 같이
   face_tol_deg: 30.0   # pulp: 두 면이 마주 봄에서 이 각도 안이면 면 항 0 (완전히 마주 보게 억지로 꺾지 않음)
   finger_prior: 0.1
   pulp_smooth: 0.0   # 이전 tick 해에서 벗어나는 데 대한 가중치 (해 가지 점프 방지)

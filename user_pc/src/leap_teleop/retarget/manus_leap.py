@@ -425,14 +425,15 @@ class ManusLeapRetargeter:
 
     def apply_dip_offsets(self, human: HumanHand, command: np.ndarray) -> None:
         """target offset: finger f's DIP (last joint, carries the tip sensor) dip_offset_deg x w_f
-        less flexed, clipped to the joint limit."""
+        and PIP pip_offset_deg x w_f less flexed, clipped to the joint limits."""
         weights = self.pinch_weights(human)
         self.last_finger_weights = weights
         for f, w in weights.items():
-            dip = PARTNER_SLICE[f].start + 3
-            lo, _ = self._chain.limits((str(dip),))
-            command[dip] = max(command[dip] - self._face.dip_offset_deg * w,
-                               float(np.degrees(lo[0])) - self._cfg.urdf_offset_deg[dip])
+            for k, amount in ((3, self._face.dip_offset_deg), (2, self._face.pip_offset_deg)):
+                joint = PARTNER_SLICE[f].start + k
+                lo, _ = self._chain.limits((str(joint),))
+                command[joint] = max(command[joint] - amount * w,
+                                     float(np.degrees(lo[0])) - self._cfg.urdf_offset_deg[joint])
 
     def _multi_pinch_targets(self, human, command, tip, ip, sensor: bool = False):
         """pulp mode: the existing index pinch blend, for every finger in thumb_face.fingers.

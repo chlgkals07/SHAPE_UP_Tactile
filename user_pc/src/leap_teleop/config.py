@@ -121,6 +121,7 @@ class ThumbFaceConfig:
     face_tol_deg: float = 0.0
     # "offset": finger f's DIP is commanded this much less flexed, times its pinch weight
     dip_offset_deg: float = 20.0
+    pip_offset_deg: float = 0.0  # "offset": same for the PIP (the joint before the DIP)
     # pulp mode: thumb joints 12-14 may leave the existing thumb IK command by thumb_dev_deg * beta
     thumb_dev_deg: float = 15.0
     max_rate_dps: float = 300.0  # pulp mode: thumb and finger offsets move at most this fast (0: off)
@@ -278,6 +279,7 @@ def _thumb_face(data, path) -> ThumbFaceConfig:
         max_rate_dps=float(data.get("max_rate_dps", 300.0)),
         face_tol_deg=float(data.get("face_tol_deg", 0.0)),
         dip_offset_deg=float(data.get("dip_offset_deg", 20.0)),
+        pip_offset_deg=float(data.get("pip_offset_deg", 0.0)),
         thumb_dev_deg=float(data.get("thumb_dev_deg", 15.0)),
         thumb_palm_max_deg=float(data.get("thumb_palm_max_deg", 110.0)),
         sensors=sensors,
