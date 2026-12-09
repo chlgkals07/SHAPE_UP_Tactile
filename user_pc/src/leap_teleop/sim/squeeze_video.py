@@ -30,7 +30,6 @@ from PIL import Image, ImageDraw, ImageFont
 from leap_teleop.retarget.precontact import PreContactRetargeter
 from leap_teleop.sim.human_hand import GESTURES, gesture_pose
 from leap_teleop.sim.run import USER_PC, write_video
-from leap_teleop.sim.scene import HUMAN_WRIST_POS
 from leap_teleop.sim.session import METHODS, TeleopSession
 from leap_teleop.sim.tactile import panel_image
 
@@ -76,13 +75,14 @@ class Recorder:
         self.r = mujoco.Renderer(self.s.model, size[1], size[0])
         self.opt = mujoco.MjvOption()
         self.opt.flags[mujoco.mjtVisFlag.mjVIS_CONTACTFORCE] = True
-        self.s.model.vis.map.force = 0.01  # arrow length per N
+        self.s.model.vis.map.force = 0.002  # arrow length per N (x meansize)
         self.s.model.vis.scale.forcewidth = 0.03
         self.max_mm = max_mm
         touch = gesture_pose(self.s.human, GESTURES[gesture], 0.0)
         self.s_touch = PreContactRetargeter.separation_mm(self.s._palm_hand(touch), ANCHOR[gesture])[0]
         self.trace = Trace()
         self._look = None
+        self._human_look = None
         self.frames: list[dict] = []
 
     # ---- protocol --------------------------------------------------------------------------
@@ -91,7 +91,7 @@ class Recorder:
         yield "rest", None, 0.3
         yield "approach -> touch", gesture_pose(self.s.human, g, 0.0), 1.5
         for sq in np.linspace(0.0, self.max_mm, 4)[1:]:
-            yield f"squeeze +{sq:g} mm", gesture_pose(self.s.human, g, -sq), 1.0
+            yield f"squeeze step {int(round(sq / self.max_mm * 3))}", gesture_pose(self.s.human, g, -sq), 1.0
         yield "relax -> touch", gesture_pose(self.s.human, g, 0.0), 1.5
 
     def run(self, render) -> None:
@@ -123,20 +123,45 @@ class Recorder:
             return self.r.render()
         cam = mj.MjvCamera()
         cam.type = mj.mjtCamera.mjCAMERA_FREE
-        if which == "human":
-            cam.lookat[:] = HUMAN_WRIST_POS + np.array([0.0, 0.0, 0.08])
-            cam.distance, cam.azimuth, cam.elevation = 0.32, 0.0, -15.0
+        if which == "human":  # the glove's pinch, from the thumb side
+            cam.lookat[:] = s.data.site_xpos[s.info.site["thumb_tip"]] if self._human_look is None \
+                else self._human_look
+            self._human_look = cam.lookat.copy()
+            cam.distance, cam.azimuth, cam.elevation = 0.20, 135.0, -30.0
             self.r.update_scene(s.data, cam)
             return self.r.render()
-        a = s.data.body("thumb_tip_head").xpos
-        b = s.data.body(TIP_BODY[self.finger]).xpos
-        look = 0.5 * (a + b)
-        self._look = look if self._look is None else 0.85 * self._look + 0.15 * look  # steady
+        # looking across the pinch from the thumb's outer side; follows the finger tip only,
+        # so a thumb that slides away stays in view
+        look = s.data.body(TIP_BODY[self.finger]).xpos + np.array([0.0, 0.0, -0.01])
+        self._look = look if self._look is None else 0.9 * self._look + 0.1 * look
         cam.lookat[:] = self._look
-        cam.distance, cam.azimuth, cam.elevation = 0.085, 0.0, -20.0
+        cam.distance, cam.azimuth, cam.elevation = 0.10, 135.0, 5.0
         self.r.update_scene(s.data, cam, scene_option=self.opt)
-        s.tactile.draw(self.r.scene, s.data)
+        draw_taxels(s.tactile, self.r.scene, s.data,
+                    ("thumb_tip", "thumb_pad", f"{self.finger}_tip", f"{self.finger}_pad"))
         return self.r.render()
+
+
+def draw_taxels(sim, scn, data, places, scale: float = 0.7) -> None:
+    """tactile.TactileSim.draw for the given sensors only, smaller spheres (close-up)."""
+    import mujoco
+
+    from leap_teleop.sim import tactile as T
+
+    for place in places:
+        fz = sim.counts[place][:, 2]
+        for pos, counts in zip(sim.taxels_world(data, place, T.DRAW_LIFT_M), fz):
+            if scn.ngeom >= scn.maxgeom:
+                return
+            if counts <= 0:
+                rgb = T.REST
+            else:
+                rgb = T.RAMP_LOW + (T.RAMP_HIGH - T.RAMP_LOW) * min(1.0, counts / T.FULL_SCALE_COUNTS)
+            radius = scale * T.DRAW_SCALE * (0.4 + min(1.5, max(0.0, counts * 0.05))) / 1000.0
+            mujoco.mjv_initGeom(scn.geoms[scn.ngeom], mujoco.mjtGeom.mjGEOM_SPHERE,
+                                np.array([radius, 0, 0]), np.asarray(pos, dtype=np.float64),
+                                np.eye(3).ravel(), np.array([*rgb, 1.0], dtype=np.float32))
+            scn.ngeom += 1
 
 
 # ---- 2D drawing ----------------------------------------------------------------------------
@@ -155,7 +180,7 @@ def plot(trace: Trace, t_end: float, size=(960, 420), fz_max=6.0, mm_max=16.0) -
     w, h = size
     im = Image.new("RGB", size, (255, 255, 255))
     d = ImageDraw.Draw(im)
-    left, right, gap = 64, 70, 26
+    left, right, gap = 70, 70, 26
     boxes = ((40, h // 2 - gap // 2), (h // 2 + gap // 2 + 6, h - 34))
     t0 = trace.t[0] if trace.t else 0.0
     span = max(t_end - t0, 1e-6)
@@ -180,8 +205,8 @@ def plot(trace: Trace, t_end: float, size=(960, 420), fz_max=6.0, mm_max=16.0) -
         for v in ticks:
             yy = bot - (bot - top) * v / vmax
             d.line([left, yy, w - right, yy], fill=(225, 225, 225))
-            d.text((left - 26, yy - 7), f"{v:g}", fill=(90, 90, 90), font=font(12))
-        d.text((6, top - 2), unit, fill=(60, 60, 60), font=font(13, True))
+            d.text((left - 18, yy - 7), f"{v:g}", fill=(90, 90, 90), font=font(12))
+        d.text((left - 58, top - 4), unit, fill=(60, 60, 60), font=font(13, True))
 
     def line(values, box, vmax, color, width=3):
         top, bot = box
@@ -194,6 +219,7 @@ def plot(trace: Trace, t_end: float, size=(960, 420), fz_max=6.0, mm_max=16.0) -
             return values[-1], pts[-1][1]
         return None
 
+    used: list[float] = []
     for values, box, vmax, color, name, fmt in (
             (trace.fz_thumb, boxes[0], fz_max, C_THUMB, "thumb tip", "{:.1f} N"),
             (trace.fz_finger, boxes[0], fz_max, C_FINGER, "finger tip", "{:.1f} N"),
@@ -201,7 +227,11 @@ def plot(trace: Trace, t_end: float, size=(960, 420), fz_max=6.0, mm_max=16.0) -
             (trace.press, boxes[1], mm_max, C_PRESS, "robot press cmd", "{:.1f}")):
         end = line(values, box, vmax, color)
         if end is not None:
-            d.text((w - right + 6, end[1] - 8), fmt.format(end[0]), fill=color, font=font(13, True))
+            y = end[1] - 8
+            while any(abs(y - u) < 15 for u in used):
+                y += 15
+            used.append(y)
+            d.text((w - right + 6, y), fmt.format(end[0]), fill=color, font=font(13, True))
     # legends
     lx = left + 8
     for color, name, top in ((C_THUMB, "thumb tip sensor", boxes[0][0]),
@@ -220,10 +250,10 @@ def plot(trace: Trace, t_end: float, size=(960, 420), fz_max=6.0, mm_max=16.0) -
 
 
 def header(width: int, title: str, sub: str, phase: str) -> np.ndarray:
-    im = Image.new("RGB", (width, 56), (32, 36, 44))
+    im = Image.new("RGB", (width, 64), (32, 36, 44))
     d = ImageDraw.Draw(im)
     d.text((16, 8), title, fill=(255, 255, 255), font=font(22, True))
-    d.text((16, 34), sub, fill=(190, 196, 206), font=font(14))
+    d.text((16, 38), sub, fill=(190, 196, 206), font=font(14))
     pw = d.textlength(phase, font=font(22, True))
     d.text((width - pw - 20, 14), phase, fill=(255, 205, 90), font=font(22, True))
     return np.asarray(im)
@@ -248,11 +278,10 @@ def detail_frame(rec: Recorder, t_end: float) -> np.ndarray:
         label(rec.view("human"), "glove (fake hand)", "what the operator does"),
         label(rec.view("close"), "thumb - finger contact", "taxels by Fz, arrows = contact force"),
         label(rec.view("leap"), "LEAP V7 + Paxini")], 1)
-    panel = label(panel_image(rec.s.tactile, cell_w=240, cell_h=210), "Paxini taxels",
-                  "tips (top) / pads (bottom)")
+    panel = panel_image(rec.s.tactile, cell_w=240, cell_h=210)  # tips top, pads bottom
     bottom = np.concatenate([panel, plot(tr, t_end)], 1)
     head = header(top.shape[1], f"{rec.gesture} - {TITLES.get(rec.method, rec.method)}",
-                  "squeeze protocol: touch as calibrated -> squeeze harder +2/+4/+6 mm -> relax "
+                  "protocol: touch as calibrated -> squeeze harder in 3 steps -> relax "
                   "(V7, simulated Paxini, MuJoCo)", phase)
     return np.concatenate([head, top, bottom], 0)
 
