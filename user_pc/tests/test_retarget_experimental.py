@@ -55,3 +55,14 @@ def test_keyframe_idw_is_exact_at_keyframes_and_a_convex_mix_between():
 
 def test_dexpilot_needs_the_skeleton_tips():
     assert dexpilot.human_tips(_hand([0, 0, 0, 0], 0.0)) is None
+
+
+def test_residual_gp_fits_its_labels_and_falls_back_to_zero_far_away():
+    from leap_teleop.retarget.residual_gp import GP
+
+    x = np.array([[0.0, 0, 0, 0], [20, 30, 20, 20], [40, 10, 30, 50]])
+    y = np.array([[0.0, 0, 0, 0], [50, 10, -20, 5], [80, -5, 10, 30]])
+    gp = GP(x, y)
+    for xi, yi in zip(x, y):
+        assert np.abs(gp(xi) - yi).max() < 5.0
+    assert np.abs(gp(np.array([400.0, 400, 400, 400]))).max() < 1e-6  # -> the base retargeter

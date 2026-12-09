@@ -28,6 +28,8 @@ Input: thumb/index tips from the keypoints, middle/ring tips from ``HumanHand.no
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+
 import numpy as np
 from scipy.optimize import minimize
 
@@ -67,13 +69,20 @@ def _huber(r: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 
 
 class DexPilotRetargeter:
-    def __init__(self, cfg, calibration, fist_pose, chain: Chain) -> None:
+    def __init__(self, cfg, calibration, fist_pose, chain: Chain,
+                 calib_hands: Mapping[str, HumanHand] | None = None) -> None:
+        """``calib_hands`` (e.g. the open hand and fist): fit the scale and the wrist origin to
+        this operator and this hand (see ``fit_scale_origin``); None keeps the LEAP config
+        (scale 1.6, human wrist = robot "base" origin), as dex-retargeting ships it."""
         self.base = ManusLeapRetargeter(cfg, calibration, fist_pose, chain, "affine")
         self.cfg = cfg
         self.chain = chain
         lo, hi = chain.limits(JOINTS)
         self.bounds = list(zip(lo - 1e-3, hi + 1e-3))
         self.last_qpos = (lo + hi) / 2.0
+        self.scaling, self.origin = SCALING, np.zeros(3)
+        if calib_hands:
+            self.scaling, self.origin = self.fit_scale_origin(calib_hands.values())
         self.projected = np.zeros(LEN_PROJ, dtype=bool)
         self._lp: np.ndarray | None = None
         self._last: tuple[float, np.ndarray] | None = None
@@ -94,6 +103,7 @@ class DexPilotRetargeter:
         else:
             rotation = self.base._leap_basis @ human_palm_basis(human, self.cfg.flip_normal).T
             points = (points - points[0]) @ rotation.T  # LEAP palm frame, wrist at origin
+            points[0] = -self.origin / self.scaling  # fitted wrist: s (tip - w) = s tip + o
             target = points[TASK] - points[ORIGIN]
             q = self._optimize(target)
             self.last_qpos = q
@@ -101,6 +111,25 @@ class DexPilotRetargeter:
             out = np.degrees(self._lp) - self.cfg.urdf_offset_deg
         self._last = (reading.timestamp, out)
         return out.copy()
+
+    def palm_points(self, human: HumanHand) -> np.ndarray:
+        rotation = self.base._leap_basis @ human_palm_basis(human, self.cfg.flip_normal).T
+        points = human_tips(human)
+        return (points - points[0]) @ rotation.T
+
+    def fit_scale_origin(self, hands) -> tuple[float, np.ndarray]:
+        """Least squares  robot_tip ~ o + s human_tip  (wrist frame) over the index, middle and
+        ring tips of the given poses, the robot at the affine command of each pose. Thumb left
+        out: its open pose is where the two hands differ most."""
+        rows, rhs = [], []
+        for human in hands:
+            h = self.palm_points(human)
+            q = dict(zip(JOINTS, np.radians(self.base.affine(human) + self.cfg.urdf_offset_deg)))
+            for i, link in ((2, TIP_LINKS[1]), (3, TIP_LINKS[2]), (4, TIP_LINKS[3])):
+                rows.append(np.column_stack([h[i], np.eye(3)]))
+                rhs.append(self.chain.link_position(link, q))
+        sol, *_ = np.linalg.lstsq(np.vstack(rows), np.concatenate(rhs), rcond=None)
+        return float(sol[0]), sol[1:]
 
     def _optimize(self, target_vector: np.ndarray) -> np.ndarray:
         dist = np.linalg.norm(target_vector[:LEN_PROJ], axis=1)
@@ -111,7 +140,7 @@ class DexPilotRetargeter:
         p[LEN_S1:] = np.logical_and(p[LEN_S1:], dist[LEN_S1:] <= 0.03)
         weight = np.where(p, np.array([200.0] * 3 + [400.0] * 3), 1.0)
         weight = np.concatenate([weight, np.full(N_FINGERS, LEN_PROJ + N_FINGERS, float)])
-        normal = target_vector * SCALING
+        normal = target_vector * self.scaling
         direction = target_vector[:LEN_PROJ] / (dist[:, None] + 1e-6)
         reference = np.where(p[:, None], direction * PROJECTED_DIST[:, None], normal[:LEN_PROJ])
         reference = np.concatenate([reference, normal[LEN_PROJ:]])

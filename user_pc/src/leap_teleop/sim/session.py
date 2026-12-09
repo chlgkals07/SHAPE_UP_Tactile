@@ -26,7 +26,8 @@ from leap_teleop.tools.calibrate_manus import hand_scale, offsets_usable, open_t
 from leap_teleop.types import KEYPOINT_NAMES, HumanHand, Reading
 
 USER_PC = Path(__file__).resolve().parents[3]
-METHODS = ("affine", "ik", "ik_noblend", "contact", "dexpilot", "keyframe")
+METHODS = ("affine", "ik", "ik_noblend", "contact", "dexpilot", "dexpilot_cal", "keyframe",
+           "gp_affine", "gp_dexpilot", "gp_affine_nomid")
 # Keyframe calibration poses -> robot target: the finger the thumb pinches (contact IK),
 # "dexpilot" (affine fingers + DexPilot's opposed thumb) or None (the affine command).
 KEYFRAMES = {"open": None, "fist": "dexpilot", "pinch_index": "index", "pinch_middle": "middle",
@@ -67,10 +68,22 @@ def make_retargeter(method: str, cfg, calibration, fist_pose, chain, hand_chain=
         from leap_teleop.retarget.dexpilot import DexPilotRetargeter
 
         return DexPilotRetargeter(cfg, calibration, fist_pose, hand_chain or chain)
+    if method == "dexpilot_cal":  # scale + wrist origin fitted on the open hand and fist
+        from leap_teleop.retarget.dexpilot import DexPilotRetargeter
+
+        return DexPilotRetargeter(cfg, calibration, fist_pose, hand_chain or chain,
+                                  {k: keyframes[0][k][0] for k in ("open", "fist")})
+    if method.startswith("gp_"):  # ResPilot-style per-finger GP residual
+        from leap_teleop.retarget.residual_gp import ResidualGPRetargeter
+
+        kf, mids = keyframes
+        return ResidualGPRetargeter(cfg, calibration, fist_pose, hand_chain or chain, kf,
+                                    base=method.split("_")[1],
+                                    midpoints=None if method.endswith("nomid") else mids)
     if method == "keyframe":
         from leap_teleop.retarget.keyframe import KeyframeRetargeter
 
-        return KeyframeRetargeter(cfg, calibration, fist_pose, hand_chain or chain, keyframes)
+        return KeyframeRetargeter(cfg, calibration, fist_pose, hand_chain or chain, keyframes[0])
     raise ValueError(f"unknown method {method!r}; choose from {METHODS}")
 
 
@@ -134,17 +147,21 @@ class TeleopSession:
             cal = replace(cal, thumb_tip_offset_mm=tip_mm, thumb_ip_offset_mm=ip_mm)
         return cal
 
-    def keyframes(self) -> dict:
+    def keyframes(self) -> tuple[dict, dict]:
         """The operator's calibration poses as the glove reports them (with the session's gap:
-        a real glove's pinch error is in the recording too)."""
-        out = {}
-        for name, target in KEYFRAMES.items():
-            pose = gesture_pose(self.human, GESTURES[name], self.gap_mm)
-            hand = self.human.human_hand(pose)  # palm frame; nodes in the same frame
-            nodes = tuple((n, tuple((np.asarray(p[:3]) - HUMAN_WRIST_POS) @ HUMAN_TO_WORLD) + p[3:])
-                          for n, p in self._nodes(pose))  # world -> palm frame (m)
-            out[name] = (HumanHand(hand.angles, hand.keypoints, nodes), target)
-        return out
+        a real glove's pinch error is in the recording too), and the poses halfway between
+        the open hand and each of them ("open~name")."""
+        poses = {name: gesture_pose(self.human, GESTURES[name], self.gap_mm) for name in KEYFRAMES}
+        kf = {name: (self._palm_hand(pose), KEYFRAMES[name]) for name, pose in poses.items()}
+        mids = {f"open~{name}": self._palm_hand(HandPose.lerp(poses["open"], pose, 0.5))
+                for name, pose in poses.items() if name != "open"}
+        return kf, mids
+
+    def _palm_hand(self, pose: HandPose) -> HumanHand:
+        hand = self.human.human_hand(pose)  # palm frame; nodes in the same frame
+        nodes = tuple((n, tuple((np.asarray(p[:3]) - HUMAN_WRIST_POS) @ HUMAN_TO_WORLD) + p[3:])
+                      for n, p in self._nodes(pose))  # world -> palm frame (m)
+        return HumanHand(hand.angles, hand.keypoints, nodes)
 
     def set_method(self, method: str) -> None:
         self.method = method

@@ -26,7 +26,7 @@ python3 -m leap_teleop.sim.run --no-video --gap-mm 13      # 지표만, 글러�
 |---|---|
 | 오른쪽 패널 Control의 `human/*` 슬라이더 | 사람 손 관절 (엄지 opp/abd/mcp/ip, 손가락 spread/mcp/pip/dip) |
 | `1`~`8` | 동작으로 1초 동안 이동: 편 손, 주먹, 검지·중지·약지 핀치, tripod, key pinch, power |
-| `M` | 리타게터 바꾸기: affine → ik → ik_noblend → contact → dexpilot → keyframe |
+| `M` | 리타게터 바꾸기: affine → ik → ik_noblend → contact → dexpilot → dexpilot_cal → keyframe → gp_affine → gp_dexpilot → gp_affine_nomid |
 | `G` | 글러브식 핀치 간격 0 ↔ 13 mm |
 | 마우스 드래그 / 휠 | 카메라 회전 / 확대 |
 
@@ -197,6 +197,42 @@ python3 -m leap_teleop.sim.viewer --hand v7
   - fist에서 엄지 하중 0. DexPilot 엄지가 손가락 위를 누르지 않는다.
   - key pinch는 검지 옆면 목표가 없다.
   - 동작 사이를 연속으로 오가는 시퀀스 테스트를 해야 한다.
+
+## 공정한 DexPilot · ResPilot식 GP 잔차 (12/09)
+
+### 추가한 방법
+
+- **`dexpilot_cal`**: DexPilot의 scale 1.6은 MediaPipe 입력용이라 우리 손에서 wrist→tip이 54–86 mm 어긋났다.
+  open·fist 자세의 검지·중지·약지 끝으로 `robot_tip ≈ o + s·human_tip`을 최소제곱으로 맞춰 scale과 원점을 정한다.
+- **`gp_affine` / `gp_dexpilot` / `gp_affine_nomid`** (`retarget/residual_gp.py`): ResPilot(arXiv 2409.09140)의 구조.
+  - `q = base(h) + Σ_finger GP_finger(h_finger)`. 손가락마다 GP가 하나고, 입력은 **그 사람 손가락의 관절각 4개뿐**이다.
+  - 라벨은 keyframe과 같다. 다만 **부분 라벨**이다: 핀치 키프레임은 엄지와 그 손가락만 학습한다.
+  - 중간점: `open~핀치` 사람 자세에 `0.5·(q_open + q_핀치)`를 라벨로 준다. `_nomid`는 중간점이 없다.
+  - RBF, length scale은 10–80°에서 marginal likelihood로 고른다. 학습 자세에서 멀어지면 잔차가 0이 되어 base로 돌아간다.
+
+### 결과 (V7, gap 0, 엄지 tip / 손가락 tip Fz N · 엄지 최대 속도 deg/s)
+
+| 동작 | keyframe (IDW) | gp_affine | **gp_affine_nomid** | gp_dexpilot |
+|---|---|---|---|---|
+| pinch_index | 2.0 / 2.0 · 205 | 1.3 / 0.6 · 123 | **1.9 / 1.7 · 135** | 1.7 / 1.5 · 146 |
+| pinch_middle | 1.6 / 1.5 · 220 | 2.0 / 0.9 · 198 | **2.4 / 2.2 · 219** | 1.9 / 2.2 · 228 |
+| pinch_ring | 4.9 / 8.7 · 267 | 18.8 / 0 · 192 | 0 / 8.7 · 202 | 0 / 10.2 · 359 |
+| tripod | 1.9 / 2.3 · 249 | 2.4 / 2.2 · 128 | **2.3 / 2.0 · 143** | 1.6 / 2.6 · 224 |
+| fist | 0 / 18.9 · 387 | 0 / 20.3 · 123 | 0 / 15.7 · 230 | 0 / 0 · 269 |
+| power | 2.3 / 0 · 308 | 0 / 0 · 186 | 0 / 0 · 241 | 0 / 0 · 271 |
+| key_pinch | 0 / 0 · 345 | 0 / 0 · 143 | 0 / 0 · 129 | 0 / 0 · 174 |
+
+`dexpilot_cal`: 모든 핀치에서 엄지 하중 0, 최대 속도 310–390°/s. 스케일을 맞춰도 결론은 같다.
+
+### 정리
+
+- **GP가 IDW보다 부드럽다** (최대 속도 120–240 vs 205–390°/s). 손가락별 입력이라 다른 손가락이 움직여도 엄지가 흔들리지 않는다.
+- **중간점은 오히려 나쁘다**. 관절공간 직선 보간이 실제 접근 경로를 대표하지 못한다(pinch_index 1.3 / 0.6).
+- **pinch_ring은 모든 방법에서 실패한다. 원인은 라벨이 아니라 경로다.**
+  - 명령 엄지 ≈ [96, 64, 90, 20]은 맞다(키프레임 오차 ≤ 3°).
+  - 실제 엄지 ≈ [68–88, 33–55, 75–87, 12–22], `blocked_deg` 26–32°. 다가가는 도중 엄지가 다른 손가락에 걸린다.
+  - 즉 "최종 자세"만 라벨로 주는 방식은 충돌 없는 접근 경로를 보장하지 못한다.
+- **gp_dexpilot**: fist가 아예 안 닫힌다(0 / 0). DexPilot base의 손가락 오차를 엄지 GP가 메우지 못한다.
 
 ## 손 모델
 
