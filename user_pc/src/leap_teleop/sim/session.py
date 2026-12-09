@@ -27,7 +27,8 @@ from leap_teleop.types import KEYPOINT_NAMES, HumanHand, Reading
 
 USER_PC = Path(__file__).resolve().parents[3]
 METHODS = ("affine", "ik", "ik_noblend", "contact", "dexpilot", "dexpilot_cal", "keyframe",
-           "gp_affine", "gp_dexpilot", "gp_affine_nomid", "precontact")
+           "gp_affine", "gp_dexpilot", "gp_affine_nomid", "precontact",
+           "cik_warm", "cik_cold", "cik_warm_lam")
 # Keyframe calibration poses -> robot target: the finger the thumb pinches (contact IK),
 # "dexpilot" (affine fingers + DexPilot's opposed thumb) or None (the affine command).
 KEYFRAMES = {"open": None, "fist": "dexpilot", "pinch_index": "index", "pinch_middle": "middle",
@@ -80,6 +81,12 @@ def make_retargeter(method: str, cfg, calibration, fist_pose, chain, hand_chain=
         return ResidualGPRetargeter(cfg, calibration, fist_pose, hand_chain or chain, kf,
                                     base=method.split("_")[1],
                                     midpoints=None if method.endswith("nomid") else mids)
+    if method.startswith("cik_"):  # per-frame IK, continuous objective (IK vs learned map)
+        from leap_teleop.retarget.continuous_ik import ContinuousIKRetargeter
+
+        return ContinuousIKRetargeter(cfg, calibration, fist_pose, hand_chain or chain,
+                                      keyframes[0], warm=method != "cik_cold",
+                                      lam=0.3 if method.endswith("lam") else 0.0)
     if method == "precontact":  # GP to touching labels + press from the operator's squeeze
         from leap_teleop.retarget.precontact import PreContactRetargeter
 
