@@ -237,7 +237,7 @@ def main(argv=None) -> None:
                         help="operator calibration (default: the fake hand's, as in sim)")
     parser.add_argument("--weights", type=float, nargs="*",
                         help="run 'on' once per thumb_face.weight (default: the config's)")
-    parser.add_argument("--target", choices=("tip", "sensor", "pulp"), help="override thumb_face.target")
+    parser.add_argument("--target", choices=("tip", "sensor", "pulp", "offset"), help="override thumb_face.target")
     parser.add_argument("--out", type=Path)
     args = parser.parse_args(argv)
     if args.make_recording:

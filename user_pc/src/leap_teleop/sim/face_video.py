@@ -149,12 +149,16 @@ def plots(sides, t_end: float, width: int) -> np.ndarray:
     return np.vstack((gap, ndot, fz))
 
 
-def sequence_legs(s: TeleopSession):
+SHORT = (("pinch_index", "index"), ("open", "index"), ("pinch_middle", "middle"), ("tripod", "index"),
+         ("fist", "index"))
+
+
+def sequence_legs(s: TeleopSession, short: bool = False):
     yield "rest", None, 0.3, "index"
-    for name, partner in SEQUENCE:
+    for name, partner in (SHORT if short else SEQUENCE):
         yield f"{name.replace('_', ' ')} (thumb-{partner} plotted)", \
             gesture_pose(s.human, GESTURES[name], 0.0), 1.0, partner
-        yield "hold", None, 0.8, partner
+        yield "hold", None, 0.5 if short else 0.8, partner
 
 
 def legs(s: TeleopSession, partner: str):
@@ -173,10 +177,11 @@ def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--partner", choices=tuple(PINCH), default="index")
     p.add_argument("--weight", type=float, default=None, help="default: config/manus_leap.yaml")
+    p.add_argument("--short", action="store_true", help="--sequence: 5 gestures, 0.5 s holds")
     p.add_argument("--strong", action="store_true", help="add the first (strong) pulp setting as a column")
     p.add_argument("--sequence", action="store_true",
                    help="open/pinches/tripod/fist/power sequence instead of the close-open-close pinch")
-    p.add_argument("--target", choices=("tip", "sensor", "pulp"), default="pulp")
+    p.add_argument("--target", choices=("tip", "sensor", "pulp", "offset"), default="pulp")
     p.add_argument("--slow", type=float, default=1.5)
     p.add_argument("--out", type=Path, default=USER_PC / "sim_out")
     args = p.parse_args(argv)
@@ -200,10 +205,14 @@ def main(argv=None) -> int:
         sides.append(side)
     f = sides[-1].cfg.thumb_face
     weight = f.weight
-    sides[-1].title = (f"pulp gentle: tol {f.face_tol_deg:g}, blend {f.blend_mm[1]:g} mm, "
-                       f"dev {f.finger_dev_deg:g}/{f.ip_dev_deg:g}/{f.thumb_dev_deg:g} deg")
+    if f.target == "offset":
+        sides[-1].short = "offset"
+        sides[-1].title = f"offset: sensor-centre pinch + DIP -{f.dip_offset_deg:g} deg x w"
+    else:
+        sides[-1].title = (f"pulp gentle: tol {f.face_tol_deg:g}, blend {f.blend_mm[1]:g} mm, "
+                           f"dev {f.finger_dev_deg:g}/{f.ip_dev_deg:g}/{f.thumb_dev_deg:g} deg")
     if args.sequence:
-        steps = list(sequence_legs(sides[0].s))
+        steps = list(sequence_legs(sides[0].s, args.short))
     else:
         steps = [(*leg, args.partner) for leg in legs(sides[0].s, args.partner)]
     t_end = sum(sec for _, _, sec, _ in steps)

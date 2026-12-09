@@ -101,6 +101,10 @@ class ThumbFaceConfig:
     # Pinch position term. "tip": as without thumb_face (thumb tip head onto the index tip head).
     # "sensor": the pinch blend goes to the partner's sensor face centre and the thumb point it
     # pulls slides from the tip head to the thumb sensor face centre (same blend weight).
+    # "offset": no extra optimisation. Near a pinch with finger f (weight: pinch_blend_mm ramp x
+    #   tip_gate), the existing thumb IK pulls toward f's tip *sensor face centre* + the operator's
+    #   thumb-from-f vector (thumb point slides to the thumb face centre), and f's DIP is commanded
+    #   dip_offset_deg * weight less flexed. A function of the hand pose: no memory.
     # "pulp": thumb and every finger close to it (fingers) solved together so the tip sensors'
     # pulp faces meet, opposed (retarget/pulp_pinch.py). The finger may leave its command by at
     # most finger_dev_deg * w, the thumb IP (ip_joint affine) its glove value by ip_dev_deg * w.
@@ -115,6 +119,8 @@ class ThumbFaceConfig:
     thumb_palm_max_deg: float = 110.0
     # pulp mode: no face cost while the two faces are within this angle of opposed (0: always)
     face_tol_deg: float = 0.0
+    # "offset": finger f's DIP is commanded this much less flexed, times its pinch weight
+    dip_offset_deg: float = 20.0
     # pulp mode: thumb joints 12-14 may leave the existing thumb IK command by thumb_dev_deg * beta
     thumb_dev_deg: float = 15.0
     max_rate_dps: float = 300.0  # pulp mode: thumb and finger offsets move at most this fast (0: off)
@@ -271,12 +277,13 @@ def _thumb_face(data, path) -> ThumbFaceConfig:
         press_mm=float(data.get("press_mm", 3.0)),
         max_rate_dps=float(data.get("max_rate_dps", 300.0)),
         face_tol_deg=float(data.get("face_tol_deg", 0.0)),
+        dip_offset_deg=float(data.get("dip_offset_deg", 20.0)),
         thumb_dev_deg=float(data.get("thumb_dev_deg", 15.0)),
         thumb_palm_max_deg=float(data.get("thumb_palm_max_deg", 110.0)),
         sensors=sensors,
     )
-    if cfg.target not in ("tip", "sensor", "pulp"):
-        raise ValueError(f"{where}.target must be 'tip', 'sensor' or 'pulp'")
+    if cfg.target not in ("tip", "sensor", "pulp", "offset"):
+        raise ValueError(f"{where}.target must be 'tip', 'sensor', 'pulp' or 'offset'")
     if not set(cfg.fingers) <= set(FACE_FINGERS):
         raise ValueError(f"{where}.fingers must be among {FACE_FINGERS}")
     if min(cfg.finger_dev_deg, cfg.ip_dev_deg, cfg.finger_prior) < 0.0:
@@ -290,7 +297,7 @@ def _thumb_face(data, path) -> ThumbFaceConfig:
     if cfg.weight < 0.0:
         raise ValueError(f"{where}.weight must be non-negative")
     if cfg.enabled:
-        needed = ("thumb",) + (cfg.fingers if cfg.target == "pulp" else (cfg.partner,))
+        needed = ("thumb",) + (cfg.fingers if cfg.target in ("pulp", "offset") else (cfg.partner,))
         missing = [d for d in needed if d not in sensors]
         if missing:
             raise ValueError(f"{where}: enabled needs sensors for {missing}")

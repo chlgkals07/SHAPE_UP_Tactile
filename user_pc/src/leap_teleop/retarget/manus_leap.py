@@ -152,10 +152,11 @@ class ManusLeapRetargeter:
             self._thumb_face_normal = cfg.thumb_face.sensors["thumb"].normal
         self._sensor_target = self._face is not None and self._face.target == "sensor"
         self._pulp = self._face is not None and self._face.target == "pulp"
+        self._offset = self._face is not None and self._face.target == "offset"
         self.last_finger_weights: dict[str, float] = {}  # pulp: w_f of the latest tick
         self._finger_dev: dict[str, np.ndarray] = {}  # pulp: last finger offsets (warm start)
         self._beta = 0.0  # this tick's pinch blend weight (sensor target)
-        if self._sensor_target:  # tip head -> thumb face centre, thumb distal link frame
+        if self._sensor_target or self._offset:  # tip head -> thumb face centre, distal frame
             self._centre_from_tip = cfg.thumb_face.sensors["thumb"].center_m - self._tip_in_distal
         self._q_prev: np.ndarray | None = None
         self._thumb_corr: np.ndarray | None = None  # pulp: last thumb correction (rad)
@@ -172,6 +173,8 @@ class ManusLeapRetargeter:
             self._q_prev, self._thumb_corr, self._finger_dev = None, None, {}
             self._filter.reset()
         command = self.affine(reading.human)
+        if self._offset and reading.human.keypoints is not None:
+            self.apply_dip_offsets(reading.human, command)
         if self._thumb_mode == "ik" and reading.human.keypoints is not None:
             command[THUMB] = self.thumb_ik(reading.human, command)  # the existing command
             if self._pulp:  # + a bounded correction toward opposed tip sensor faces
@@ -227,7 +230,7 @@ class ManusLeapRetargeter:
                 w_s * (q - previous),
             ))
 
-        if self._sensor_target:  # thumb point: tip head + beta (face centre - tip head)
+        if self._sensor_target or self._offset:  # thumb point: tip head + beta (centre - head)
             beta, slide = self._beta, self._beta * self._centre_from_tip
 
             def residual(q: np.ndarray) -> np.ndarray:  # noqa: F811
@@ -277,7 +280,7 @@ class ManusLeapRetargeter:
     ) -> tuple[float, np.ndarray] | None:
         """(sqrt(lambda_face * w(d_h)), partner face normal) for this tick, or None when off."""
         self.last_face_weight = 0.0
-        if self._face is None or self._pulp:
+        if self._face is None or self._pulp or self._offset:
             return None
         partner = self._face.partner
         tip = human_tip(human, partner)
@@ -388,8 +391,8 @@ class ManusLeapRetargeter:
         self._beta = 0.0
         if self._sensor_target and human_tip(human, self._face.partner) is not None:
             return self._sensor_pinch_targets(human, command, tip, ip)
-        if self._pulp and command is not None:
-            return self._multi_pinch_targets(human, command, tip, ip)
+        if (self._pulp or self._offset) and command is not None:
+            return self._multi_pinch_targets(human, command, tip, ip, sensor=self._offset)
         weight = self.pinch_weight(human)
         if command is None or weight == 0.0:
             return tip, ip
@@ -401,32 +404,56 @@ class ManusLeapRetargeter:
         shift = weight * (pinch_tip - tip)  # whole thumb moves, so it keeps its shape
         return tip + shift, ip + shift
 
-    def _multi_pinch_targets(self, human, command, tip, ip):
-        """pulp mode: the existing index pinch blend, for every finger in thumb_face.fingers.
-        Finger f pulls the thumb toward its LEAP tip + the operator's thumb-from-f-tip vector
-        with weight (pinch_blend_mm ramp) x tip_gate; weights summing past 1 are normalised.
-        With only the index near, this is the existing blend."""
+    def pinch_weights(self, human: HumanHand) -> dict[str, float]:
+        """Per finger: pinch_blend_mm ramp on the operator's thumb-to-f tip distance x tip_gate
+        (the index ramp alone is the existing blend). No memory."""
         near, far = self._cfg.pinch_blend_mm
+        weights = {}
         if far <= 0.0:
-            return tip, ip
+            return weights
         thumb = human.point("thumb_tip")
-        rotation = self._leap_basis @ human_palm_basis(human, self._cfg.flip_normal).T
-        pulls = []
         for f in self._face.fingers:
             f_tip = human_tip(human, f)
             if f_tip is None:
                 continue
             weight = float(np.clip((far - np.linalg.norm(thumb - f_tip) * 1000.0) / (far - near), 0.0, 1.0))
-            if f != "index" and weight > 0.0:  # the index blend is the existing one: no gate
+            if weight > 0.0 and (f != "index" or self._offset):
                 weight *= tip_gate(human, f, f_tip, self._face.tip_gate_mm)
             if weight > 0.0:
-                q = np.radians(command[PARTNER_SLICE[f]] + self._cfg.urdf_offset_deg[PARTNER_SLICE[f]])
-                head = self._chain.link_position(f"{f}_tip_head", dict(zip(PARTNER_JOINTS[f], q)))
-                pulls.append((weight, head + self._scale * rotation @ (thumb - f_tip)))
+                weights[f] = weight
+        return weights
+
+    def apply_dip_offsets(self, human: HumanHand, command: np.ndarray) -> None:
+        """target offset: finger f's DIP (last joint, carries the tip sensor) dip_offset_deg x w_f
+        less flexed, clipped to the joint limit."""
+        weights = self.pinch_weights(human)
+        self.last_finger_weights = weights
+        for f, w in weights.items():
+            dip = PARTNER_SLICE[f].start + 3
+            lo, _ = self._chain.limits((str(dip),))
+            command[dip] = max(command[dip] - self._face.dip_offset_deg * w,
+                               float(np.degrees(lo[0])) - self._cfg.urdf_offset_deg[dip])
+
+    def _multi_pinch_targets(self, human, command, tip, ip, sensor: bool = False):
+        """pulp mode: the existing index pinch blend, for every finger in thumb_face.fingers.
+        Finger f pulls the thumb toward its LEAP tip + the operator's thumb-from-f-tip vector
+        with weight (pinch_blend_mm ramp) x tip_gate; weights summing past 1 are normalised.
+        With only the index near, this is the existing blend."""
+        thumb = human.point("thumb_tip")
+        rotation = self._leap_basis @ human_palm_basis(human, self._cfg.flip_normal).T
+        pulls = []
+        for f, weight in self.pinch_weights(human).items():
+            q = np.radians(command[PARTNER_SLICE[f]] + self._cfg.urdf_offset_deg[PARTNER_SLICE[f]])
+            joints = dict(zip(PARTNER_JOINTS[f], q))
+            head = (self.sensor_face(f, joints)[0] if sensor
+                    else self._chain.link_position(f"{f}_tip_head", joints))
+            pulls.append((weight, head + self._scale * rotation @ (thumb - human_tip(human, f))))
         if not pulls:
             return tip, ip
         total = sum(w for w, _ in pulls)
         shift = sum(w / max(1.0, total) * (target - tip) for w, target in pulls)
+        if sensor:
+            self._beta = min(1.0, total)  # thumb point: tip head -> thumb face centre
         return tip + shift, ip + shift
 
     def _sensor_pinch_targets(self, human, command, tip, ip):
