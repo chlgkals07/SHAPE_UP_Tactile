@@ -9,3 +9,5 @@ config/manus_calibration.yaml
 logs/
 assets/meshes/
 sim_out/
+assets/leap_v7/collision_spheres.json
+learned_out/

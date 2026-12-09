@@ -28,7 +28,7 @@ from leap_teleop.types import KEYPOINT_NAMES, HumanHand, Reading
 USER_PC = Path(__file__).resolve().parents[3]
 METHODS = ("affine", "ik", "ik_noblend", "contact", "dexpilot", "dexpilot_cal", "keyframe",
            "gp_affine", "gp_dexpilot", "gp_affine_nomid", "precontact",
-           "cik_warm", "cik_cold", "cik_warm_lam", "ik_pulp", "ik_pulp_strong", "ik_offset")
+           "cik_warm", "cik_cold", "cik_warm_lam", "ik_pulp", "ik_pulp_strong", "ik_offset", "ik_offset20", "learned")
 # Keyframe calibration poses -> robot target: the finger the thumb pinches (contact IK),
 # "dexpilot" (affine fingers + DexPilot's opposed thumb) or None (the affine command).
 KEYFRAMES = {"open": None, "fist": "dexpilot", "pinch_index": "index", "pinch_middle": "middle",
@@ -63,6 +63,9 @@ def make_retargeter(method: str, cfg, calibration, fist_pose, chain, hand_chain=
         return ManusLeapRetargeter(replace(cfg, thumb_face=face), calibration, fist_pose, chain, "ik")
     if method == "ik_offset":  # thumb_face target offset: sensor-centre pinch + DIP offset
         face = replace(cfg.thumb_face, enabled=True, target="offset")
+        return ManusLeapRetargeter(replace(cfg, thumb_face=face), calibration, fist_pose, chain, "ik")
+    if method == "ik_offset20":  # offset with DIP 20 / PIP 0: the largest that still reaches contact (12/09)
+        face = replace(cfg.thumb_face, enabled=True, target="offset", dip_offset_deg=20.0, pip_offset_deg=0.0)
         return ManusLeapRetargeter(replace(cfg, thumb_face=face), calibration, fist_pose, chain, "ik")
     if method == "ik_pulp_strong":  # the first pulp setting (12/09): strong, late, large corrections
         face = replace(cfg.thumb_face, enabled=True, target="pulp", face_tol_deg=0.0, blend_mm=(15.0, 50.0),
@@ -101,6 +104,13 @@ def make_retargeter(method: str, cfg, calibration, fist_pose, chain, hand_chain=
         from leap_teleop.retarget.precontact import PreContactRetargeter
 
         return PreContactRetargeter(cfg, calibration, fist_pose, hand_chain or chain, keyframes[0])
+    if method == "learned":  # gp_affine_nomid base + learned residual (LEAP_LEARNED_WEIGHTS)
+        import os
+
+        from leap_teleop.retarget.learned_map import LearnedMapRetargeter
+
+        weights = Path(os.environ.get("LEAP_LEARNED_WEIGHTS", USER_PC / "learned_out/residual.npz"))
+        return LearnedMapRetargeter(cfg, calibration, fist_pose, hand_chain or chain, keyframes[0], weights)
     if method == "keyframe":
         from leap_teleop.retarget.keyframe import KeyframeRetargeter
 
