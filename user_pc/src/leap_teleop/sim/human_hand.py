@@ -156,23 +156,41 @@ class HumanHandModel:
             return 0.5 * (pts[1] + pts[2]) + 9.0 * self._lateral[target[1]]
         raise ValueError(f"unknown contact target {target!r}")
 
+    def pad_normal(self, finger: str, a: np.ndarray) -> np.ndarray:
+        """Unit normal out of the finger's distal pad (palm side), human palm frame."""
+        s, m, p, d = np.radians(a)
+        lat = self._lateral[finger]
+        return rot(Z, s) @ rot(lat, m + p + d) @ Z
+
     def solve_thumb(self, pose: HandPose, target: tuple, prefer: np.ndarray,
                     gap_mm: float = 0.0) -> np.ndarray:
-        """Thumb angles (deg) putting the thumb tip on ``target`` (then ``gap_mm`` back off)."""
+        """Thumb angles (deg) putting the thumb tip on ``target`` (then ``gap_mm`` back off).
+
+        Negative ``gap_mm``: the operator squeezes harder; the glove's rigid skeleton then puts
+        the thumb tip that far *into* the finger pulp (along the pad normal), as a real glove
+        reports a firm pinch as overlapping tips."""
         goal = self.contact_point(pose, target)
         q = self._solve(goal, prefer)
-        if gap_mm > 0.0:
+        if gap_mm < 0.0 and target[0] in ("tip", "mid"):
+            fingers = (target[1],) if target[0] == "tip" else target[1]
+            n = _unit(sum(self.pad_normal(f, pose.fingers[f]) for f in fingers))
+            if n @ (self.thumb_points(np.degrees(q))[2] - goal) < 0:  # face the thumb side
+                n = -n
+            # a squeeze is a curl: mostly thumb MCP/IP, the CMC (opposition, abduction) stays
+            return np.degrees(self._solve(goal + gap_mm * n, np.degrees(q), cmc_weight=1.0))
+        if gap_mm != 0.0:
             pts = self.thumb_points(np.degrees(q))
             back = _unit(pts[2] - pts[3])  # along the distal bone, away from the contact
             q = self._solve(goal + gap_mm * back, np.degrees(q))
         return np.degrees(q)
 
-    def _solve(self, goal: np.ndarray, prefer: np.ndarray) -> np.ndarray:
+    def _solve(self, goal: np.ndarray, prefer: np.ndarray, cmc_weight: float = 0.02) -> np.ndarray:
         pref = np.radians(prefer)
+        weight = np.array([cmc_weight, cmc_weight, 0.02, 0.02])
 
         def residual(q):
             return np.concatenate(((self.thumb_points(np.degrees(q))[3] - goal) / 10.0,
-                                   0.02 * (q - pref)))
+                                   weight * (q - pref)))
 
         best, best_err = None, np.inf
         for start in (pref, np.radians([40, 10, 30, 30]), np.radians([20, 0, 50, 50])):

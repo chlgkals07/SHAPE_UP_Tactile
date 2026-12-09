@@ -67,10 +67,12 @@ def features(human: HumanHand) -> np.ndarray:
 
 
 def solve_pinch(chain: Chain, command_deg: np.ndarray, offset_deg: np.ndarray, finger: str,
-                pads: Mapping[str, np.ndarray], seeds: int = SEEDS, rng_seed: int = 0) -> np.ndarray:
+                pads: Mapping[str, np.ndarray], seeds: int = SEEDS, rng_seed: int = 0,
+                press_mm: float = C.PRESS_MM) -> np.ndarray:
     """Command (deg) with the thumb tip sensor pressed onto ``finger``'s tip sensor.
 
-    Same terms as contact_ik at d = 0: pad points meet with PRESS_MM of squeeze, the sensor
+    Same terms as contact_ik at d = 0: pad points meet with ``press_mm`` of squeeze (0: just
+    touching, for a pre-contact label), the sensor
     faces within FACING_OK_DEG, priors to the affine command; thumb + that finger's flexion.
     """
     side, flex, link, _ = FINGER[finger]
@@ -84,7 +86,7 @@ def solve_pinch(chain: Chain, command_deg: np.ndarray, offset_deg: np.ndarray, f
     lo = np.concatenate([np.maximum(lo_t, C.NATURAL_LO), np.maximum(lo_f, C.INDEX_LO)])
     hi = np.concatenate([np.minimum(hi_t, C.NATURAL_HI), hi_f])
     cos_ok = float(np.cos(np.radians(C.FACING_OK_DEG)))
-    press = C.PRESS_MM / 1000.0
+    press = press_mm / 1000.0
 
     def residual(x):
         q = dict(fixed, **dict(zip(names, x)))

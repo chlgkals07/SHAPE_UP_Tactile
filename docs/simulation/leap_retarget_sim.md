@@ -26,7 +26,7 @@ python3 -m leap_teleop.sim.run --no-video --gap-mm 13      # 지표만, 글러�
 |---|---|
 | 오른쪽 패널 Control의 `human/*` 슬라이더 | 사람 손 관절 (엄지 opp/abd/mcp/ip, 손가락 spread/mcp/pip/dip) |
 | `1`~`8` | 동작으로 1초 동안 이동: 편 손, 주먹, 검지·중지·약지 핀치, tripod, key pinch, power |
-| `M` | 리타게터 바꾸기: affine → ik → ik_noblend → contact → dexpilot → dexpilot_cal → keyframe → gp_affine → gp_dexpilot → gp_affine_nomid |
+| `M` | 리타게터 바꾸기: affine → ik → ik_noblend → contact → dexpilot → dexpilot_cal → keyframe → gp_affine → gp_dexpilot → gp_affine_nomid → precontact |
 | `G` | 글러브식 핀치 간격 0 ↔ 13 mm |
 | 마우스 드래그 / 휠 | 카메라 회전 / 확대 |
 
@@ -41,7 +41,8 @@ leap_teleop/sim/
   scene.py       장면 하나: LEAP(액추에이터 + 충돌) + 사람 손(실제 크기, 충돌 없음) + 바닥·조명·카메라
   session.py     텔레옵 루프 (뷰어와 배치가 공유): 사람 손 → HumanHand → 리타게터 → LEAP 명령 → 물리
   viewer.py      대화형 뷰어 (launch_passive, 키 입력, 목표 표시, 상태 글)
-  run.py         배치: 동작 × 방법 → 영상 + metrics_gap*.json
+  run.py         배치: 동작 × 방법 → 영상 + metrics_*_gap*_sq*.json (--squeeze-mm)
+  squeeze.py     닿기 → 더 쥐기 → 풀기: 접촉력이 운영자를 따라가는지
 ```
 
 한 틱의 흐름 (`TeleopSession.step`, 물리 2 ms):
@@ -233,6 +234,54 @@ python3 -m leap_teleop.sim.viewer --hand v7
   - 실제 엄지 ≈ [68–88, 33–55, 75–87, 12–22], `blocked_deg` 26–32°. 다가가는 도중 엄지가 다른 손가락에 걸린다.
   - 즉 "최종 자세"만 라벨로 주는 방식은 충돌 없는 접근 경로를 보장하지 못한다.
 - **gp_dexpilot**: fist가 아예 안 닫힌다(0 / 0). DexPilot base의 손가락 오차를 엄지 GP가 메우지 못한다.
+
+## pre-contact 키프레임 + 운영자 squeeze로 누르기 (`precontact`, 12/09)
+
+**왜**: 지금까지의 keyframe/GP 라벨은 "눌린 자세"까지 정해서, 접촉력을 운영자가 아니라 라벨이 결정했다
+(gp_affine pinch_ring 18.8 N). 촉각 데이터에서는 힘이 운영자 의도에서 나와야 한다.
+그래서 retargeter가 맡는 일을 "접촉 직전까지 가져다 놓기"로 줄였다.
+
+### 구조 (`retarget/precontact.py`)
+
+1. **기하 (pre-contact)**: per-finger GP(affine base, midpoint 없음). 핀치 라벨은 센서끼리 **닿기만** 한 자세다(squeeze 0 mm).
+2. **squeeze 측정**: 핀치 키프레임마다 사람 엄지 끝이 가장 가까웠던 손끝(tripod는 두 손끝의 중점)을 anchor로 자동으로 잡는다.
+   - `squeeze = s_k + 3 mm − s(h)`, 여기서 `s`는 anchor 패드 법선 방향의 엄지 끝 위치(부호 있음)다.
+   - 세게 쥐면 글러브에서는 손끝이 겹친다. 그래서 거리만 쓰면 접촉을 지나서 다시 커진다. 법선 방향으로 재야 단조롭다.
+   - 패드 법선은 글러브 골격에서 구한다: 손바닥 가로축 × 끝마디 뼈.
+3. **contact latch**: 쥐는 동안 글러브의 엄지 각도도 바뀐다(말림). stage 1은 이걸 로봇 엄지 이동으로 바꾸고, 접촉점이 38–54 mm 미끄러졌다.
+   - 그래서 접촉하는 동안은 엄지와 그 손가락을 그 키프레임의 닿는 라벨 쪽으로 당긴다. 가중치는 `squeeze / 3 mm`이다.
+   - 게이트: stage-1 출력이 라벨에서 25–45° 안일 때만 켠다. 이게 없으면 power에서 글러브 엄지 끝이 중지 끝을 지나가면서 latch되고, 1545°/s로 튀었다.
+   - hysteresis: 한번 잡히면 squeeze가 0이 될 때까지 유지한다. squeeze 자체가 stage 1을 라벨에서 멀어지게 하기 때문이다.
+4. **press**: 엄지와 그 손가락 관절을 1차 선형 스텝으로 움직인다. 두 패드가 법선 방향으로 `2.5 × squeeze` mm 가까워지는 최소 노름 변화다.
+   - 이미 닿아 있으니 관절은 못 따라가고, 위치 제어기가 그 잔차를 힘으로 바꾼다.
+   - 두 패드 목표 + 자세 유지 IK로는 요청 깊이의 절반만 나왔고 힘도 거의 그대로였다.
+
+시뮬 fake hand의 squeeze는 `gesture_pose(..., gap_mm < 0)`로 만든다. 엄지 CMC는 거의 그대로 두고 MCP/IP를 말아서, 엄지 끝을 손가락 패드 안쪽으로 넣는다.
+
+### 결과: squeeze 프로토콜 (`python3 -m leap_teleop.sim.squeeze`)
+
+닿기 → +2 / +4 / +6 mm 더 쥐기 → 다시 닿기. 엄지 tip / 손가락 tip Fz (N).
+
+| 동작 | 방법 | 닿기 | +2 | +4 | +6 | 풀기 | 엄지 최대 °/s |
+|---|---|---|---|---|---|---|---|
+| pinch_index | **precontact** | 2.2 / 2.6 | 2.9 / 3.0 | 3.4 / 3.1 | 3.5 / 2.8 | 2.2 / 1.3 | 117 |
+| | gp_affine_nomid | 1.8 / 2.0 | 4.8 / **0** | 8.0 / **0** | 7.3 / **0** | 0.9 / 0 | 123 |
+| pinch_middle | **precontact** | 2.2 / 2.4 | 2.7 / 2.8 | 3.0 / 2.9 | 3.3 / 2.7 | 2.3 / 1.5 | 193 |
+| | gp_affine_nomid | 2.3 / 2.2 | **0 / 0** | 0 / 0 | 0 / 0 | 0 / 0 | 199 |
+| tripod | **precontact** | 0.6 / 0.5 | 1.2 / 1.7 | 2.5 / 4.1 | 2.6 / 3.7 | 0.3 / 0.1 | 125 |
+| | gp_affine_nomid | 2.1 / 2.2 | 2.8 / 1.8 | 5.4 / **0** | 8.8 / **0** | 0 / 7.3 | 131 |
+| pinch_ring | precontact | 1.1 / 8.5 | 1.1 / 8.4 | 1.6 / 8.2 | 1.7 / 8.7 | 1.4 / 8.9 | 203 |
+
+비핀치 동작(precontact): fist 250°/s, power 234, key_pinch 138. gp_affine_nomid(230 / 241 / 129)와 같고, 잘못된 latch는 없다.
+
+### 정리
+
+- **힘이 운영자를 따라간다**: 더 쥐면 엄지 센서 힘이 단조로 오른다(index 2.2 → 3.5 N, tripod 0.6 → 2.6 N). 접촉도 두 센서에 계속 유지된다.
+- **GP만 쓰면** 더 쥘수록 엄지가 미끄러져서 손가락 센서 쪽이 0이 된다. 라벨 기반 매핑은 squeeze를 "자세 이동"으로 해석한다.
+- **동적 범위는 좁다**: 약 +1.3 N / 6 mm. 위치 제어 LEAP(kp 3 Nm/rad, 시뮬 값)의 강성에서 온다. `GAIN`은 실제 손에서 다시 맞춰야 한다.
+- **pinch_ring은 그대로다**: 엄지가 약지 센서 옆을 친다(접근 경로 충돌, 12/08과 같은 원인).
+- **풀 때 손가락 힘이 닿기 때보다 낮다**(index 2.6 → 1.3 N). 마찰 때문에 접촉점이 조금 밀려난 채로 남는다.
+- **한계**: latch 중에는 엄지 접촉점이 라벨에 고정된다. 손 안에서 굴리기나 regrasp처럼 접촉점을 옮기는 동작은 이 구조로 못 한다.
 
 ## 손 모델
 

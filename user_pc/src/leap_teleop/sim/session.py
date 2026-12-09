@@ -27,7 +27,7 @@ from leap_teleop.types import KEYPOINT_NAMES, HumanHand, Reading
 
 USER_PC = Path(__file__).resolve().parents[3]
 METHODS = ("affine", "ik", "ik_noblend", "contact", "dexpilot", "dexpilot_cal", "keyframe",
-           "gp_affine", "gp_dexpilot", "gp_affine_nomid")
+           "gp_affine", "gp_dexpilot", "gp_affine_nomid", "precontact")
 # Keyframe calibration poses -> robot target: the finger the thumb pinches (contact IK),
 # "dexpilot" (affine fingers + DexPilot's opposed thumb) or None (the affine command).
 KEYFRAMES = {"open": None, "fist": "dexpilot", "pinch_index": "index", "pinch_middle": "middle",
@@ -80,6 +80,10 @@ def make_retargeter(method: str, cfg, calibration, fist_pose, chain, hand_chain=
         return ResidualGPRetargeter(cfg, calibration, fist_pose, hand_chain or chain, kf,
                                     base=method.split("_")[1],
                                     midpoints=None if method.endswith("nomid") else mids)
+    if method == "precontact":  # GP to touching labels + press from the operator's squeeze
+        from leap_teleop.retarget.precontact import PreContactRetargeter
+
+        return PreContactRetargeter(cfg, calibration, fist_pose, hand_chain or chain, keyframes[0])
     if method == "keyframe":
         from leap_teleop.retarget.keyframe import KeyframeRetargeter
 
@@ -100,7 +104,7 @@ class Contact:
 
 class TeleopSession:
     def __init__(self, method: str = "ik", gap_mm: float = 0.0, gravity: bool = False,
-                 hand: str = "dex",
+                 hand: str = "dex", squeeze_mm: float = 0.0,
                  config: Path | None = None, postures: Path | None = None) -> None:
         import mujoco
 
@@ -123,6 +127,7 @@ class TeleopSession:
         self.fist_pose = load_postures(postures or USER_PC / "config/postures.yaml")[1]
         self.human = HumanHandModel()
         self.gap_mm = gap_mm
+        self.squeeze_mm = squeeze_mm  # how much harder than at calibration the operator pinches
         self.calibration = self._calibrate()
         self.method = method
         self.retarget = make_retargeter(method, self.cfg, self.calibration, self.fist_pose,
@@ -187,7 +192,7 @@ class TeleopSession:
         self._anim = (self.data.time, seconds, self.current_pose(), goal)
 
     def gesture(self, name: str, seconds: float = 1.0) -> None:
-        self.play(gesture_pose(self.human, GESTURES[name], self.gap_mm), seconds)
+        self.play(gesture_pose(self.human, GESTURES[name], self.gap_mm - self.squeeze_mm), seconds)
 
     def current_pose(self) -> HandPose:
         c = {n: np.degrees(self.data.ctrl[a]) for n, a in self.info.human_act.items()}

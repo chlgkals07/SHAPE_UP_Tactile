@@ -96,8 +96,8 @@ class Motion:
 
 
 def run_one(gesture: str, method: str, gap_mm: float, renderer=None,
-            hand: str = "dex") -> tuple[Result, list]:
-    session = TeleopSession(method, gap_mm=gap_mm, hand=hand)
+            hand: str = "dex", squeeze_mm: float = 0.0) -> tuple[Result, list]:
+    session = TeleopSession(method, gap_mm=gap_mm, hand=hand, squeeze_mm=squeeze_mm)
     frames: list[np.ndarray] = []
     motion = Motion(fps=50.0)
 
@@ -157,6 +157,9 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--methods", nargs="+", default=list(METHODS), choices=METHODS)
     parser.add_argument("--gap-mm", type=float, default=0.0,
                         help="glove-like thumb gap at contact (Manus reports 10-35 mm)")
+    parser.add_argument("--squeeze-mm", type=float, default=0.0,
+                        help="operator pinches this much harder than at calibration "
+                             "(glove thumb tip goes this far past the finger tip)")
     parser.add_argument("--out", type=Path, default=USER_PC / "sim_out")
     parser.add_argument("--no-video", action="store_true")
     parser.add_argument("--hand", default="dex", choices=("dex", "v7"))
@@ -175,7 +178,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     results = []
     for gesture in args.gestures:
         for method in args.methods:
-            result, frames = run_one(gesture, method, args.gap_mm, renderer, args.hand)
+            result, frames = run_one(gesture, method, args.gap_mm, renderer, args.hand, args.squeeze_mm)
             results.append(result)
             print(f"[sim] {gesture:13s} {method:10s} gap {fmt(result.tip_gap_mm)} mm  "
                   f"contact {'Y' if result.contact else '-'} {result.contact_force_n:5.2f} N "
@@ -185,9 +188,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                   + (f"  tactile {result.tactile_fz_n}" if result.tactile_fz_n is not None else ""),
                   flush=True)
             if frames:
-                write_video(args.out / f"{args.hand}__{gesture}__{method}__gap{args.gap_mm:g}.mp4", frames)
+                write_video(args.out / f"{args.hand}__{gesture}__{method}__gap{args.gap_mm:g}_sq{args.squeeze_mm:g}.mp4", frames)
     args.out.mkdir(parents=True, exist_ok=True)
-    (args.out / f"metrics_{args.hand}_gap{args.gap_mm:g}.json").write_text(
+    (args.out / f"metrics_{args.hand}_gap{args.gap_mm:g}_sq{args.squeeze_mm:g}.json").write_text(
         json.dumps([asdict(r) for r in results], indent=1, ensure_ascii=False), encoding="utf-8")
     return 0
 

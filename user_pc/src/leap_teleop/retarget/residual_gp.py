@@ -76,9 +76,11 @@ def _active(target) -> set[str]:
 class ResidualGPRetargeter:
     def __init__(self, cfg, calibration, fist_pose, chain: Chain,
                  keyframes: Mapping[str, tuple[HumanHand, str | None]], base: str = "affine",
-                 midpoints: Mapping[str, HumanHand] | None = None) -> None:
+                 midpoints: Mapping[str, HumanHand] | None = None,
+                 press_mm: float | None = None) -> None:
         """``keyframes`` as KeyframeRetargeter; ``midpoints``: "a~b" -> the glove reading
-        halfway between keyframes a and b (labelled with the robot pose halfway between)."""
+        halfway between keyframes a and b (labelled with the robot pose halfway between);
+        ``press_mm``: squeeze of the pinch labels (None: solve_pinch's default)."""
         self.cfg = cfg
         self.affine_rt = ManusLeapRetargeter(cfg, calibration, fist_pose, chain, "affine")
         self.base_name = base
@@ -94,7 +96,8 @@ class ResidualGPRetargeter:
                 q = a.copy()
                 q[12:16] = dexpilot_thumb(*args, human)
             else:
-                q = solve_pinch(chain, a, cfg.urdf_offset_deg, target, pads)
+                kw = {} if press_mm is None else {"press_mm": press_mm}
+                q = solve_pinch(chain, a, cfg.urdf_offset_deg, target, pads, **kw)
             labels[name], active[name] = q, _active(target)
         self.robot_keyframes = dict(labels)
         samples = [(keyframes[n][0], labels[n], active[n]) for n in keyframes]

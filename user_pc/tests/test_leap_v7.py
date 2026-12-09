@@ -104,3 +104,28 @@ def test_keyframe_method_pinches_index_and_middle_on_tip_sensors():
         session = _contact_run(gesture, method="keyframe")
         loaded = session.tactile.loaded()
         assert loaded.get("thumb_tip", 0.0) > 0.5 and loaded.get(tip, 0.0) > 0.5, (gesture, loaded)
+
+
+def test_precontact_force_follows_the_operators_squeeze():
+    """Touch as calibrated, then squeeze 4 mm harder: both tip sensors stay loaded and the
+    thumb sensor's force goes up (the press comes from the operator, not from a label)."""
+    pytest.importorskip("mujoco")
+    from leap_teleop.sim.human_hand import GESTURES, gesture_pose
+    from leap_teleop.sim.session import TeleopSession
+
+    session = TeleopSession("precontact", hand="v7")
+    session.run_for(0.3)
+    session.play(gesture_pose(session.human, GESTURES["pinch_index"], 0.0), 1.0)
+    session.run_for(1.5)
+    touch = session.tactile.loaded()
+    session.play(gesture_pose(session.human, GESTURES["pinch_index"], -4.0), 1.0)
+    session.run_for(1.5)
+    squeezed = session.tactile.loaded()
+    assert touch.get("thumb_tip", 0.0) > 0.5 and touch.get("index_tip", 0.0) > 0.5
+    assert squeezed.get("index_tip", 0.0) > 0.5
+    assert squeezed.get("thumb_tip", 0.0) > touch["thumb_tip"] + 0.5
+
+
+def test_precontact_does_not_latch_a_pinch_in_a_power_grasp():
+    session = _contact_run("power", "precontact")
+    assert not session.retarget.engaged and not session.retarget.last_press
