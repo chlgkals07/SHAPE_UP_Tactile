@@ -26,7 +26,7 @@ python3 -m leap_teleop.sim.run --no-video --gap-mm 13      # 지표만, 글러�
 |---|---|
 | 오른쪽 패널 Control의 `human/*` 슬라이더 | 사람 손 관절 (엄지 opp/abd/mcp/ip, 손가락 spread/mcp/pip/dip) |
 | `1`~`8` | 동작으로 1초 동안 이동: 편 손, 주먹, 검지·중지·약지 핀치, tripod, key pinch, power |
-| `M` | 리타게터 바꾸기: affine → ik → ik_noblend → contact → dexpilot → dexpilot_cal → keyframe → gp_affine → gp_dexpilot → gp_affine_nomid → precontact |
+| `M` | 리타게터 바꾸기: affine → ik → ik_noblend → contact → dexpilot → dexpilot_cal → keyframe → gp_affine → gp_dexpilot → gp_affine_nomid → precontact → cik_warm → cik_cold → cik_warm_lam |
 | `G` | 글러브식 핀치 간격 0 ↔ 13 mm |
 | 마우스 드래그 / 휠 | 카메라 회전 / 확대 |
 
@@ -43,6 +43,8 @@ leap_teleop/sim/
   viewer.py      대화형 뷰어 (launch_passive, 키 입력, 목표 표시, 상태 글)
   run.py         배치: 동작 × 방법 → 영상 + metrics_*_gap*_sq*.json (--squeeze-mm)
   squeeze.py     닿기 → 더 쥐기 → 풀기: 접촉력이 운영자를 따라가는지
+  squeeze_video.py  같은 프로토콜의 영상 (taxel 클로즈업 + 그래프)
+  sequence.py    동작 연속 시퀀스: 속도·핀치·간격 충실도·지연·경로 의존
 ```
 
 한 틱의 흐름 (`TeleopSession.step`, 물리 2 ms):
@@ -282,6 +284,51 @@ python3 -m leap_teleop.sim.viewer --hand v7
 - **pinch_ring은 그대로다**: 엄지가 약지 센서 옆을 친다(접근 경로 충돌, 12/08과 같은 원인).
 - **풀 때 손가락 힘이 닿기 때보다 낮다**(index 2.6 → 1.3 N). 마찰 때문에 접촉점이 조금 밀려난 채로 남는다.
 - **한계**: latch 중에는 엄지 접촉점이 라벨에 고정된다. 손 안에서 굴리기나 regrasp처럼 접촉점을 옮기는 동작은 이 구조로 못 한다.
+
+## IK vs 학습 맵 (1): 연속 목표 per-frame IK (`cik_*`, 12/09)
+
+학습 맵을 쓸 이유가 있는지 먼저 확인했다. 학습 맵이 쓸 것과 **같은 목표**를 매 프레임 IK로 푼다(`retarget/continuous_ik.py`). 게이트는 없다.
+- affine 따라가기
+- 핀치 간격 항: 로봇 센서 간 거리 ≈ 사람 엄지–손가락 거리 − calibration 때 닿은 거리. 가중치는 σ 50 mm로 넓다.
+- 센서 면 접촉 항: 위치 + 마주봄. 가중치는 σ 15 mm로 가깝다.
+- 가중치는 모두 사람 거리의 가우시안이라 연속이다.
+
+변형은 세 가지다.
+- `cik_warm`: 이전 해에서 시작한다. 일반적인 teleop IK다.
+- `cik_cold`: 매번 affine에서 시작한다. 기억이 없다.
+- `cik_warm_lam`: warm + 시간 평활 λ = 0.3.
+
+### 시퀀스 벤치 (`python3 -m leap_teleop.sim.sequence`)
+
+open → index → open → middle → index → tripod → fist → power → ring → open을 연속으로 한다(이동 1 s, 유지 0.8 s). 사람 엄지 최대 속도는 104°/s다.
+
+| 방법 | 엄지 최대 / p99 °/s | 핀치(두 센서 모두 > 0.5 N) | 간격 충실도 ρ (index / middle / ring) | 지연 ms | 경로 의존 ° |
+|---|---|---|---|---|---|
+| ik (현재) | 537 / 253 | 1/4 | 0.89 / 0.35 / 0.51 | 40–100 | 0.1 |
+| dexpilot_cal | 377 / 278 | 1/4 | 0.02 / 0.73 / 0.93 | 140–260 | **64.1** |
+| gp_affine_nomid | **219 / 205** | 4/4 | 0.83 / 0.83 / 0.94 | 40–80 | 0 |
+| precontact | 383 / 209 | 3/4 | 0.83 / 0.81 / 0.95 | 40–80 | 0 |
+| **cik_cold** | **5059 / 2973** | 1/4 | 0.95 / 0.78 / 0.38 | 60–160 | 0 |
+| cik_warm | 603 / 289 | 2/4 | **0.94 / 0.89 / 0.95** | 60–100 | 0 |
+| cik_warm_lam | 455 / 207 | 2/4 | 0.94 / 0.89 / 0.95 | 40–100 | 0 |
+
+간격 충실도는 사람이 60 mm 안일 때, 사람 엄지–손가락 거리와 명령 로봇 센서 거리의 Spearman 순위상관이다. 경로 의존은 open → index와 open → fist → power → index의 최종 명령 차이다.
+
+### 정리
+
+- **목표가 비볼록이다**: 같은 목표를 기억 없이 풀면(`cik_cold`) 엄지가 매 프레임 다른 해 가지로 갈아타서 5059°/s가 나온다.
+  - "지금 손 → 로봇 자세"가 IK만으로는 연속 함수가 되지 않는다.
+- **warm start가 그걸 기억으로 가린다**: 603°/s까지 내려가지만 주먹·power 전환에서 여전히 튄다(단독 fist 928°/s).
+  - λ 평활은 603 → 455로 조금만 줄인다.
+- **목표 자체는 좋다**: 간격 충실도가 cik 계열에서 가장 높다(0.94 / 0.89 / 0.95). GP(0.83)보다 사람 손의 벌어짐·오므림을 잘 따라간다.
+- **GP는 가장 부드럽다**: 219°/s. 다만 라벨 8개에서 나온 것이라 충실도가 낮다.
+- **DexPilot은 경로에 의존한다**: projection 히스테리시스 때문에 같은 손 자세에서 64° 차이가 난다.
+- **결론(가설)**: cik의 목표(충실도)를 GP 같은 매끈한 함수로 amortize하면 둘 다 얻을 수 있다. 이것이 학습 맵을 쓸 이유다.
+- **목표 자체의 빈틈**:
+  - tripod: 사람 엄지는 검지와 중지 사이에 있는데 목표는 검지 끝만 본다.
+  - ring: 충돌 항이 없다.
+  - 학습 맵에서는 이 둘을 넣어야 한다.
+- **이 경로 의존 테스트로는 warm IK의 히스테리시스가 안 잡혔다**: 두 경로가 같은 가지로 수렴했다. 더 강한 테스트(다른 핀치에서 접근)가 필요하다.
 
 ## 손 모델
 
