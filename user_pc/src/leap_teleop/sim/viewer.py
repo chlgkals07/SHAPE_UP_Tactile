@@ -6,7 +6,7 @@
 Pose the human hand with the right panel's Control sliders named human/* (the leap/* sliders
 are overwritten by the retargeter every 20 ms). Keys:
   1..8   gestures: open, fist, pinch_index, pinch_middle, pinch_ring, tripod, key_pinch, power
-  M      next method (affine -> ik -> ik_noblend)
+  M      next method (all, or --cycle ik ik_pulp ik_pulp_strong)
   G      glove-like pinch gap on/off (0 <-> 13 mm)
 With --hand v7 a recorder-style panel of the 8 Paxini sensors sits in the lower right corner
 (grey at rest, blue with Fz; --taxels-on-hand also draws them on the hand) and the status
@@ -82,6 +82,8 @@ def status_text(session: TeleopSession) -> str:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--method", default="ik", choices=METHODS)
+    parser.add_argument("--cycle", nargs="+", choices=METHODS, default=None,
+                        help="methods the M key cycles through (default: all)")
     parser.add_argument("--gap-mm", type=float, default=0.0)
     parser.add_argument("--gravity", action="store_true")
     parser.add_argument("--taxels-on-hand", action="store_true",
@@ -117,7 +119,10 @@ def main(argv: Sequence[str] | None = None) -> int:
                     if action.startswith("gesture:"):
                         session.gesture(action.split(":", 1)[1])
                     elif action == "method":
-                        session.set_method(METHODS[(METHODS.index(session.method) + 1) % len(METHODS)])
+                        cycle = args.cycle or METHODS
+                        nxt = cycle[(cycle.index(session.method) + 1) % len(cycle)] \
+                            if session.method in cycle else cycle[0]
+                        session.set_method(nxt)
                     elif action == "gap":
                         session.gap_mm = 0.0 if session.gap_mm else 13.0
                 for _ in range(10):  # 20 ms of physics per frame
