@@ -67,7 +67,8 @@ def load_leader_gripper(path: str | Path) -> LeaderGripperConfig:
 
 
 FACE_PARTNERS = ("index", "ring")
-FACE_DIGITS = ("thumb",) + FACE_PARTNERS
+FACE_FINGERS = ("index", "middle", "ring")
+FACE_DIGITS = ("thumb",) + FACE_FINGERS
 FACE_SOURCES = ("cad", "measured")
 
 
@@ -96,7 +97,14 @@ class ThumbFaceConfig:
     # Pinch position term. "tip": as without thumb_face (thumb tip head onto the index tip head).
     # "sensor": the pinch blend goes to the partner's sensor face centre and the thumb point it
     # pulls slides from the tip head to the thumb sensor face centre (same blend weight).
+    # "pulp": thumb and every finger close to it (fingers) solved together so the tip sensors'
+    # pulp faces meet, opposed (retarget/pulp_pinch.py). The finger may leave its command by at
+    # most finger_dev_deg * w, the thumb IP (ip_joint affine) its glove value by ip_dev_deg * w.
     target: str = "tip"
+    fingers: tuple[str, ...] = FACE_FINGERS
+    finger_dev_deg: float = 15.0
+    ip_dev_deg: float = 30.0
+    finger_prior: float = 0.3
     sensors: Mapping[str, SensorFace] = field(default_factory=dict)
 
 
@@ -240,10 +248,18 @@ def _thumb_face(data, path) -> ThumbFaceConfig:
         weight=float(data.get("weight", 0.0)),
         blend_mm=(near, far),
         target=str(data.get("target", "tip")),
+        fingers=tuple(str(f) for f in data.get("fingers", FACE_FINGERS)),
+        finger_dev_deg=float(data.get("finger_dev_deg", 15.0)),
+        ip_dev_deg=float(data.get("ip_dev_deg", 30.0)),
+        finger_prior=float(data.get("finger_prior", 0.3)),
         sensors=sensors,
     )
-    if cfg.target not in ("tip", "sensor"):
-        raise ValueError(f"{where}.target must be 'tip' or 'sensor'")
+    if cfg.target not in ("tip", "sensor", "pulp"):
+        raise ValueError(f"{where}.target must be 'tip', 'sensor' or 'pulp'")
+    if not set(cfg.fingers) <= set(FACE_FINGERS):
+        raise ValueError(f"{where}.fingers must be among {FACE_FINGERS}")
+    if min(cfg.finger_dev_deg, cfg.ip_dev_deg, cfg.finger_prior) < 0.0:
+        raise ValueError(f"{where}: finger_dev_deg, ip_dev_deg and finger_prior must be >= 0")
     if cfg.partner not in FACE_PARTNERS:
         raise ValueError(f"{where}.partner must be one of {FACE_PARTNERS}")
     if not 0.0 <= near < far:
@@ -251,7 +267,8 @@ def _thumb_face(data, path) -> ThumbFaceConfig:
     if cfg.weight < 0.0:
         raise ValueError(f"{where}.weight must be non-negative")
     if cfg.enabled:
-        missing = [d for d in ("thumb", cfg.partner) if d not in sensors]
+        needed = ("thumb",) + (cfg.fingers if cfg.target == "pulp" else (cfg.partner,))
+        missing = [d for d in needed if d not in sensors]
         if missing:
             raise ValueError(f"{where}: enabled needs sensors for {missing}")
     return cfg

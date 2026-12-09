@@ -43,9 +43,10 @@ IS_RANGE = np.array([n.endswith("_flex") or n == "thumb_cmc_side" for n in ANGLE
 CM = 100.0
 RESET_GAP_S = 0.5  # input gap after which IK warm start and filter history are stale
 # Face-term partner: LEAP joints and the operator's tip (a keypoint, or a raw Manus node).
-PARTNER_JOINTS = {"index": ("0", "1", "2", "3"), "ring": ("8", "9", "10", "11")}
-PARTNER_SLICE = {"index": slice(0, 4), "ring": slice(8, 12)}
-PARTNER_NODE = {"index": "Index/TIP", "ring": "Ring/TIP"}
+PARTNER_JOINTS = {"index": ("0", "1", "2", "3"), "middle": ("4", "5", "6", "7"),
+                  "ring": ("8", "9", "10", "11")}
+PARTNER_SLICE = {"index": slice(0, 4), "middle": slice(4, 8), "ring": slice(8, 12)}
+PARTNER_NODE = {"index": "Index/TIP", "middle": "Middle/TIP", "ring": "Ring/TIP"}
 
 
 def smoothstep_weight(distance_mm: float, near: float, far: float) -> float:
@@ -129,6 +130,9 @@ class ManusLeapRetargeter:
                 raise ValueError("thumb_face.sensors.thumb.link must be thumb_fingertip")
             self._thumb_face_normal = cfg.thumb_face.sensors["thumb"].normal
         self._sensor_target = self._face is not None and self._face.target == "sensor"
+        self._pulp = self._face is not None and self._face.target == "pulp"
+        self.last_finger_weights: dict[str, float] = {}  # pulp: w_f of the latest tick
+        self._finger_dev: dict[str, np.ndarray] = {}  # pulp: last finger offsets (warm start)
         self._beta = 0.0  # this tick's pinch blend weight (sensor target)
         if self._sensor_target:  # tip head -> thumb face centre, thumb distal link frame
             self._centre_from_tip = cfg.thumb_face.sensors["thumb"].center_m - self._tip_in_distal
@@ -147,7 +151,10 @@ class ManusLeapRetargeter:
             self._filter.reset()
         command = self.affine(reading.human)
         if self._thumb_mode == "ik" and reading.human.keypoints is not None:
-            command[THUMB] = self.thumb_ik(reading.human, command)
+            if self._pulp and self.pulp_ik(reading.human, command):
+                pass  # thumb and the fingers near it written into command
+            else:
+                command[THUMB] = self.thumb_ik(reading.human, command)
         else:
             self._q_prev = None  # when keypoints return, restart IK from the affine thumb
         output = self._filter.filter(command, reading.timestamp)
@@ -248,7 +255,7 @@ class ManusLeapRetargeter:
     ) -> tuple[float, np.ndarray] | None:
         """(sqrt(lambda_face * w(d_h)), partner face normal) for this tick, or None when off."""
         self.last_face_weight = 0.0
-        if self._face is None:
+        if self._face is None or self._pulp:
             return None
         partner = self._face.partner
         tip = human_tip(human, partner)
@@ -263,6 +270,57 @@ class ManusLeapRetargeter:
                        + self._cfg.urdf_offset_deg[PARTNER_SLICE[partner]])
         _, normal = self.sensor_face(partner, dict(zip(PARTNER_JOINTS[partner], q)))
         return float(np.sqrt(self._face.weight * weight)), normal
+
+    def pulp_ik(self, human: HumanHand, command: np.ndarray) -> bool:
+        """thumb_face.target pulp (retarget/pulp_pinch.py). False when no finger is near."""
+        from leap_teleop.retarget import pulp_pinch
+
+        face = self._face
+        thumb_h = human.point("thumb_tip")
+        weights, vectors = {}, {}
+        rotation = self._leap_basis @ human_palm_basis(human, self._cfg.flip_normal).T
+        for f in face.fingers:
+            tip = human_tip(human, f)
+            if tip is None:
+                continue
+            weight = smoothstep_weight(float(np.linalg.norm(thumb_h - tip)) * 1000.0,
+                                       *face.blend_mm)
+            if weight > 0.0:
+                weights[f] = weight
+                vectors[f] = self._scale * rotation @ (thumb_h - tip)
+        self.last_finger_weights = weights
+        if not weights:
+            self._finger_dev = {}
+            return False
+        offset = self._cfg.urdf_offset_deg[THUMB]
+        tip_target, ip_target = self.thumb_targets(human)
+        prior = np.radians(command[THUMB] + offset)
+        previous = prior if self._q_prev is None else self._q_prev
+        # Move the IP target with the pinch, by the thumb's own tip-to-face-centre offset.
+        rotation_t, ip_now = self._chain.link_pose("thumb_fingertip", dict(zip(THUMB_JOINTS, previous)))
+        tip_from_centre = rotation_t @ (self._tip_in_distal - face.sensors["thumb"].center_m)
+        total = sum(weights.values())
+        shift = np.zeros(3)
+        for f, w in weights.items():
+            q = np.radians(command[PARTNER_SLICE[f]] + self._cfg.urdf_offset_deg[PARTNER_SLICE[f]])
+            centre, _ = self.sensor_face(f, dict(zip(PARTNER_JOINTS[f], q)))
+            shift += w / max(1.0, total) * (centre + vectors[f] + tip_from_centre - tip_target)
+        ip_fixed = None
+        if self._cfg.ip_joint == "affine":
+            ip_fixed = float(np.clip(prior[3], self._lower[3], self._upper[3]))
+            previous = previous.copy()
+            previous[3] = ip_fixed if self._q_prev is None else previous[3]
+        thumb, fingers = pulp_pinch.solve(
+            self, human, command, previous, prior, tip_target, ip_target + shift,
+            weights, vectors, ip_fixed, self._finger_dev)
+        self._q_prev = thumb
+        command[THUMB] = np.degrees(thumb) - offset
+        self._finger_dev = {}
+        for f, q in fingers.items():
+            s = PARTNER_SLICE[f]
+            self._finger_dev[f] = q - np.radians(command[s] + self._cfg.urdf_offset_deg[s])
+            command[s] = np.degrees(q) - self._cfg.urdf_offset_deg[s]
+        return True
 
     def sensor_face(self, digit: str, joints: dict) -> tuple[np.ndarray, np.ndarray]:
         """Centre and outward normal of a configured sensor face, URDF root frame (m)."""

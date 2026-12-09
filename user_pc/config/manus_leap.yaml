@@ -95,8 +95,17 @@ thumb_face:
   # 핀치 위치 항. tip = 기존(엄지 tip head → 검지 tip head). sensor = 블렌딩 목표가 partner 센서 면 중심
   # + 사람 엄지-partner 벡터가 되고, 엄지 쪽 점도 같은 가중치(pinch_blend_mm)로 tip head → 엄지 센서 면
   # 중심으로 옮겨간다. partner가 ring이면 약지를 따라간다. weight 0 + sensor = 위치 항만 바꾼 것.
-  target: sensor
+  target: pulp
+  # pulp: 엄지와, 사람 엄지에 가까운 손가락들(fingers)을 같이 풀어서 tip 센서 바닥 면(pulp)끼리 마주 보고
+  #   닿게 유도한다. 손가락마다 w(d_h)가 따로 있다(선택·고정 없음). 손가락은 기존 명령에서 최대
+  #   finger_dev_deg × w, 엄지 IP(ip_joint affine)는 글러브 값에서 최대 ip_dev_deg × w까지만 벗어난다.
+  #   멀면 w = 0이라 기존 명령 그대로. 로봇 pulp 간격 = 사람 엄지-손끝 벡터 × scale (벌리면 같이 벌어짐).
+  fingers: [index, middle, ring]
+  finger_dev_deg: 20.0
+  ip_dev_deg: 30.0
+  finger_prior: 0.3
   sensors:
     thumb: {link: thumb_fingertip, center_mm: [-19.9, -52.4, -14.4], normal: [-0.9998, -0.018, 0.012], source: cad}
     index: {link: fingertip, center_mm: [-13.9, -39.4, 14.2], normal: [-0.9998, -0.022, -0.001], source: cad}
+    middle: {link: fingertip_2, center_mm: [-13.9, -39.4, 13.8], normal: [-0.9997, -0.0212, -0.0158], source: cad}
     ring: {link: fingertip_3, center_mm: [-13.9, -39.4, 14.3], normal: [-0.9997, -0.023, -0.001], source: cad}

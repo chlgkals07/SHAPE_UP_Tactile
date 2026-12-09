@@ -4,7 +4,8 @@
    power -> pinch_ring -> open, one continuous operator motion (1 s moves, 0.8 s holds).
    - thumb speed: peak and 99th percentile of the LEAP thumb command (deg/s), and the
      operator's own peak;
-   - pinches: thumb + finger tip sensors both loaded (> 0.5 N) at the end of each pinch hold;
+   - pinches: thumb + finger tip sensors both loaded (> 0.5 N) at the end of each pinch hold,
+     and n_thumb . n_finger of their pulp faces (-1 = opposed);
    - aperture fidelity: Spearman rank correlation between the operator's thumb-finger tip
      distance and the commanded LEAP thumb-finger sensor distance (FK on the command), over
      the frames where the operator is within 60 mm; and the lag (ms) that maximises it.
@@ -76,6 +77,13 @@ class Probe:
                           self.robot_dist_mm(s.command)))
 
 
+def pulp_dot(s: TeleopSession, finger: str) -> float:
+    """n_thumb . n_finger of the tip sensors' pulp faces now (-1 = opposed), physics pose."""
+    faces = s.cfg.thumb_face.sensors
+    n = [s.data.body(faces[d].link).xmat.reshape(3, 3) @ faces[d].normal for d in ("thumb", finger)]
+    return float(n[0] @ n[1])
+
+
 def run_sequence(method: str) -> dict:
     s = TeleopSession(method, hand="v7")
     probe = Probe(s)
@@ -87,7 +95,8 @@ def run_sequence(method: str) -> dict:
         if name in PINCH_FINGER:
             loaded = s.tactile.loaded()
             f = PINCH_FINGER[name]
-            pinches[name] = (round(loaded.get("thumb_tip", 0.0), 1), round(loaded.get(f"{f}_tip", 0.0), 1))
+            pinches[name] = (round(loaded.get("thumb_tip", 0.0), 1), round(loaded.get(f"{f}_tip", 0.0), 1),
+                             round(pulp_dot(s, f), 2))
     t = np.array([r[0] for r in probe.rows])
     cmd = np.array([r[1][12:16] for r in probe.rows])
     hum = np.array([r[2] for r in probe.rows])
@@ -103,7 +112,7 @@ def run_sequence(method: str) -> dict:
         best = max(range(0, 16), key=lambda k: np.nan_to_num(
             spearman(dh[:len(dh) - k][near[:len(dh) - k]], dr[k:][near[:len(dh) - k]]), nan=-2))
         lag[f] = int(best * 1000 / FPS)
-    both = sum(1 for th, fi in pinches.values() if th > 0.5 and fi > 0.5)
+    both = sum(1 for th, fi, _ in pinches.values() if th > 0.5 and fi > 0.5)
     return {"method": method, "thumb_peak_dps": round(float(speed.max()), 0),
             "thumb_p99_dps": round(float(np.percentile(speed, 99)), 0),
             "human_peak_dps": round(float(hspeed.max()), 0),

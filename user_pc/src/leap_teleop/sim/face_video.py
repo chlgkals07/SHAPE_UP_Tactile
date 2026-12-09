@@ -137,7 +137,7 @@ def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--partner", choices=("index", "ring"), default="index")
     p.add_argument("--weight", type=float, default=1.0)
-    p.add_argument("--target", choices=("tip", "sensor"), default="sensor")
+    p.add_argument("--target", choices=("tip", "sensor", "pulp"), default="pulp")
     p.add_argument("--slow", type=float, default=1.5)
     p.add_argument("--out", type=Path, default=USER_PC / "sim_out")
     args = p.parse_args(argv)

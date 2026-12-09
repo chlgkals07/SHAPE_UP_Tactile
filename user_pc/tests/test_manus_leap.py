@@ -290,7 +290,7 @@ PINCH_INDEX = {"0": 0.0, "1": np.radians(50.0), "2": np.radians(55.0), "3": np.r
 
 
 def face_cfg(**changes):
-    face = replace(CFG.thumb_face, **{"enabled": True, "partner": "index", "weight": 2.0, **changes})
+    face = replace(CFG.thumb_face, **{"enabled": True, "partner": "index", "weight": 2.0, "target": "tip", **changes})
     return replace(CFG, thumb_face=face, prior_weight=0.0, smooth_weight=0.0, ip_joint="ik")
 
 
@@ -382,7 +382,7 @@ def test_sensor_target_puts_the_thumb_face_centre_on_the_partner_face_centre():
 
 
 def test_sensor_target_is_validated(tmp_path):
-    text = (ROOT / "config" / "manus_leap.yaml").read_text().replace("  target: sensor", "  target: pad")
+    text = (ROOT / "config" / "manus_leap.yaml").read_text().replace("  target: pulp", "  target: pad")
     (tmp_path / "m.yaml").write_text(text)
     with pytest.raises(ValueError, match="target"):
         load_manus_leap(tmp_path / "m.yaml")

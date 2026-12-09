@@ -28,7 +28,7 @@ from leap_teleop.types import KEYPOINT_NAMES, HumanHand, Reading
 USER_PC = Path(__file__).resolve().parents[3]
 METHODS = ("affine", "ik", "ik_noblend", "contact", "dexpilot", "dexpilot_cal", "keyframe",
            "gp_affine", "gp_dexpilot", "gp_affine_nomid", "precontact",
-           "cik_warm", "cik_cold", "cik_warm_lam")
+           "cik_warm", "cik_cold", "cik_warm_lam", "ik_pulp")
 # Keyframe calibration poses -> robot target: the finger the thumb pinches (contact IK),
 # "dexpilot" (affine fingers + DexPilot's opposed thumb) or None (the affine command).
 KEYFRAMES = {"open": None, "fist": "dexpilot", "pinch_index": "index", "pinch_middle": "middle",
@@ -58,6 +58,9 @@ def make_retargeter(method: str, cfg, calibration, fist_pose, chain, hand_chain=
         return ManusLeapRetargeter(cfg, calibration, fist_pose, chain, "affine")
     if method == "ik":
         return ManusLeapRetargeter(cfg, calibration, fist_pose, chain, "ik")
+    if method == "ik_pulp":  # thumb_face on, target pulp (config/manus_leap.yaml values)
+        face = replace(cfg.thumb_face, enabled=True, target="pulp")
+        return ManusLeapRetargeter(replace(cfg, thumb_face=face), calibration, fist_pose, chain, "ik")
     if method == "ik_noblend":
         return ManusLeapRetargeter(replace(cfg, pinch_blend_mm=(0.0, 0.0)), calibration,
                                    fist_pose, chain, "ik")
