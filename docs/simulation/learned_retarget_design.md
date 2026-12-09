@@ -194,3 +194,31 @@ One Euro 필터와 slew 제한은 맵 **뒤에** 그대로 둔다. 둘 다 시�
 1. 면 허용각 θ_tol: 45°로 시작해도 되는지. Paxini 돔이 비스듬한 접촉에서도 법선력을 충분히 재는지는 실물에서 확인이 필요하다.
 2. 더 쥐기(squeeze)를 맵이 맡을지(L_gap의 k항), 아니면 접촉 직전까지만 맡고 힘은 별도 채널로 둘지. precontact는 엄지가 말리면서 접촉점이 미끄러지는 문제(38–54 mm)를 latch로 막았다. 상태 없는 맵에서는 L_area가 그 역할을 해야 한다.
 3. ring: face-to-face는 기구학상 어려우니 "활성 영역 접촉"만 목표로 할지.
+
+## 9. First results (2026-12-09, sim, fake hand, V7)
+
+Bench: `python -m leap_teleop.sim.bench` (kinematic + `sequence` physics; `--jitter N` adds N
+random variants per pinch: fingers +-8 deg, thumb preference +-5 deg, operator touching).
+
+| method | path dep | rev max | thumb peak/p99 deg/s | rho i/m/r | both-loaded i/m/tripod/r (nominal) | both-loaded (jitter, 10 each) i/m/r/tripod |
+|---|---|---|---|---|---|---|
+| ik | 0.2 | 5.73 | 537/253 | .89/.34/.51 | 1/0/0/0 | .4/0/0/0 |
+| gp_affine_nomid | 0 | 3.45 | 219/206 | .83/.83/.94 | 1/1/1/1 | .2/.1/.1/0 |
+| learned v5 | 0 | 5.45 | 230/203 | .93/.93/.92 | 0/.54/1/.9 | .2/.2/.1/.1 |
+| learned v7 (+first) | 0 | 9.97 | 278/219 | .95/.86/.91 | 0/1/.27/0 | .2/0/0/0 |
+
+What holds: stateless (path dependence 0), aperture tracking improves (rho >= 0.92 on all
+three), thumb speed at the gp level, face angle down to 35-50 deg on index/middle/tripod.
+Kinematic gap error on intended pinches (median, dome surfaces): base 35-49 mm -> 1-5 mm.
+
+What does not yet: the physics pinch. The kinematic dome gap says "pressed 3 mm" but in
+physics the index dome meets the thumb *housing* first and the thumb sensor stays < 0.5 N
+(`pinch_index` 0 in every learned version). The housing proxy (`first` loss) does not fix it:
+it reports gp's pinches, which load both sensors in physics, as violations too, so it is
+switched off (weight 0). Also: both methods fail most jittered pinches - nominal-gesture
+results overstate both.
+
+Next: (1) calibrate the dome/housing proxy against MuJoCo contacts (which geom touches first),
+or a short MuJoCo-in-the-loop fine-tune on the pinch set; (2) jittered pinches as the main
+acceptance metric; (3) signed normal-distance squeeze term; (4) B2 base. Defaults unchanged
+(`thumb_face.enabled: false`, method `learned` is opt-in via `LEAP_LEARNED_WEIGHTS`).

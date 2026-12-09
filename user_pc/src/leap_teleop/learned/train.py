@@ -11,9 +11,12 @@ first ``--ramp`` fraction of steps so the map leaves its base branch gradually):
          are the data's *intended* gap (data.py), not the fake skeleton's tip distance
   area   w_f relu(contact-to-taxel - 2.5 mm)^2 / (5 mm)^2    contact on the taxels of both sensors
   face   w_f relu(angle(n_t, -n_f) - 45 deg)^2 (rad)         faces within the tolerance, no more
+  first  w_f relu(1 mm - (housing gap - dome gap))^2           the domes touch first, not the thumb's
+         TPU tip / housing next to its sensor (the 12/09 physics failure mode)
   col    max over pairs relu(min(-1 mm, gap_base) - gap)^2 / (1 mm)^2   no new housing penetration
          beyond the proxy's 1 mm slack (or the base's own)
-         (pairs with a thumb link, or two different fingers; tip sensor pairs left out)
+         (pairs with a thumb link, or two different fingers; thumb distal vs finger distal left
+         out: that is the pinch, owned by gap / area)
   palm   relu(q12 - 110 deg)^2 + joint limits
   flat   ||F(phi + d) + F(phi - d) - 2 F(phi)||^2 / (1 deg)^2   (GeoRT)
   traj   relu(-dq_t . dq_t+1) per joint on approach paths (no back-and-forth)
@@ -34,16 +37,17 @@ import numpy as np
 from leap_teleop.learned.features import FINGERS
 from leap_teleop.learned.geometry import CollisionModel, TorchFK, sensor_faces
 from leap_teleop.learned.model import build, export_npz
+# "first" is off: the housing proxy calls gp pinches (which load both sensors in physics) violations
 
-LOSS_WEIGHTS = {"base": 1.0, "gap": 4.0, "area": 2.0, "face": 2.0, "col": 1.0, "palm": 10.0,
+LOSS_WEIGHTS = {"base": 1.0, "gap": 4.0, "area": 2.0, "face": 0.5, "first": 0.0, "col": 1.0, "palm": 10.0,
                 "flat": 1.0, "traj": 2.0, "dir": 2.0, "lip": 1e-4}
-PINCH_LOSSES = ("gap", "area", "face", "dir")
+PINCH_LOSSES = ("gap", "area", "face", "dir", "first")
 FINGER_JOINTS = {"index": slice(0, 4), "middle": slice(4, 8), "ring": slice(8, 12)}
 THUMB_LINKS = ("thumb_temp_base", "thumb_pip", "thumb_dip", "thumb_fingertip")
 FINGER_OF_LINK = {"mcp_joint": 0, "pip": 0, "dip": 0, "fingertip": 0, "mcp_joint_2": 1, "pip_2": 1,
                   "dip_2": 1, "fingertip_2": 1, "mcp_joint_3": 2, "pip_3": 2, "dip_3": 2, "fingertip_3": 2}
 FACE_TOL_DEG, TAXEL_MM, PRESS_MM, COL_ALLOW_M, PALM_MAX_DEG = 45.0, 2.5, 3.0, 0.001, 110.0
-GAP_SCALE_MM = 3.0
+GAP_SCALE_MM, GAP_FAR_MM = 3.0, 1.5  # pressed too far / short of contact
 
 
 class Geometry:
@@ -62,20 +66,30 @@ class Geometry:
         names = self.cm.links
         thumb = torch.tensor([n in THUMB_LINKS for n in names], device=device)
         finger = torch.tensor([FINGER_OF_LINK.get(n, -1) for n in names], device=device)
+        thumb_tip = torch.tensor([n == "thumb_fingertip" for n in names], device=device)
+        finger_tip = torch.tensor([n in ("fingertip", "fingertip_2", "fingertip_3") for n in names], device=device)
         sel = []
         for (a, b), extra in ((self.cm.ss_body, ~self.cm.ss_sensor_pair), (self.cm.sb_body, None)):
             m = thumb[a] | thumb[b] | ((finger[a] >= 0) & (finger[b] >= 0) & (finger[a] != finger[b]))
+            # thumb distal vs finger distal = the pinch itself (pressed domes bring the housing
+            # spheres next to them together); the gap / taxel terms own it
+            m = m & ~((thumb_tip[a] & finger_tip[b]) | (thumb_tip[b] & finger_tip[a]))
             sel.append(m if extra is None else m & extra)
         self.ss = self.cm.ss[sel[0]]
         self.sb = self.cm.sb[sel[1]]
         self.lower = torch.rad2deg(self.fk.lower) - self.offset
         self.upper = torch.rad2deg(self.fk.upper) - self.offset
-        # tip sensor domes: their collision spheres (link frame) and taxels
-        self.dome = {}
+        # tip sensor domes: their collision spheres (link frame) and taxels; and the rest of
+        # each distal link (housing), which must not touch before the domes do
+        self.dome, self.housing = {}, {}
         for d, f in faces.items():
             idx = [i for i, tag in enumerate(self.cm.s_sensor) if tag == d]
             self.dome[d] = (f.link, self.cm.s_c[idx], self.cm.s_r[idx],
                             torch.tensor(f.taxels, dtype=torch.float32, device=device))
+            li = self.cm.links.index(f.link)
+            hid = [i for i in range(len(self.cm.s_sensor))
+                   if int(self.cm.s_link[i]) == li and not self.cm.s_sensor[i]]
+            self.housing[d] = (f.link, self.cm.s_c[hid], self.cm.s_r[hid])
 
     def poses(self, q_deg):
         return self.fk.forward(self.torch.deg2rad(q_deg + self.offset))
@@ -96,6 +110,32 @@ def _dome(geo, poses, d):
     R, p = poses[link]
     return (torch_einsum(geo)("bij,nj->bni", R, c) + p[:, None], r,
             torch_einsum(geo)("bij,nj->bni", R, tax) + p[:, None])
+
+
+def _softmin_gap(geo, xa, ra, xb, rb, temp=0.5):
+    g = (xa[:, :, None] - xb[:, None]).norm(dim=-1) - ra[None, :, None] - rb[None, None]
+    return -temp * geo.torch.logsumexp(-g.flatten(1) * 1000.0 / temp, dim=1)
+
+
+def _housing(geo, poses, d):
+    link, c, r = geo.housing[d]
+    R, p = poses[link]
+    return geo.torch.einsum("bij,nj->bni", R, c) + p[:, None], r
+
+
+def first_contact(geo, poses, gaps):
+    """(B, 3) mm: how far the thumb housing / finger housing is from touching *before* the
+    domes do: min(housing gaps) - dome gap. Must stay >= 1 mm."""
+    torch = geo.torch
+    xt, rt, _ = _dome(geo, poses, "thumb")
+    ht, hrt = _housing(geo, poses, "thumb")
+    out = []
+    for k, f in enumerate(FINGERS):
+        xf, rf, _ = _dome(geo, poses, f)
+        hf, hrf = _housing(geo, poses, f)
+        h = torch.minimum(_softmin_gap(geo, ht, hrt, xf, rf), _softmin_gap(geo, xt, rt, hf, hrf))
+        out.append(h - gaps[:, k])
+    return torch.stack(out, 1)
 
 
 def torch_einsum(geo):
@@ -148,8 +188,10 @@ def losses(net, geo, batch, traj, scale: float, col_n: int):
     L["base"] = (jw * (res / 10.0) ** 2).sum(1).mean()
     dist, off, ang, poses = pinch_terms(geo, q)
     wsum = w.sum().clamp(min=1.0)
-    L["gap"] = (w * ((dist - (relu(gap) - PRESS_MM)) / GAP_SCALE_MM) ** 2).sum() / wsum
+    err = dist - (relu(gap) - PRESS_MM)  # > 0: short of the target (no contact) - the worse side
+    L["gap"] = (w * ((relu(err) / GAP_FAR_MM) ** 2 + (relu(-err) / GAP_SCALE_MM) ** 2)).sum() / wsum
     L["area"] = (w * (relu(off - TAXEL_MM) / 5.0) ** 2).sum() / wsum
+    L["first"] = (w * relu(1.0 - first_contact(geo, poses, dist)) ** 2).sum() / wsum
     L["face"] = (w * relu(ang - np.radians(FACE_TOL_DEG)) ** 2).sum() / wsum
     L["palm"] = (relu(q[:, 12] - PALM_MAX_DEG) / 10.0).pow(2).mean() + \
         ((relu(q - geo.upper) + relu(geo.lower - q)) / 10.0).pow(2).sum(1).mean()

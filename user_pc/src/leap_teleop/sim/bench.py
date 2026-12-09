@@ -167,18 +167,59 @@ def physics(method: str) -> dict:
             "rho": rho, "pinch": pinches}
 
 
+def jittered(method: str, n: int, seed: int = 0) -> dict:
+    """Physics, generalisation: n random variants per pinch (fingers +-8 deg, thumb preference
+    +-5 deg, the operator touching: gap 0), each from the open hand (1 s) + 0.8 s hold. Share of
+    variants with both tip sensors > 0.5 N at the end, mean on-taxel share, mean face angle."""
+    from leap_teleop.learned.data import _pinch_pose  # noqa: PLC0415  (fake-hand pinch sampler)
+    from leap_teleop.learned.data import PINCH_TARGETS
+
+    rng = np.random.default_rng(seed)
+    s = TeleopSession(method, hand="v7")
+    out = {}
+    for target, gesture, _ in PINCH_TARGETS:
+        if target[0] == "side":
+            continue
+        f = target[1] if target[0] == "tip" else target[1][0]
+        both, on, face = [], [], []
+        for _ in range(n):
+            g = GESTURES[gesture]
+            pose = HandPose()
+            for finger in pose.fingers:
+                a = np.array(g.fingers.get(finger, [0, 15, 20, 10]), dtype=np.float64)
+                pose.fingers[finger] = a + rng.normal(0, [4, 8, 8, 8])
+            prefer = np.array(g.thumb[2], dtype=np.float64) + rng.normal(0, 5, 4)
+            pose.thumb = s.human.solve_thumb(pose, target, prefer, 0.0)
+            s2 = TeleopSession(method, hand="v7")
+            s2.run_for(0.3)
+            s2.play(pose, MOVE_S)
+            s2.run_for(MOVE_S + HOLD_S)
+            loaded = s2.tactile.loaded()
+            both.append(loaded.get("thumb_tip", 0.0) > BOTH_N and loaded.get(f"{f}_tip", 0.0) > BOTH_N)
+            a, b = _tip_contacts(s2)
+            on.append(a / b if b > 0 else 0.0)
+            face.append(_face_deg(s2, f))
+        out[gesture] = {"both": round(float(np.mean(both)), 2), "on_taxel": round(float(np.mean(on)), 2),
+                        "face_deg": round(float(np.mean(face)))}
+    return out
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--methods", nargs="+", default=["ik", "gp_affine_nomid"], choices=METHODS)
     p.add_argument("--no-physics", action="store_true")
+    p.add_argument("--jitter", type=int, default=0, help="also N random variants per pinch (physics)")
+    p.add_argument("--only-jitter", action="store_true")
     p.add_argument("--out", type=Path, default=None)
     args = p.parse_args(argv)
     s = TeleopSession("affine", hand="v7")
     results = {}
     for m in args.methods:
-        r = kinematic(s, m)
-        if not args.no_physics:
+        r = {} if args.only_jitter else kinematic(s, m)
+        if not args.no_physics and not args.only_jitter:
             r.update(physics(m))
+        if args.jitter:
+            r["jitter"] = jittered(m, args.jitter)
         results[m] = r
         print(f"[bench] {m}: {json.dumps(r)}", flush=True)
     if args.out:
