@@ -339,3 +339,27 @@ open → index → open → middle → index → tripod → fist → power → r
 - 접촉 모델은 URDF 충돌 형상(박스 + 손끝 메시) 수준이다. 패드의 실제 곡면·마찰·Paxini 모듈은 없다.
 - 사람 손은 한 사람(Manus 템플릿) 크기다.
 - LEAP 액추에이터 게인은 실물 Dynamixel 값과 맞춘 것이 아니다 (kp 3 N·m/rad, 토크 한계만 URDF 값).
+
+## 엄지 IK 센서 면 정렬 항 (thumb_face, 12/09)
+
+`ManusLeapRetargeter` (production) 엄지 IK에 `+ λ·w(d_h)·(1 + n_thumb·n_partner)²` 항을 추가했다. 설정 `config/manus_leap.yaml`의 `thumb_face`이고 **기본 꺼짐**이다. 끈 상태의 출력은 이전 코드와 비트 단위로 같다(합성 녹화 index/ring, 최대 차이 0°).
+
+- n: Paxini tip 센서 활성면의 바깥쪽 법선. `assets/leap_v7/sensors.json`의 CAD fit 값이다(source: cad). 법선은 CAD 센서 몸체에서 가장 얇은 축이고, 부호는 하우징→taxel 방향과 일치한다(thumb 0.75, index/ring 0.88). **실물 장착 방향은 아직 확인하지 않았다.**
+- w: 사람 엄지 끝–상대 손끝 거리를 기준으로 [near, far] = [15, 50] mm 사이에서 smoothstep. 상태가 없다.
+- 상대 손끝: index는 keypoint를 쓰고, ring은 Manus raw node `Ring/TIP`를 쓴다. 노드가 없으면 항이 꺼진다.
+- 검증: `python3 -m leap_teleop.sim.face_replay` (합성 녹화, off/on A/B, 같은 One Euro + clip + 120°/s slew), `python3 -m leap_teleop.tools.check_sensor_faces` (FK로 센서 면 중심·법선).
+
+시뮬 결과 (합성 녹화: 3 s 동안 천천히 닫기 → 간격 10 mm → 18 mm로 다시 벌리기 → 0 mm):
+
+| | n·n (가까울 때 평균, −1 = 마주 봄) | 다시 벌릴 때 사람/로봇 mm | 첫 접촉 | 접근 경로 하우징 간섭 | 엄지 최대 명령 속도 °/s |
+|---|---|---|---|---|---|
+| index off | +0.42 | 8.0 / 9.7 | tip–tip | 0 | 98 |
+| index w=1 | +0.40 | 8.0 / 10.2 | tip–tip | 0 | 98 |
+| index w=2 | +0.37 | 8.0 / 10.4 | tip–tip | 2 tick, 0.2 mm | **182** (slew 후 120) |
+| index w=4 | +0.34 | 8.0 / 10.5 | tip–tip | 3 tick, 0.4 mm | 98 |
+| ring off / w=1–4 | +0.72 → +0.69 | 2.6 / 0 | 없음 (47 mm 못 미침) | 0 | 98 |
+
+결론
+- 이 항은 면을 **약간만** 돌린다. 원인: 위치 항이 엄지 끝점(tip head)을 검지 끝점에 맞추게 되어 있어서 끝–끝 자세가 강제되고, `ip_joint: affine`이라 IK가 쓸 수 있는 자유도가 3개뿐이다. 4관절을 모두 풀고(ip_joint: ik) w=8로 올리면 n·n이 −0.42까지 가지만, 명령이 1075°/s로 튀고 하우징이 20 mm 간섭한다.
+- 다시 벌리는 움직임은 모든 설정에서 유지된다(로봇 ≥ 사람). 지연 0.23 s는 off/on이 같고, 필터와 slew 때문이다.
+- ring: 기존 IK는 약지에 닿지 않는다. pinch blend가 검지만 보기 때문이다. 정렬 항으로는 해결할 수 없다.

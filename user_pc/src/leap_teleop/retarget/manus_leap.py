@@ -10,6 +10,12 @@ Four joints for one 3D tip leave a family of solutions; the IP joint point picks
 follows the operator's own thumb. Near a pinch (thumb_ik.pinch_blend_mm) the targets move toward
 "LEAP index tip + the operator's thumb-from-index-tip vector", so a pinch lands on the LEAP index
 tip (the index follows by angles, the thumb by positions; alone they miss by ~8 cm, 12/01).
+Optional face term (thumb_face in config/manus_leap.yaml, off by default):
+    + lambda_face * w(d_h) * (1 + n_thumb(q) . n_partner)^2
+n_*: outward normals of the thumb / partner tip Paxini faces in the URDF root frame (the
+partner's from its affine command), w: smoothstep in the operator's thumb-partner tip distance.
+It is dimensionless (0 when the faces are opposed, 1 - cos(misalignment)), next to tip residuals
+in cm: lambda_face * (1 - cos theta)^2 costs as much as a tip error of sqrt(that) cm.
 Design rationale:
 docs/superpowers/specs/2026-10-28-manus-leap-thumb-ik-rationale.md
 """
@@ -36,6 +42,28 @@ MIN_SPAN_DEG = 10.0
 IS_RANGE = np.array([n.endswith("_flex") or n == "thumb_cmc_side" for n in ANGLE_NAMES])
 CM = 100.0
 RESET_GAP_S = 0.5  # input gap after which IK warm start and filter history are stale
+# Face-term partner: LEAP joints and the operator's tip (a keypoint, or a raw Manus node).
+PARTNER_JOINTS = {"index": ("0", "1", "2", "3"), "ring": ("8", "9", "10", "11")}
+PARTNER_SLICE = {"index": slice(0, 4), "ring": slice(8, 12)}
+PARTNER_NODE = {"index": "Index/TIP", "ring": "Ring/TIP"}
+
+
+def smoothstep_weight(distance_mm: float, near: float, far: float) -> float:
+    """1 at distance <= near, 0 at >= far, C1-smooth in between; no memory (same both ways)."""
+    s = float(np.clip((far - distance_mm) / (far - near), 0.0, 1.0))
+    return s * s * (3.0 - 2.0 * s)
+
+
+def human_tip(human: HumanHand, finger: str) -> np.ndarray | None:
+    """The operator's fingertip in the keypoint frame: index from the keypoints, others from
+    the raw Manus nodes (same message, same frame). None when the glove did not send it."""
+    if finger == "index" and human.keypoints is not None:
+        return human.point("index_tip")
+    for name, pose in human.nodes or ():
+        if name == PARTNER_NODE[finger]:
+            point = np.asarray(pose[:3], dtype=np.float64)
+            return point if np.all(np.isfinite(point)) else None
+    return None
 
 
 def _unit(vector: np.ndarray) -> np.ndarray:
@@ -92,6 +120,14 @@ class ManusLeapRetargeter:
         to_urdf = self._leap_basis / 1000.0
         self._tip_shift = to_urdf @ (calibration.thumb_tip_offset_mm - cfg.thumb_tip_bias_mm)
         self._ip_shift = to_urdf @ calibration.thumb_ip_offset_mm
+        self._face = cfg.thumb_face if cfg.thumb_face.enabled and cfg.thumb_face.weight > 0 else None
+        self.last_face_weight = 0.0  # w(d_h) of the latest tick (for logs and replays)
+        if self._face is not None:  # thumb tip head and face normal in the thumb distal link
+            rotation, ip = chain.link_pose("thumb_fingertip", {})
+            self._tip_in_distal = rotation.T @ (chain.link_position("thumb_tip_head", {}) - ip)
+            if cfg.thumb_face.sensors["thumb"].link != "thumb_fingertip":
+                raise ValueError("thumb_face.sensors.thumb.link must be thumb_fingertip")
+            self._thumb_face_normal = cfg.thumb_face.sensors["thumb"].normal
         self._q_prev: np.ndarray | None = None
         self._filter = OneEuroFilter(cfg.one_euro_min_cutoff, cfg.one_euro_beta)
         self._last: tuple[float, np.ndarray] | None = None
@@ -147,6 +183,7 @@ class ManusLeapRetargeter:
         previous = prior if self._q_prev is None else self._q_prev
         w_ip, w_p, w_s = (np.sqrt(w) for w in (
             self._cfg.ip_weight, self._cfg.prior_weight, self._cfg.smooth_weight))
+        face = self.face_target(human, command)
 
         def residual(q: np.ndarray) -> np.ndarray:
             tip, ip = self.thumb_points(q)
@@ -156,6 +193,20 @@ class ManusLeapRetargeter:
                 w_p * (q - prior),
                 w_s * (q - previous),
             ))
+
+        if face is not None:  # + sqrt(lambda_face w) * (1 + n_thumb . n_partner); one FK pass
+            root, n_partner = face
+
+            def residual(q: np.ndarray) -> np.ndarray:  # noqa: F811
+                rotation, ip = self._chain.link_pose("thumb_fingertip", dict(zip(THUMB_JOINTS, q)))
+                tip = ip + rotation @ self._tip_in_distal
+                return np.concatenate((
+                    (tip - tip_target) * CM,
+                    w_ip * (ip - ip_target) * CM,
+                    w_p * (q - prior),
+                    w_s * (q - previous),
+                    [root * (1.0 + (rotation @ self._thumb_face_normal) @ n_partner)],
+                ))
 
         # ponytail: 10 iterations per tick (~3 ms worst case); warm start keeps converging
         # next tick. Unreachable targets would otherwise burn all iterations every tick.
@@ -171,6 +222,36 @@ class ManusLeapRetargeter:
         solved = least_squares(residual, previous, lower, upper, iterations=10)
         self._q_prev = solved
         return np.degrees(solved) - offset
+
+    def face_target(
+        self, human: HumanHand, command: np.ndarray,
+    ) -> tuple[float, np.ndarray] | None:
+        """(sqrt(lambda_face * w(d_h)), partner face normal) for this tick, or None when off."""
+        self.last_face_weight = 0.0
+        if self._face is None:
+            return None
+        partner = self._face.partner
+        tip = human_tip(human, partner)
+        if tip is None:
+            return None
+        d_h = float(np.linalg.norm(human.point("thumb_tip") - tip)) * 1000.0
+        weight = smoothstep_weight(d_h, *self._face.blend_mm)
+        self.last_face_weight = weight
+        if weight == 0.0:
+            return None
+        q = np.radians(command[PARTNER_SLICE[partner]]
+                       + self._cfg.urdf_offset_deg[PARTNER_SLICE[partner]])
+        _, normal = self.sensor_face(partner, dict(zip(PARTNER_JOINTS[partner], q)))
+        return float(np.sqrt(self._face.weight * weight)), normal
+
+    def sensor_face(self, digit: str, joints: dict) -> tuple[np.ndarray, np.ndarray]:
+        """Centre and outward normal of a configured sensor face, URDF root frame (m)."""
+        face = self._cfg.thumb_face.sensors[digit]
+        rotation, position = self._chain.link_pose(face.link, joints)
+        return position + rotation @ face.center_m, rotation @ face.normal
+
+    def thumb_face_normal(self, q: np.ndarray) -> np.ndarray:
+        return self.sensor_face("thumb", dict(zip(THUMB_JOINTS, q)))[1]
 
     @property
     def thumb_base(self) -> np.ndarray:

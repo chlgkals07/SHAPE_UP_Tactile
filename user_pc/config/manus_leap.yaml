@@ -73,3 +73,24 @@ one_euro:
 
 # URDF 각도 = 우리 각도 + offset (도). 실측 open 영점과 URDF 0이 다를 때. 생략 = 0.
 urdf_offset_deg: {}
+
+# 엄지 핀치 시 Paxini tip 센서 면 정렬 (엄지 IK 목적함수 항). 기본 꺼짐: 끄면 기존 명령과 같다.
+#   E_face = weight × w(d_h) × (1 + n_thumb·n_partner)²
+#   d_h: 사람 엄지 끝–상대 손끝 거리 (mm). w: far에서 0 → near에서 1 (smoothstep, 닫을 때·벌릴 때 같은 곡선).
+#   n: 센서 활성면의 바깥쪽 단위법선, 둘 다 URDF root(손바닥) 좌표계. 마주 보면 1 + n·n = 0.
+#   단위: 위치 잔차는 cm(엄지 끝 1 cm 오차 = 비용 1), 이 항은 무차원이다. 두 면이 θ만큼 어긋나면
+#   비용 = weight × (1 − cos θ)². 예: weight 2, θ = 30° → 0.036 ≈ 엄지 끝 1.9 mm 오차. θ = 90° → 2 ≈ 14 mm.
+#   엄지 관절(12~14, ip_joint: affine이면 15는 글러브를 따름)만 움직인다. 상대 손가락은 기존 명령 그대로.
+# partner: index 또는 ring (자동 선택 없음). ring은 Manus raw node "Ring/TIP"이 있어야 켜진다.
+# sensors: link 좌표계(관절 0°)의 면 중심(mm)과 바깥쪽 법선. source: cad = assets/leap_v7/sensors.json
+#   (V7 CAD의 센서 몸체에 맞춘 값, 법선 부호는 "손바닥 쪽"을 가정). 실물에서 확인하면 measured로 바꾼다.
+#   확인: python3 -m leap_teleop.tools.check_sensor_faces (FK로 중심·법선 출력)
+thumb_face:
+  enabled: false
+  partner: index
+  weight: 2.0
+  blend_mm: [15.0, 50.0]
+  sensors:
+    thumb: {link: thumb_fingertip, center_mm: [-12.8, -52.3, -14.4], normal: [-0.9998, -0.018, 0.012], source: cad}
+    index: {link: fingertip, center_mm: [-6.7, -39.2, 14.2], normal: [-0.9998, -0.022, -0.001], source: cad}
+    ring: {link: fingertip_3, center_mm: [-6.7, -39.2, 14.3], normal: [-0.9997, -0.023, -0.001], source: cad}

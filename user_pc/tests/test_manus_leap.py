@@ -279,3 +279,88 @@ def test_pinch_blend_puts_a_touching_thumb_on_the_leap_index_tip():
     assert r.pinch_weight(hand) == 0.0
     off = make("ik", cfg=replace(CFG, pinch_blend_mm=(0.0, 0.0)), cal=replace(CAL, scale=1.0))
     assert off.thumb_targets(pinch, command)[0] == pytest.approx(off.thumb_targets(pinch)[0])
+
+
+# ---- thumb_face: Paxini tip-face alignment term ------------------------------------------------
+from leap_teleop.config import ThumbFaceConfig  # noqa: E402
+from leap_teleop.retarget.manus_leap import smoothstep_weight  # noqa: E402
+
+PINCH_THUMB = np.radians([40.0, 55.0, 40.0, 30.0])
+PINCH_INDEX = {"0": 0.0, "1": np.radians(50.0), "2": np.radians(55.0), "3": np.radians(30.0)}
+
+
+def face_cfg(**changes):
+    face = replace(CFG.thumb_face, **{"enabled": True, "partner": "index", "weight": 2.0, **changes})
+    return replace(CFG, thumb_face=face, prior_weight=0.0, smooth_weight=0.0, ip_joint="ik")
+
+
+def pinch_human():
+    return HumanHand(CAL.open_angles, leap_keypoints(PINCH_THUMB, PINCH_INDEX))
+
+
+def test_thumb_face_is_off_in_the_tracked_config_and_off_equals_no_block():
+    assert not CFG.thumb_face.enabled
+    a = make("ik", cfg=CFG)
+    b = make("ik", cfg=replace(CFG, thumb_face=ThumbFaceConfig()))
+    for t, human in enumerate((pinch_human(), HumanHand(CAL.open_angles, leap_keypoints(PINCH_THUMB)))):
+        reading = Reading(timestamp=1.0 + 0.02 * t, human=human)
+        assert np.array_equal(a(reading), b(reading))
+
+
+def test_face_weight_is_one_curve_without_memory():
+    assert smoothstep_weight(10.0, 15.0, 50.0) == 1.0
+    assert smoothstep_weight(60.0, 15.0, 50.0) == 0.0
+    assert smoothstep_weight(32.5, 15.0, 50.0) == pytest.approx(0.5)
+    retarget = make("ik", cfg=face_cfg(blend_mm=(5.0, 200.0)), cal=replace(CAL, scale=1.0))
+    near, far = pinch_human(), HumanHand(CAL.open_angles, leap_keypoints(np.zeros(4)))
+    weights = []
+    for human in (near, far, near):  # closing, opening, closing again: same distance, same w
+        retarget.face_target(human, retarget.affine(human))
+        weights.append(retarget.last_face_weight)
+    assert weights[0] == weights[2] and weights[1] < weights[0]
+
+
+def test_face_term_turns_the_thumb_face_toward_the_partner_face():
+    cal = replace(CAL, scale=1.0)
+    human = pinch_human()
+    off = make("ik", cfg=replace(face_cfg(), thumb_face=replace(face_cfg().thumb_face, enabled=False)), cal=cal)
+    on = make("ik", cfg=face_cfg(weight=8.0, blend_mm=(5.0, 200.0)), cal=cal)
+    command = on.affine(human)
+    _, n_index = on.sensor_face("index", {k: np.radians(v) for k, v in zip(
+        ("0", "1", "2", "3"), command[0:4])})
+    facing = [1.0 + on.thumb_face_normal(np.radians(r.thumb_ik(human, command))) @ n_index
+              for r in (off, on)]
+    assert on.last_face_weight > 0.9
+    assert facing[1] < facing[0]
+
+
+def test_ring_partner_without_a_ring_node_leaves_the_thumb_unchanged():
+    cal = replace(CAL, scale=1.0)
+    human = pinch_human()  # keypoints only, no raw Manus nodes
+    off = make("ik", cfg=replace(CFG, ip_joint="ik"), cal=cal)
+    on = make("ik", cfg=replace(face_cfg(partner="ring"), prior_weight=CFG.prior_weight,
+                                smooth_weight=CFG.smooth_weight), cal=cal)
+    reading = Reading(timestamp=1.0, human=human)
+    assert np.array_equal(off(reading), on(reading))
+    assert on.last_face_weight == 0.0
+
+
+@pytest.mark.parametrize("old, new, match", [
+    ("  partner: index", "  partner: middle", "partner"),
+    ("normal: [-0.9998, -0.018, 0.012]", "normal: [-0.5, 0.0, 0.0]", "unit vector"),
+    ("    thumb: {link", "    thumbx: {link", "unknown digit"),
+])
+def test_thumb_face_config_is_validated(tmp_path, old, new, match):
+    text = (ROOT / "config" / "manus_leap.yaml").read_text()
+    assert old in text
+    (tmp_path / "m.yaml").write_text(text.replace(old, new))
+    with pytest.raises(ValueError, match=match):
+        load_manus_leap(tmp_path / "m.yaml")
+
+
+def test_enabled_face_needs_both_sensors(tmp_path):
+    text = (ROOT / "config" / "manus_leap.yaml").read_text().replace("  enabled: false", "  enabled: true")
+    text = "\n".join(line for line in text.splitlines() if not line.startswith("    index: {link"))
+    (tmp_path / "m.yaml").write_text(text)
+    with pytest.raises(ValueError, match="needs sensors"):
+        load_manus_leap(tmp_path / "m.yaml")

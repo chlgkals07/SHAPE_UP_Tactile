@@ -66,6 +66,36 @@ def load_leader_gripper(path: str | Path) -> LeaderGripperConfig:
     return cfg
 
 
+FACE_PARTNERS = ("index", "ring")
+FACE_DIGITS = ("thumb",) + FACE_PARTNERS
+FACE_SOURCES = ("cad", "measured")
+
+
+@dataclass(frozen=True)
+class SensorFace:
+    """A Paxini sensor's active face in its URDF link frame (at the joint's zero angle)."""
+
+    link: str
+    center_m: np.ndarray  # face centre
+    normal: np.ndarray  # outward unit normal of the active face
+    source: str  # "cad" (sensors.json fit, not checked on the hand) or "measured"
+
+
+@dataclass(frozen=True)
+class ThumbFaceConfig:
+    """Thumb IK face-alignment term (config/manus_leap.yaml thumb_face). Off by default.
+
+    E = weight * w(d_h) * (1 + n_thumb . n_partner)^2, w: smoothstep from 0 at d_h = far
+    to 1 at d_h = near (mm, the operator's thumb tip to partner tip), the same curve both ways.
+    """
+
+    enabled: bool = False
+    partner: str = "index"
+    weight: float = 0.0
+    blend_mm: tuple[float, float] = (15.0, 50.0)  # (near, far)
+    sensors: Mapping[str, SensorFace] = field(default_factory=dict)
+
+
 @dataclass(frozen=True)
 class ManusLeapConfig:
     """Tracked tuning for the Manus -> LEAP retargeter (config/manus_leap.yaml)."""
@@ -92,6 +122,7 @@ class ManusLeapConfig:
     # frame toward the LEAP index tip (far) and where it fully follows the index tip (near).
     # far 0 = off.
     pinch_blend_mm: tuple[float, float] = (0.0, 0.0)  # (near, far)
+    thumb_face: ThumbFaceConfig = field(default_factory=ThumbFaceConfig)
 
 
 @dataclass(frozen=True)
@@ -160,6 +191,7 @@ def load_manus_leap(path: str | Path) -> ManusLeapConfig:
             thumb_ip_extend_max_deg=float(data.get("thumb_ip_extend_max_deg", 0.0)),
             thumb_tip_bias_mm=_vector3(data.get("thumb_tip_bias_mm"), f"{path}: thumb_tip_bias_mm"),
             pinch_blend_mm=tuple(float(v) for v in (weights.get("pinch_blend_mm") or (0.0, 0.0))),
+            thumb_face=_thumb_face(data.get("thumb_face"), path),
         )
     except KeyError as missing_key:
         raise ValueError(f"{path} is missing {missing_key}") from None
@@ -172,6 +204,49 @@ def load_manus_leap(path: str | Path) -> ManusLeapConfig:
         raise ValueError(f"{path}: thumb_ik.pinch_blend_mm must be [near, far] with 0 <= near < far")
     if cfg.ip_joint not in ("ik", "affine"):
         raise ValueError(f"{path}: thumb_ik.ip_joint must be 'ik' or 'affine'")
+    return cfg
+
+
+def _thumb_face(data, path) -> ThumbFaceConfig:
+    """Parse the optional thumb_face block. Missing block = off."""
+    if not data:
+        return ThumbFaceConfig()
+    where = f"{path}: thumb_face"
+    sensors = {}
+    for digit, entry in (data.get("sensors") or {}).items():
+        if digit not in FACE_DIGITS:
+            raise ValueError(f"{where}.sensors: unknown digit {digit!r} (use {FACE_DIGITS})")
+        normal = _vector3(entry.get("normal"), f"{where}.sensors.{digit}.normal")
+        length = float(np.linalg.norm(normal))
+        if abs(length - 1.0) > 0.05:
+            raise ValueError(f"{where}.sensors.{digit}.normal must be a unit vector (|n| = {length:.3f})")
+        source = str(entry.get("source", "cad"))
+        if source not in FACE_SOURCES:
+            raise ValueError(f"{where}.sensors.{digit}.source must be one of {FACE_SOURCES}")
+        sensors[digit] = SensorFace(
+            link=str(entry["link"]),
+            center_m=_vector3(entry.get("center_mm"), f"{where}.sensors.{digit}.center_mm") / 1000.0,
+            normal=normal / length,
+            source=source,
+        )
+    near, far = (float(v) for v in data.get("blend_mm", (15.0, 50.0)))
+    cfg = ThumbFaceConfig(
+        enabled=bool(data.get("enabled", False)),
+        partner=str(data.get("partner", "index")),
+        weight=float(data.get("weight", 0.0)),
+        blend_mm=(near, far),
+        sensors=sensors,
+    )
+    if cfg.partner not in FACE_PARTNERS:
+        raise ValueError(f"{where}.partner must be one of {FACE_PARTNERS}")
+    if not 0.0 <= near < far:
+        raise ValueError(f"{where}.blend_mm must be [near, far] with 0 <= near < far")
+    if cfg.weight < 0.0:
+        raise ValueError(f"{where}.weight must be non-negative")
+    if cfg.enabled:
+        missing = [d for d in ("thumb", cfg.partner) if d not in sensors]
+        if missing:
+            raise ValueError(f"{where}: enabled needs sensors for {missing}")
     return cfg
 
 
