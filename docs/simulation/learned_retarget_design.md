@@ -222,3 +222,36 @@ Next: (1) calibrate the dome/housing proxy against MuJoCo contacts (which geom t
 or a short MuJoCo-in-the-loop fine-tune on the pinch set; (2) jittered pinches as the main
 acceptance metric; (3) signed normal-distance squeeze term; (4) B2 base. Defaults unchanged
 (`thumb_face.enabled: false`, method `learned` is opt-in via `LEAP_LEARNED_WEIGHTS`).
+
+## 10. Proxy calibration against MuJoCo (2026-12-12, option a)
+
+Tool: `python -m leap_teleop.learned.contact_probe out.json` (physics pinch runs, nominal +
+jittered: contact force per geom pair, MuJoCo exact distances, sensor Fz, end pose, command).
+
+Findings:
+1. **Not housing-first for index/middle.** In learned pinch_index failures the force does go
+   sensor-to-sensor (up to 3.5 N), but the index dome meets the *rim* of the thumb sensor: the
+   contact normal is 75-83 deg off the thumb sensor's vendor z, so the thumb taxels read
+   Fz ~ 0 (`sim/tactile.py` reads force along vendor z). gp's loading pinches: thumb 18 deg,
+   index 44 deg.
+2. **Contact geometry was read at the wrong pose.** The pinch terms (contact point, taxel
+   distance, the old `first` margin) were evaluated at the command, which overlaps the domes by
+   ~3 mm; there the closest sphere pairs can lie on the far side of the thin sensor (gp's
+   command gives cos -0.4 / -0.99 though it loads both sensors). That is why `first` flagged gp.
+3. **Proxy bias:** proxy dome gap ~ MuJoCo + 1.0-1.4 mm (inscribed spheres) -> `TOUCH_MM = 1.0`.
+4. Fix in the proxy: `touch_pose` = first touch on the line from the open-hand command to the
+   command (bisection); `touch_terms` read there: cos(contact normal, vendor z) per sensor,
+   taxel distance, and `slide` (press displacement tangential / normal). On gp's pinches the
+   touch-pose cos matches MuJoCo (index .91/.65 vs .96/.69, tripod .90/.67 vs .98/.69;
+   `test_touch_pose_contact_normal_matches_mujoco`). Gradient projection instead pushes the
+   finger through the sensor (cos -1) - do not use it.
+5. **Still not predictive enough to train on.** Trained with cos (>= cos 50 deg) and slide
+   losses (v8): training cos loss 0.15 but physics unchanged (jitter both .2/.1/.1/.1, nominal
+   index 0). Remaining modes in the probe: (i) touching with good cos but too little press
+   (0.2-0.8 N), (ii) the finger sensor loaded 3-6 N while the thumb reads 0 although the
+   touch-pose cos says 0.7 (sliding during the press the kinematic proxy does not capture),
+   (iii) tripod: the index sensor hits the thumb's TPU tip (housing-first is real there).
+
+Conclusion: a kinematic proxy gets the contact direction right at first touch but not what
+the press does afterwards. Next: (b) MuJoCo in the loop on the pinch set (or a surrogate of
+"both sensors > 0.5 N" fitted on probe runs), keeping the touch-pose terms as a prior.

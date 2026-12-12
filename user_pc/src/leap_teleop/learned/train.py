@@ -35,13 +35,12 @@ from pathlib import Path
 import numpy as np
 
 from leap_teleop.learned.features import FINGERS
-from leap_teleop.learned.geometry import CollisionModel, TorchFK, sensor_faces
+from leap_teleop.learned.geometry import SENSORS_JSON, TIP_PLACE, CollisionModel, TorchFK, sensor_faces
 from leap_teleop.learned.model import build, export_npz
-# "first" is off: the housing proxy calls gp pinches (which load both sensors in physics) violations
 
-LOSS_WEIGHTS = {"base": 1.0, "gap": 4.0, "area": 2.0, "face": 0.5, "first": 0.0, "col": 1.0, "palm": 10.0,
+LOSS_WEIGHTS = {"base": 1.0, "gap": 4.0, "area": 2.0, "face": 0.5, "cos": 40.0, "slide": 10.0, "col": 1.0, "palm": 10.0,
                 "flat": 1.0, "traj": 2.0, "dir": 2.0, "lip": 1e-4}
-PINCH_LOSSES = ("gap", "area", "face", "dir", "first")
+PINCH_LOSSES = ("gap", "area", "face", "dir", "cos", "slide")
 FINGER_JOINTS = {"index": slice(0, 4), "middle": slice(4, 8), "ring": slice(8, 12)}
 THUMB_LINKS = ("thumb_temp_base", "thumb_pip", "thumb_dip", "thumb_fingertip")
 FINGER_OF_LINK = {"mcp_joint": 0, "pip": 0, "dip": 0, "fingertip": 0, "mcp_joint_2": 1, "pip_2": 1,
@@ -90,6 +89,14 @@ class Geometry:
             hid = [i for i in range(len(self.cm.s_sensor))
                    if int(self.cm.s_link[i]) == li and not self.cm.s_sensor[i]]
             self.housing[d] = (f.link, self.cm.s_c[hid], self.cm.s_r[hid])
+        # vendor z of each tip sensor (link frame, outward): the simulated taxels read the
+        # contact force along it (sim/tactile.py), so a contact normal far from it reads ~0 N
+        sens = {x["place"]: x for x in json.loads(SENSORS_JSON.read_text(encoding="utf-8"))["sensors"]}
+        # open-hand command: the base maps the calibrated open hand to 0 deg (checked with
+        # gp_affine_nomid on the fake hand); approaches start from there (touch_pose)
+        self.q_open = torch.zeros(16, dtype=torch.float32, device=device)
+        self.vz = {d: torch.tensor(np.array(sens[TIP_PLACE[d]]["frame_rot"])[:, 2], dtype=torch.float32,
+                                   device=device) for d in faces}
 
     def poses(self, q_deg):
         return self.fk.forward(self.torch.deg2rad(q_deg + self.offset))
@@ -142,18 +149,21 @@ def torch_einsum(geo):
     return geo.torch.einsum
 
 
-def pinch_terms(geo, q_deg, *_):
+def pinch_terms(geo, q_deg, *_, with_cos: bool = False):
     """Per finger f, (B, 3) each:
     gap  - thumb tip dome to f tip dome surface distance (mm): softmin over their collision
            spheres (temperature 0.5 mm), < 0 = pressed in
     off  - how far the contact point is from the nearest taxel, worse of the two sensors (mm);
            the contact point is the softmin-weighted midpoint between the closest spheres
-    ang  - angle between n_thumb and -n_f (rad)"""
+    ang  - angle between n_thumb and -n_f (rad)
+    cos  - (with_cos, (B, 3, 2): thumb, finger) cos(contact normal, vendor z): the share of the
+           contact force their taxels read as pressing (Fz / |F|)"""
     torch = geo.torch
     poses = geo.poses(q_deg)
     xt, rt, tt = _dome(geo, poses, "thumb")
     _, nt = geo.face(poses, "thumb")
-    gaps, offs, angs = [], [], []
+    gaps, offs, angs, coss = [], [], [], []
+    zt = torch_einsum(geo)("bij,j->bi", poses[geo.dome["thumb"][0]][0], geo.vz["thumb"])
     for f in FINGERS:
         xf, rf, tf = _dome(geo, poses, f)
         _, nf = geo.face(poses, f)
@@ -170,7 +180,110 @@ def pinch_terms(geo, q_deg, *_):
         off_f = (point[:, None] - tf).norm(dim=-1).min(1).values * 1000.0
         offs.append(torch.maximum(off_t, off_f))
         angs.append(torch.acos(torch.clamp(-(nt * nf).sum(-1), -0.999999, 0.999999)))
-    return torch.stack(gaps, 1), torch.stack(offs, 1), torch.stack(angs, 1), poses
+        if with_cos:
+            n = -(wgt[..., None] * u.flatten(1, 2)).sum(1)  # contact normal, thumb -> finger (u: f -> t)
+            n = n / n.norm(dim=-1, keepdim=True).clamp(min=1e-9)
+            zf = torch_einsum(geo)("bij,j->bi", poses[geo.dome[f][0]][0], geo.vz[f])
+            coss.append(torch.stack(((n * zt).sum(-1), -(n * zf).sum(-1)), -1))
+    out = (torch.stack(gaps, 1), torch.stack(offs, 1), torch.stack(angs, 1), poses)
+    return out + (torch.stack(coss, 1),) if with_cos else out
+
+
+def contact(geo, poses, f, temp: float = 0.5):
+    """Thumb dome vs finger f dome at one pose: (gap mm, thumb surface point, finger surface
+    point (world, softmin-weighted), unit normal thumb -> finger)."""
+    torch = geo.torch
+    xt, rt, _ = _dome(geo, poses, "thumb")
+    xf, rf, _ = _dome(geo, poses, f)
+    diff = xt[:, :, None] - xf[:, None]
+    g = (diff.norm(dim=-1) - rt[None, :, None] - rf[None, None]).flatten(1) * 1000.0
+    wgt = torch.softmax(-g / temp, dim=1)[..., None]
+    u = (diff / diff.norm(dim=-1, keepdim=True).clamp(min=1e-9)).flatten(1, 2)  # f -> t
+    pt = (wgt * (xt[:, :, None] - rt[None, :, None, None] * diff / diff.norm(dim=-1, keepdim=True).clamp(min=1e-9)).flatten(1, 2)).sum(1)
+    pf = (wgt * (xf[:, None] + rf[None, None, :, None] * diff / diff.norm(dim=-1, keepdim=True).clamp(min=1e-9)).flatten(1, 2)).sum(1)
+    n = -(wgt * u).sum(1)
+    return -temp * torch.logsumexp(-g / temp, dim=1), pt, pf, n / n.norm(dim=-1, keepdim=True).clamp(min=1e-9)
+
+
+def _to_link(poses, link, p):
+    R, t = poses[link]
+    return torch_einsum_any(R, p - t, "bji,bj->bi")
+
+
+def _from_link(poses, link, p):
+    R, t = poses[link]
+    return torch_einsum_any(R, p, "bij,bj->bi") + t
+
+
+def torch_einsum_any(a, b, eq):
+    import torch  # noqa: PLC0415
+    return torch.einsum(eq, a, b)
+
+
+def touch_terms(geo, q, q_open):
+    """Contact quality read where the domes first touch (touch_pose), per finger, (B, 3) each:
+    cos_t, cos_f - cos(contact normal, sensor vendor z): the share of the force each sensor's
+                   taxels read (sim/tactile.py); MuJoCo agrees at the physics end poses
+    off          - contact point to the nearest taxel, worse sensor (mm)
+    slide        - the rest of the command (touch -> command) moves the two contact points
+                   relative to each other: tangential / max(normal, 1 mm); > ~0.6 slides off"""
+    torch = geo.torch
+    qt = touch_pose(geo, q, q_open)
+    pc = geo.poses(q)
+    out = {k: [] for k in ("cos_t", "cos_f", "off", "slide", "touched")}
+    for k, f in enumerate(FINGERS):
+        pk = geo.poses(qt[:, k])
+        g, pt, pf, n = contact(geo, pk, f)
+        lt, lf = geo.dome["thumb"][0], geo.dome[f][0]
+        zt = torch.einsum("bij,j->bi", pk[lt][0], geo.vz["thumb"])
+        zf = torch.einsum("bij,j->bi", pk[lf][0], geo.vz[f])
+        out["cos_t"].append((n * zt).sum(-1))
+        out["cos_f"].append(-(n * zf).sum(-1))
+        _, _, tt = _dome(geo, pk, "thumb")
+        _, _, tf = _dome(geo, pk, f)
+        point = 0.5 * (pt + pf)
+        out["off"].append(torch.maximum((point[:, None] - tt).norm(dim=-1).min(1).values,
+                                        (point[:, None] - tf).norm(dim=-1).min(1).values) * 1000.0)
+        # contact points carried by their links to the command pose
+        dt = _from_link(pc, lt, _to_link(pk, lt, pt)) - pt
+        df = _from_link(pc, lf, _to_link(pk, lf, pf)) - pf
+        rel = (df - dt) * 1000.0  # finger relative to thumb, mm
+        nn = -(rel * n).sum(-1)  # > 0: pressing in
+        tan = (rel - (rel * n).sum(-1, keepdim=True) * n).norm(dim=-1)
+        out["slide"].append(tan / torch.clamp(nn, min=1.0))
+        out["touched"].append((g < TOUCH_MM + 0.5).float())
+    return {k: torch.stack(v, 1) for k, v in out.items()}
+
+
+TOUCH_N = 512  # pinch samples per batch that get the touch-pose terms
+COS_MIN = float(np.cos(np.radians(50.0)))  # Fz/|F| >= 0.64 on both sensors (gp pinches that load: finger ~0.65)
+SLIDE_MAX = 0.6  # press tangential / normal (friction 1 in the scene; leave margin)
+TOUCH_MM = 1.0  # proxy dome gap at MuJoCo first contact (inscribed spheres sit ~1 mm inside)
+
+
+def touch_pose(geo, q_deg, q_open, iters: int = 14):
+    """(B, 3, 16): per finger, where the domes first touch (proxy gap TOUCH_MM) on the way from
+    the open-hand command q_open to the command: q_open + t*(q - q_open), t by bisection.
+    Physics stops the fingers about there and the rest of the command is press force, so the
+    contact geometry (normal, point) is read at this pose, not at the overlapping command
+    (whose closest sphere pairs can lie on the far side of a thin sensor). t is constant to
+    autograd. Samples whose domes never come within TOUCH_MM keep the command."""
+    torch = geo.torch
+    with torch.no_grad():
+        q = q_deg.detach()
+        d = q - q_open
+        g1 = pinch_terms(geo, q)[0]
+        lo = torch.zeros_like(g1)
+        hi = torch.ones_like(g1)
+        for _ in range(iters):
+            mid = 0.5 * (lo + hi)
+            g = torch.stack([pinch_terms(geo, q_open + mid[:, k:k + 1] * d)[0][:, k]
+                             for k in range(g1.shape[1])], 1)
+            far = g > TOUCH_MM
+            lo = torch.where(far, mid, lo)
+            hi = torch.where(far, hi, mid)
+        t = torch.where(g1 > TOUCH_MM, torch.ones_like(hi), hi)
+    return q_open + t[..., None] * (q_deg[:, None] - q_open)
 
 
 def losses(net, geo, batch, traj, scale: float, col_n: int):
@@ -190,8 +303,16 @@ def losses(net, geo, batch, traj, scale: float, col_n: int):
     wsum = w.sum().clamp(min=1.0)
     err = dist - (relu(gap) - PRESS_MM)  # > 0: short of the target (no contact) - the worse side
     L["gap"] = (w * ((relu(err) / GAP_FAR_MM) ** 2 + (relu(-err) / GAP_SCALE_MM) ** 2)).sum() / wsum
-    L["area"] = (w * (relu(off - TAXEL_MM) / 5.0) ** 2).sum() / wsum
-    L["first"] = (w * relu(1.0 - first_contact(geo, poses, dist)) ** 2).sum() / wsum
+    sel = torch.nonzero(w.max(1).values > 0.05)[:, 0][:TOUCH_N]
+    if len(sel):
+        tt = touch_terms(geo, q[sel], geo.q_open)
+        ws = w[sel] * tt["touched"]
+        wss = ws.sum().clamp(min=1.0)
+        L["area"] = (ws * (relu(tt["off"] - TAXEL_MM) / 5.0) ** 2).sum() / wss
+        L["cos"] = (ws * (relu(COS_MIN - tt["cos_t"]) ** 2 + relu(COS_MIN - tt["cos_f"]) ** 2)).sum() / wss
+        L["slide"] = (ws * relu(tt["slide"] - SLIDE_MAX) ** 2).sum() / wss
+    else:
+        L["area"] = L["cos"] = L["slide"] = q.sum() * 0
     L["face"] = (w * relu(ang - np.radians(FACE_TOL_DEG)) ** 2).sum() / wsum
     L["palm"] = (relu(q[:, 12] - PALM_MAX_DEG) / 10.0).pow(2).mean() + \
         ((relu(q - geo.upper) + relu(geo.lower - q)) / 10.0).pow(2).sum(1).mean()

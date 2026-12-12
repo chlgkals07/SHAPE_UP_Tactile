@@ -69,3 +69,42 @@ def test_collision_proxy_finds_mujoco_penetrations():
                 missed += body_gap[n, min(a, b) * nl + max(a, b)] > 0.001  # 1 mm margin
     assert pen > 50
     assert missed / pen < 0.02
+
+
+@pytest.mark.skipif(not SPHERES_JSON.is_file(), reason="collision proxy not built")
+def test_touch_pose_contact_normal_matches_mujoco():
+    """gp_affine_nomid pinch_index (both sensors load in physics): the command projected to first
+    touch has the proxy gap TOUCH_MM, and its contact normal vs each sensor's vendor z agrees
+    with MuJoCo's contact at the physics end pose (thumb ~18 deg, index ~44 deg)."""
+    import mujoco as mj
+
+    from leap_teleop.learned.train import TOUCH_MM, Geometry, pinch_terms, touch_pose, touch_terms
+    from leap_teleop.sim.human_hand import GESTURES, gesture_pose
+    from leap_teleop.sim.session import TeleopSession
+
+    s = TeleopSession("gp_affine_nomid", hand="v7")
+    s.run_for(0.3)
+    s.play(gesture_pose(s.human, GESTURES["pinch_index"], 0.0), 1.0)
+    s.run_for(1.8)
+    m, d = s.model, s.data
+    cos_mj = {}
+    for i in range(d.ncon):
+        c = d.contact[i]
+        for geom, sign in ((c.geom1, -1.0), (c.geom2, 1.0)):
+            sen = s.tactile._by_geom.get(int(geom))
+            other = c.geom2 if geom == c.geom1 else c.geom1
+            if sen is None or "tip_sensor" not in (mj.mj_id2name(m, mj.mjtObj.mjOBJ_GEOM, other) or ""):
+                continue
+            z = d.xmat[sen.body_id].reshape(3, 3) @ sen.rot[:, 2]
+            cos_mj[sen.place] = abs(float(c.frame[:3] @ z))
+    assert set(cos_mj) == {"thumb_tip", "index_tip"}
+
+    geo = Geometry(s.cfg, "cpu")
+    cmd = torch.tensor(np.asarray(s.command)[None], dtype=torch.float32)
+    with torch.no_grad():
+        qt = touch_pose(geo, cmd, geo.q_open)
+        assert abs(pinch_terms(geo, qt[:, 0])[0][0, 0].item() - TOUCH_MM) < 0.1
+        tt = touch_terms(geo, cmd, geo.q_open)
+    assert abs(tt["cos_t"][0, 0].item() - cos_mj["thumb_tip"]) < 0.15
+    assert abs(tt["cos_f"][0, 0].item() - cos_mj["index_tip"]) < 0.15
+    assert tt["slide"][0, 0].item() < 0.6
