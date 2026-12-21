@@ -152,8 +152,10 @@ def test_remote_watcher_backs_off_and_respects_should_probe(remote_cfg):
         calls += 1
         return host(argv, ids, signal, target)
 
+    now = [100.0]
     reachable = True
     watcher = RemoteWatcher(remote_cfg, runner=counting_runner,
+                            now=lambda: now[0],
                             should_probe=lambda _host: reachable)
     assert watcher.interval_s == 30.0
     assert watcher.next_wait_s() == 30.0
@@ -169,7 +171,8 @@ def test_remote_watcher_backs_off_and_respects_should_probe(remote_cfg):
     assert calls == 4 and watcher.next_wait_s() == 120.0
 
     watcher.refresh()
-    assert watcher.next_wait_s() == 30.0
+    assert watcher.next_wait_s() == 3.0
+    now[0] += 20.0
 
     watcher.check("robot_container")
     assert calls == 5 and watcher.next_wait_s() == 30.0
@@ -180,3 +183,40 @@ def test_remote_watcher_backs_off_and_respects_should_probe(remote_cfg):
     reachable = False
     report = watcher.check("robot_container")
     assert calls == 6 and report.error == "ping 없음" and watcher.next_wait_s() == 30.0
+
+
+def test_remote_watcher_fast_poll_window_after_refresh_and_signal(remote_cfg):
+    now = [100.0]
+    host = FakeHost()
+    host.running["far"] = [[1234, "sleep 60"]]
+    watcher = RemoteWatcher(remote_cfg, runner=host, now=lambda: now[0])
+    assert watcher.next_wait_s() == 30.0
+
+    watcher.refresh()
+    assert watcher.next_wait_s() == 3.0
+    now[0] = 119.0
+    assert watcher.next_wait_s() == 3.0
+    now[0] = 120.0
+    assert watcher.next_wait_s() == 30.0
+
+    watcher.signal("robot_container", "far", "INT")
+    assert watcher.next_wait_s() == 3.0
+    now[0] = 140.0
+    assert watcher.next_wait_s() == 30.0
+
+
+def test_supervisor_kill_remote_process_triggers_refresh(remote_cfg, tmux):
+    class SpyWatcher(RemoteWatcher):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self.refreshes = 0
+
+        def refresh(self) -> None:
+            self.refreshes += 1
+            super().refresh()
+
+    watcher = SpyWatcher(remote_cfg, runner=FakeHost())
+    sup = Supervisor(remote_cfg, tmux, remote=watcher)
+    sup.start("far")
+    sup.kill("far")
+    assert watcher.refreshes == 1

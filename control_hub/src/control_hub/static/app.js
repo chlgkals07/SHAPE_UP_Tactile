@@ -166,11 +166,52 @@ async function remoteStop(pid, force) {
 }
 const needsStop = (pid) => ALIVE.includes(stateOf(pid).state) || Boolean(stateOf(pid).remote_left);
 const stillUp = (pid) => (stateOf(pid).remote_left ? true : ALIVE.includes(stateOf(pid).state));
+function stopOrder(pids, profile) {
+  const ordered = profile ? profile.steps.flatMap((s) => s.choices || (s.process ? [s.process] : [])) : [];
+  const rank = (pid) => {
+    const idx = ordered.indexOf(pid);
+    return idx >= 0 ? idx : ordered.length;
+  };
+  const active = new Set(pids);
+  const checkOwners = {};
+  for (const pid of pids) {
+    const rc = D.processes[pid]?.ready_check;
+    if (rc) (checkOwners[rc] ||= []).push(pid);
+  }
+  // after[b] lists processes that depend on b and must stop before b.
+  const after = Object.fromEntries(pids.map((pid) => [pid, new Set()]));
+  const indeg = Object.fromEntries(pids.map((pid) => [pid, 0]));
+  for (const a of pids) {
+    const reqs = D.processes[a]?.requires || [];
+    const deps = new Set();
+    for (const r of reqs) {
+      const id = typeof r === "string" ? r : r.id;
+      if (active.has(id) && id !== a) deps.add(id);
+      for (const owner of checkOwners[id] || []) {
+        if (owner !== a) deps.add(owner);
+      }
+    }
+    for (const b of deps) {
+      after[a].add(b);
+      indeg[b] += 1;
+    }
+  }
+  const result = [];
+  const remaining = new Set(pids);
+  while (remaining.size) {
+    const ready = [...remaining].filter((pid) => indeg[pid] === 0);
+    const pool = ready.length ? ready : [...remaining];
+    pool.sort((a, b) => rank(b) - rank(a));
+    const pick = pool[0];
+    remaining.delete(pick);
+    result.push(pick);
+    for (const dep of after[pick]) indeg[dep] -= 1;
+  }
+  return result;
+}
 async function stopAll() {
   const profile = D.profiles.find((p) => p.id === profileId);
-  const ordered = profile ? profile.steps.flatMap((s) => s.choices || (s.process ? [s.process] : [])) : [];
-  const running = Object.keys(S.processes).filter(needsStop);
-  running.sort((a, b) => ordered.indexOf(b) - ordered.indexOf(a)); // reverse of the start order
+  const running = stopOrder(Object.keys(S.processes).filter(needsStop), profile);
   if (!running.length) { toast("켜져 있는 프로세스가 없습니다"); return; }
   const items = running.flatMap((pid) => (D.processes[pid]?.confirm_stop || []).map((t) => `${titleOf(pid)}: ${t}`));
   if (!items.length) items.push("전부 꺼도 된다");

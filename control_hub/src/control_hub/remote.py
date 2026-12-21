@@ -106,11 +106,18 @@ class RemoteWatcher:
         runner=run_probe,
         *,
         max_backoff_s: float = 120.0,
+        fast_interval_s: float = 3.0,
+        fast_window_s: float = 20.0,
+        now: Callable[[], float] = time.monotonic,
         should_probe: Callable[[str], bool] | None = None,
     ) -> None:
         self.cfg = cfg
         self.interval_s = interval_s
         self.max_backoff_s = max_backoff_s
+        self._fast_interval_s = fast_interval_s
+        self._fast_window_s = fast_window_s
+        self._now = now
+        self._fast_until = 0.0
         self._should_probe = should_probe
         self._run = runner
         self._reports: dict[str, HostReport] = {}
@@ -136,14 +143,18 @@ class RemoteWatcher:
         """Ask again soon (after a stop, so the screen catches up)."""
         with self._lock:
             self._errors.clear()
+            self._fast_until = self._now() + self._fast_window_s
         self._wake.set()
 
     def next_wait_s(self) -> float:
         with self._lock:
             fails = max(self._errors.values(), default=0)
-        if fails == 0:
-            return self.interval_s
-        return min(self.interval_s * (2 ** min(fails - 1, 4)), self.max_backoff_s)
+            fast_until = self._fast_until
+        if fails > 0:
+            return min(self.interval_s * (2 ** min(fails - 1, 4)), self.max_backoff_s)
+        if self._now() < fast_until:
+            return min(self.interval_s, self._fast_interval_s)
+        return self.interval_s
 
     def check(self, host: str) -> HostReport:
         if self._should_probe is not None and not self._should_probe(host):
@@ -173,6 +184,8 @@ class RemoteWatcher:
         found = self._run(probe_command(self.cfg.hosts[host]), self._ids(host), signal, pid)
         with self._lock:
             self._reports[host] = HostReport(checked_at=time.time(), found=found)
+            self._errors.pop(host, None)
+            self._fast_until = self._now() + self._fast_window_s
         self._wake.set()
         return len(found.get(pid, []))
 

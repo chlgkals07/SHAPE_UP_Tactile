@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import os
 import socket
+import sys
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -51,6 +53,35 @@ def test_tmux_interrupt(tmux, tmp_path):
     wait_for(lambda: "sleeper" in tmux.windows())
     tmux.interrupt("sleeper")
     wait_for(lambda: tmux.windows()["sleeper"].dead, what="interrupt")
+
+
+def test_tmux_kill_terminates_sighup_ignoring_process(tmux, tmp_path):
+    pid_file = tmp_path / "child.pid"
+    helper = tmp_path / "stubborn.py"
+    helper.write_text(
+        "import os, signal, time\n"
+        "from pathlib import Path\n"
+        "signal.signal(signal.SIGINT, signal.SIG_IGN)\n"
+        "signal.signal(signal.SIGHUP, signal.SIG_IGN)\n"
+        f"Path({str(pid_file)!r}).write_text(str(os.getpid()))\n"
+        "time.sleep(60)\n"
+    )
+    script = tmp_path / "stubborn.sh"
+    script.write_text(f"exec {sys.executable} {helper}\n")
+    tmux.spawn("stubborn", script, tmp_path / "stubborn.log")
+    wait_for(lambda: pid_file.exists() and pid_file.read_text().strip(), what="child pid")
+    pid = int(pid_file.read_text().strip())
+    tmux.kill("stubborn")
+    assert "stubborn" not in tmux.windows()
+
+    def is_gone() -> bool:
+        try:
+            os.kill(pid, 0)
+            return False
+        except ProcessLookupError:
+            return True
+
+    wait_for(is_gone, what="stubborn process killed")
 
 
 # ---- log cleaning ----
