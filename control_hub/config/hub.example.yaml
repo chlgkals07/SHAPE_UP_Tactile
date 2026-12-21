@@ -22,6 +22,7 @@ envs:
   # Robot PC 컨테이너 안. container.sh enter 로 들어간 셸의 .bashrc 가 하던 일을 여기서 매번 한다
   robot_ros:
     - source /opt/ros/jazzy/setup.bash
+    - source /root/ros2_ws/install/setup.bash
     - export ROS_DOMAIN_ID=30 RMW_IMPLEMENTATION=rmw_zenoh_cpp
     - source /workspace/omy_ws/install/setup.bash
   # User PC, 손만 (3, 4단계): zenoh 끔. Manus 노드와 leap_manus 는 반드시 같은 환경

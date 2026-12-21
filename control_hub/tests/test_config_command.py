@@ -144,6 +144,7 @@ def test_quoting_survives_every_layer(tmp_path):
 
     remote = build_command(cfg, cfg.processes["remote"])
     assert remote.startswith("ssh -tt -o ConnectTimeout=5 ")
+    assert "-o ControlMaster=no -o ControlPath=none" in remote
     # ssh hands its last argument to the remote shell; stand in for it with bash -c
     stub = tmp_path / "ssh"
     stub.write_text('#!/bin/bash\nexec bash -c "${@: -1}"\n')

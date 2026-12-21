@@ -48,6 +48,7 @@ def test_remote_commands_carry_the_tag(cfg):
     host = cfg.hosts["robot_container"]
     argv = probe_command(host)
     assert argv[:2] == ["ssh", "-o"] and argv[-2] == host.ssh
+    assert "ControlMaster=no" in argv and "ControlPath=none" in argv
     assert argv[-1].startswith("docker exec -i open_manipulator python3 -c ")
     local = build_command(cfg, cfg.processes["server"])
     assert TAG not in local
@@ -140,3 +141,42 @@ def test_unreachable_host_is_reported_only_for_a_failed_process(remote_cfg, tmux
         sup.remote_stop("far", confirmed=True)
     with pytest.raises(HubError, match="원격 프로세스가 아닙니다"):
         sup.remote_stop("near")
+
+
+def test_remote_watcher_backs_off_and_respects_should_probe(remote_cfg):
+    host = FakeHost()
+    calls = 0
+
+    def counting_runner(argv, ids, signal=None, target=None):
+        nonlocal calls
+        calls += 1
+        return host(argv, ids, signal, target)
+
+    reachable = True
+    watcher = RemoteWatcher(remote_cfg, runner=counting_runner,
+                            should_probe=lambda _host: reachable)
+    assert watcher.interval_s == 30.0
+    assert watcher.next_wait_s() == 30.0
+
+    host.down = True
+    watcher.check("robot_container")
+    assert calls == 1 and watcher.next_wait_s() == 30.0
+    watcher.check("robot_container")
+    assert calls == 2 and watcher.next_wait_s() == 60.0
+    watcher.check("robot_container")
+    assert calls == 3 and watcher.next_wait_s() == 120.0
+    watcher.check("robot_container")
+    assert calls == 4 and watcher.next_wait_s() == 120.0
+
+    watcher.refresh()
+    assert watcher.next_wait_s() == 30.0
+
+    watcher.check("robot_container")
+    assert calls == 5 and watcher.next_wait_s() == 30.0
+    host.down = False
+    watcher.check("robot_container")
+    assert calls == 6 and watcher.next_wait_s() == 30.0
+
+    reachable = False
+    report = watcher.check("robot_container")
+    assert calls == 6 and report.error == "ping 없음" and watcher.next_wait_s() == 30.0

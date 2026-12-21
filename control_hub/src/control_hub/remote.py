@@ -17,13 +17,17 @@ import shlex
 import subprocess
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
 from control_hub.config import LOCAL, HubConfig, Host
 
 TAG = "CONTROL_HUB_ID"
-SSH_OPTIONS = ("-o", "BatchMode=yes", "-o", "ConnectTimeout=3")
+SSH_OPTIONS = (
+    "-o", "BatchMode=yes", "-o", "ConnectTimeout=3",
+    "-o", "ControlMaster=no", "-o", "ControlPath=none",
+)
 SIGNALS = ("INT", "TERM", "KILL")
 
 # Runs on the far side (python3 is in the container). Reads {"ids": [...], "signal": ...} on
@@ -95,11 +99,22 @@ class HostReport:
 class RemoteWatcher:
     """Asks each host every few seconds which configured processes are still running there."""
 
-    def __init__(self, cfg: HubConfig, interval_s: float = 5.0, runner=run_probe) -> None:
+    def __init__(
+        self,
+        cfg: HubConfig,
+        interval_s: float = 30.0,
+        runner=run_probe,
+        *,
+        max_backoff_s: float = 120.0,
+        should_probe: Callable[[str], bool] | None = None,
+    ) -> None:
         self.cfg = cfg
         self.interval_s = interval_s
+        self.max_backoff_s = max_backoff_s
+        self._should_probe = should_probe
         self._run = runner
         self._reports: dict[str, HostReport] = {}
+        self._errors: dict[str, int] = {}
         self._lock = threading.Lock()
         self._wake = threading.Event()
         self._stop = threading.Event()
@@ -113,20 +128,42 @@ class RemoteWatcher:
 
     def reload(self, cfg: HubConfig) -> None:
         self.cfg = cfg
+        with self._lock:
+            self._errors.clear()
         self._wake.set()
 
     def refresh(self) -> None:
         """Ask again soon (after a stop, so the screen catches up)."""
+        with self._lock:
+            self._errors.clear()
         self._wake.set()
 
+    def next_wait_s(self) -> float:
+        with self._lock:
+            fails = max(self._errors.values(), default=0)
+        if fails == 0:
+            return self.interval_s
+        return min(self.interval_s * (2 ** min(fails - 1, 4)), self.max_backoff_s)
+
     def check(self, host: str) -> HostReport:
+        if self._should_probe is not None and not self._should_probe(host):
+            report = HostReport(checked_at=time.time(), error="ping 없음")
+            with self._lock:
+                self._reports[host] = report
+                self._errors.pop(host, None)
+            return report
         report = HostReport(checked_at=time.time())
         try:
             report.found = self._run(probe_command(self.cfg.hosts[host]), self._ids(host))
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
             report.error = str(exc) or type(exc).__name__
+            with self._lock:
+                self._reports[host] = report
+                self._errors[host] = self._errors.get(host, 0) + 1
+            return report
         with self._lock:
             self._reports[host] = report
+            self._errors[host] = 0
         return report
 
     def signal(self, host: str, pid: str, signal: str) -> int:
@@ -157,5 +194,5 @@ class RemoteWatcher:
         while not self._stop.is_set():
             for host in self.hosts():
                 self.check(host)
-            self._wake.wait(self.interval_s)
+            self._wake.wait(self.next_wait_s())
             self._wake.clear()
