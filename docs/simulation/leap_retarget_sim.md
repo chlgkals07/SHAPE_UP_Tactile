@@ -91,6 +91,32 @@ leap_teleop/sim/
 | `thumb_cmd_deg`, `thumb_actual_deg` | 엄지 12~15번 명령 / 실제 |
 | `max_jump_deg` | 한 틱 최대 명령 변화 |
 
+## 실제 장갑 녹화 재생 (`glove_replay`)
+
+가짜 손 대신 **실제 Manus 녹화**를 넣어 여러 방법을 같은 입력으로 비교한다. LEAP, ROS, 장갑이 없어도 된다.
+
+```bash
+cd user_pc
+PYTHONPATH=src python3 -m leap_teleop.sim.glove_recording ~/shapeup_manus          # 녹화 점검
+MUJOCO_GL=egl PYTHONPATH=src python3 -m leap_teleop.sim.glove_replay ~/shapeup_manus --out sim_out/glove
+# 보정용과 채점용 녹화를 나눌 때 (권장)
+... glove_replay 채점할_녹화들 --calib-from 보정할_녹화들
+```
+
+- **입력**: `capture.py`의 take 폴더, sqlite3 rosbag2, 녹화기 에피소드(`glove.npz`), JSONL. 폴더를 주면 안의 녹화를 모두 찾는다.
+  `glove_recording ... --out`은 JSONL로 바꾼다 (`face_replay`도 읽는다). mcap은 읽지 않는다.
+- **출력**: `summary.md`(비교표), `metrics.json`(핀치별 결과 포함), 녹화마다 나란히 보는 `.mp4`. 열 설명은 `glove_replay.py` 맨 위에 있다.
+- **보정**: `--calibration` → take에 복사된 `manus_calibration.yaml` → 녹화에서 고른 편 손/주먹 순서로 쓴다.
+  핀치 자세는 D01, D03, D04, D05 take에서 고르고, 없으면 전체 녹화에서 찾는다.
+- **실물과 같게 한 것**: 50 Hz, 관절 범위, 120°/s 속도 제한 (`--no-slew`로 끈다).
+- **영상**: GPU 렌더링이 없으면 느리다. `--no-video`, `--span 시작 끝`으로 줄인다.
+
+주의
+- 장갑은 실제 접촉을 모른다. "핀치"는 장갑이 잰 손끝 거리가 보정 핀치 거리 + 6 mm 안인 구간이다.
+- 채점하는 녹화로 보정하면 GP·keyframe 계열이 유리해진다. 이때 표에 `in-sample` 경고가 붙는다.
+- `fist MCP span` 경고가 뜨면 주먹이 제대로 녹화되지 않은 것이다. 손가락 명령이 과장되므로 그 결과로 방법을 고르지 않는다.
+- 접촉력은 시뮬 게인(kp 3)에 따른 값이라 실물 힘으로 읽지 않는다.
+
 ## 방법 추가
 
 `session.make_retargeter`에 이름을 하나 더한다. `Reading -> ndarray(16)`이면 무엇이든 된다. 뷰어의 `M`과 배치 표에 바로 들어간다.
