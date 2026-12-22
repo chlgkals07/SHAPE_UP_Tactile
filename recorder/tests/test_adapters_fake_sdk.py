@@ -266,6 +266,19 @@ def test_realsense_frames_keep_only_a_host_clock_timestamp(realsense):
     assert stream.health().count == 2 and stream.health().missed == 1  # frame 11 never came
 
 
+def test_realsense_missing_serial_fails_before_pipeline_start(monkeypatch, realsense):
+    other = SimpleNamespace(
+        supports=lambda _key: True,
+        get_info=lambda _key: "999999999999",
+    )
+    context = lambda: SimpleNamespace(query_devices=lambda: [other])  # noqa: E731
+    monkeypatch.setattr(sys.modules["pyrealsense2"], "context", context, raising=False)
+    stream = camera(serial="335122272125")
+    with pytest.raises(RuntimeError, match="not connected"):
+        stream._open()
+    assert realsense.calls == []
+
+
 # ---- arm over zenoh ----------------------------------------------------------------------------
 
 
