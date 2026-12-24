@@ -10,6 +10,7 @@ from tactile_rec.convert import align
 from tactile_rec.hub import Hub
 from tactile_rec.types import SRC_MONO
 
+from policy_runner.align_obs import tactile_boards
 from policy_runner.manifest import Manifest
 
 MS = 1_000_000
@@ -51,7 +52,11 @@ class RunnerConfig:
 
     @property
     def required_streams(self) -> tuple[str, ...]:
-        return (self.rig.dataset.arm_state, self.rig.dataset.hand, *self.cameras)
+        return (self.rig.dataset.arm_state, self.rig.dataset.hand, *self.boards, *self.cameras)
+
+    @property
+    def boards(self) -> tuple[str, ...]:
+        return tactile_boards(self.rig, self.manifest.tactile)
 
     @property
     def prompt(self) -> str:
@@ -113,6 +118,9 @@ def check(cfg: RunnerConfig, allow_hand: bool) -> list[str]:
     if not 1 <= cfg.exec_horizon <= cfg.manifest.pred_horizon:
         problems.append(f"execution.exec_horizon: {cfg.exec_horizon} is outside "
                         f"1..{cfg.manifest.pred_horizon}")
+    fitted = {place for name in cfg.boards for place in cfg.rig.streams[name]["places"].values()}
+    problems += [f"tactile {place}: required by the manifest but not on a dataset.tactile board"
+                 for place in cfg.manifest.tactile if place not in fitted]
     for name in cfg.required_streams:
         if name not in cfg.rig.streams:
             problems.append(f"{name}: required by the manifest but not in the rig")
@@ -120,7 +128,7 @@ def check(cfg: RunnerConfig, allow_hand: bool) -> list[str]:
         if name not in cfg.max_age_ms:
             problems.append(f"observation.max_age_ms: no budget for {name}")
         mode = dataset.time.get(name, align.TIME_RECV)
-        if mode not in ONLINE_TIME_MODES:
+        if mode not in ONLINE_TIME_MODES and name not in cfg.boards:
             problems.append(f"dataset.time.{name}: {mode} needs samples from the future; "
                             "use recv or src")
     if problems:

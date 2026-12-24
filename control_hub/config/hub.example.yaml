@@ -52,7 +52,7 @@ envs:
     - source .venv/bin/activate
   # 모델 서버: SHAPE_UP_Policy 레포가 모델마다 자기 venv 로 돌린다. 체크포인트와 포트는 그 레포의
   # deployments/*.yaml 에 적는다. 레포가 다른 위치면 hub 를 띄운 셸의 ~/.bashrc 에서 SHAPE_UP_POLICY 로 바꾼다.
-  # 메모리: pi0.5 추론은 최대 6.4 GiB 를 썼다 (2026-12-24, 14 GB 제한). 두 모델을 같이 켜지 않는다.
+  # 메모리: pi0.5 추론은 최대 6.4 GiB 를 썼다 (2026-12-24, 14 GB 제한). 모델은 하나씩만 켠다.
   model_server:
     - unset PYTHONPATH ROS_DOMAIN_ID RMW_IMPLEMENTATION ZENOH_CONFIG_OVERRIDE
     - cd "${SHAPE_UP_POLICY:-$HOME/SHAPE_UP_Policy}"
@@ -484,7 +484,7 @@ processes:
     env: model_server
     page: policy
     cmd: scripts/serve.sh deployments/pi05.yaml
-    conflicts: [policy_server_gr00t, policy_fake_server]
+    conflicts: [policy_server_gr00t, policy_server_ftp1, policy_fake_server]
     ready: {check: policy_server_up}
     help: |
       이 PC 의 GPU 로 π0.5 를 띄운다. 첫 추론(컴파일, 1분 넘게 걸릴 수 있다)까지 끝나면 "준비됨"이 된다.
@@ -504,10 +504,23 @@ processes:
     env: model_server
     page: policy
     cmd: scripts/serve.sh deployments/gr00t_n17.yaml
-    conflicts: [policy_server, policy_fake_server]
+    conflicts: [policy_server, policy_server_ftp1, policy_fake_server]
     ready: {check: policy_server_up}
     help: |
       이 PC 의 GPU 로 GR00T N1.7 을 띄운다. 모델 실행기는 "GR00T 로 실행" 을 켜고 시작한다.
+    hints: *model_server_hints
+
+  policy_server_ftp1:
+    title: 모델 서버 FTP-1 촉각 (:8000)
+    group: User PC
+    env: model_server
+    page: policy
+    cmd: scripts/serve.sh deployments/ftp1.yaml
+    conflicts: [policy_server, policy_server_gr00t, policy_fake_server]
+    ready: {check: policy_server_up}
+    help: |
+      이 PC 의 GPU 로 FTP-1 을 띄운다. 촉각 8곳을 입력으로 쓴다. 모델 실행기는 "FTP-1 로 실행" 을 켜고 시작한다.
+      켜기 전에 손에 아무것도 닿지 않은 상태에서 "촉각 영점" 을 한다. 녹화할 때와 기준이 같아야 한다.
     hints: *model_server_hints
 
   policy:
@@ -519,8 +532,9 @@ processes:
     flags:
       - {id: allow_hand, label: "손 UDP 허용 (runner.yaml 이 mode: hand 일 때)", arg: --allow-hand, default: false}
       - {id: gr00t, label: "GR00T 로 실행 (끄면 runner.yaml 의 manifest)", arg: --manifest config/manifest.gr00t_n17.yaml, default: false}
+      - {id: ftp1, label: "FTP-1 로 실행 (촉각 사용)", arg: --manifest config/manifest.ftp1.yaml, default: false}
     conflicts: [recorder, recorder_fake, camera_ros, check_hand, check_glove, check_tactile_a,
-                check_tactile_b, check_cam_wrist, check_cam_ext]
+                check_tactile_b, check_cam_wrist, check_cam_ext, tactile_values, tactile_zero]
     ready: {check: policy_ui}
     help: |
       rig 의 팔·손·카메라를 녹화기와 같은 규칙으로 정렬해 정책 서버에 보내고, 받은 chunk 를 30 Hz 로 실행한다.
@@ -536,7 +550,7 @@ processes:
     group: User PC
     env: policy
     page: policy
-    conflicts: [policy_server, policy_server_gr00t]
+    conflicts: [policy_server, policy_server_gr00t, policy_server_ftp1]
     ready: {check: policy_server_up}
     cmd: policy-runner fake-server --manifest config/manifest.example.yaml --delay-ms 150
     help: 받은 state 를 그대로 50 행으로 돌려주는 서버. 실제 서버 없이 정책 실행기와 leap_policy 를 확인한다.
@@ -763,7 +777,7 @@ profiles:
       - [arm_inference_pose3, arm_stock]
       - {section: 손 + 모델}
       - leap_policy
-      - [policy_server, policy_server_gr00t, policy_fake_server]
+      - [policy_server, policy_server_gr00t, policy_server_ftp1, policy_fake_server]
       - policy
 
   - id: setup

@@ -58,7 +58,7 @@ def test_process_page_puts_it_on_that_page(tmp_path):
 
 def test_example_model_servers_exclude_each_other_and_share_the_health_check():
     processes = load_config(EXAMPLES / "hub.example.yaml").processes
-    servers = {"policy_server", "policy_server_gr00t", "policy_fake_server"}
+    servers = {"policy_server", "policy_server_gr00t", "policy_server_ftp1", "policy_fake_server"}
     for pid in servers:
         assert servers - {pid} <= set(processes[pid].conflicts)
         assert processes[pid].ready.check == "policy_server_up"

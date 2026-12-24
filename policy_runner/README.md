@@ -1,9 +1,10 @@
 # policy_runner
 
-정책 서버(π0.5, GR00T N1.7. openpi websocket 프로토콜)를 OMY + LEAP rig 에 붙이는 실행기.
+정책 서버(π0.5, GR00T N1.7, FTP-1. openpi websocket 프로토콜)를 OMY + LEAP rig 에 붙이는 실행기.
 녹화기(`tactile_rec`)와 같은 규칙으로 팔·손·카메라를 정렬해 서버에 보낸다. 받은 action chunk 는 30 Hz 격자에서 K 행씩 실행한다.
 
 - 관측: 각 stream 에서 `t_obs` 까지 도착한 샘플만 쓴다. 시각 규칙(recv / mono src, `latency_ms`), 손 feedback 필터, 이미지 JPEG 왕복이 녹화기 변환과 같다. 그래서 학습 데이터와 bit 단위로 같은 입력이 나간다.
+- 촉각: manifest 에 `tactile` 이 있으면 그 위치의 taxel 힘(N)도 보낸다. 데이터셋의 `observation.tactile.distributed` 와 같은 값이다. 이때 촉각 보드가 필수 스트림이 되어, 끊기면 요청을 멈춘다. 영점은 켜기 전에 잡는다.
 - 실행: 요청 1개만 기다린다. 받은 chunk 는 다음 tick 에 채택해 K 행을 보내고, 다 보내면 다음 요청을 한다. 늦은 행은 건너뛰고 기록하며, 밀린 행을 몰아 보내지 않는다.
 - 안전: 받은 chunk 는 늦어도 실행한다(openpi 예제와 같음). NaN·모양 오류·서버 오류, 재연결한 서버의 manifest 불일치, 연속 실패, 관측 실패 지속은 FAULT 로 간다. FAULT 는 reset 해야만 풀린다. 관절 범위·속도 제한은 실행기가 아니라 장치 제어기(LEAP 드라이버의 clip·slew)가 맡는다.
 - 손: `mode: hand` 이면 `leap_teleop --source policy` 에 UDP(deg)로 보낸다. USB 는 `leap_teleop` 만 연다. 팔 명령은 아직 없다.
@@ -32,7 +33,7 @@ uv run policy-runner probe config/runner.fake.yaml --count 20      # 왕복 시�
 - 실제 rig: `config/runner.example.yaml` 과 `manifest.example.yaml` 을 `runner.yaml` / `manifest.yaml` 로 복사한다. 그다음 서버 주소와 checkpoint 정보를 채운다.
 - `mode: hand` 는 `run --allow-hand` 가 있어야 시작한다. 받는 쪽은 `python3 -m leap_teleop.cli --source policy --safe-pose fist --record-udp [--dry-run]`. dry-run 이면 LEAP 을 건드리지 않고 명령값을 손 자세로 돌려보낸다.
 - 가짜 서버 고장 주입: `--jitter-ms`, `--nan-every N`, `--bad-shape-every N`, `--stall-every N`, `--drop-every N`, `--error-every N`.
-- Control Hub: "모델 실행" 페이지. 위쪽 띠에서 `policy_server`(π0.5), `policy_server_gr00t`, `policy`, `leap_policy`, `policy_fake_server` 를 켜고 끈다.
+- Control Hub: "모델 실행" 페이지. 위쪽 띠에서 `policy_server`(π0.5), `policy_server_gr00t`, `policy_server_ftp1`, `policy`, `leap_policy`, `policy_fake_server` 를 켜고 끈다.
 
 ### 화면
 
@@ -43,11 +44,11 @@ uv run policy-runner probe config/runner.fake.yaml --count 20      # 왕복 시�
 
 ### 모델 서버 (5080 PC, 미검증)
 
-모델 서버는 [SHAPE_UP_Policy](https://github.com/sehwa118/SHAPE_UP_Policy) repo 에 있다. π0.5 와 GR00T N1.7 이 같은 [규격](../docs/policy-contract.md)으로 답한다.
+모델 서버는 [SHAPE_UP_Policy](https://github.com/sehwa118/SHAPE_UP_Policy) repo 에 있다. π0.5, GR00T N1.7, FTP-1 이 같은 [규격](../docs/policy-contract.md)으로 답한다.
 
-1. `~/SHAPE_UP_Policy` 에 clone 하고 `scripts/setup.sh pi05` (또는 `gr00t_n17`) 를 실행한다. 다른 위치면 `SHAPE_UP_POLICY` 로 지정한다. 환경 변수는 Hub 를 띄우는 셸에 있어야 한다.
-2. 그 repo 의 `deployments/<모델>.yaml` 에 체크포인트를 적고, `policy-server manifest` 로 이쪽 manifest 를 만든다. π0.5 는 `config/manifest.yaml`, GR00T 는 `config/manifest.gr00t_n17.yaml` 이다.
-3. Hub 의 `policy_server` 나 `policy_server_gr00t` 를 켜고, "준비됨"이 되면 `policy` 를 켠다. GR00T 면 `policy` 의 "GR00T 로 실행" 을 켠다.
+1. `~/SHAPE_UP_Policy` 에 clone 하고 `scripts/setup.sh pi05` (또는 `gr00t_n17`, `ftp1`) 를 실행한다. 다른 위치면 `SHAPE_UP_POLICY` 로 지정한다. 환경 변수는 Hub 를 띄우는 셸에 있어야 한다.
+2. 그 repo 의 `deployments/<모델>.yaml` 에 체크포인트를 적고, `policy-server manifest` 로 이쪽 manifest 를 만든다. π0.5 는 `config/manifest.yaml`, GR00T 는 `config/manifest.gr00t_n17.yaml`, FTP-1 은 `config/manifest.ftp1.yaml` 이다.
+3. Hub 에서 그 모델의 서버를 켜고, "준비됨"이 되면 `policy` 를 켠다. GR00T 나 FTP-1 이면 `policy` 의 "… 로 실행" 옵션을 켠다.
 
 명령줄에서는 `--manifest` 로 모델을 바꾼다: `policy-runner run config/runner.yaml --manifest config/manifest.gr00t_n17.yaml`.
 

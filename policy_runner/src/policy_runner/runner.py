@@ -48,8 +48,12 @@ def synthetic_request(cfg: RunnerConfig, hub: Hub) -> dict:
         shape = features.oriented_shape(int(meta["height"]), int(meta["width"]),
                                         int(meta["rotation_deg"]))
         images[name] = np.zeros(shape, dtype=np.uint8)
-    return {"state": np.zeros(ACTION_DIM, dtype=np.float32), "images": images,
-            "prompt": cfg.prompt}
+    request = {"state": np.zeros(ACTION_DIM, dtype=np.float32), "images": images,
+               "prompt": cfg.prompt}
+    if cfg.manifest.tactile:
+        request["tactile"] = {place: np.zeros((taxels, 3), dtype=np.float32)
+                              for place, taxels in cfg.manifest.tactile.items()}
+    return request
 
 
 def finite_max(values: np.ndarray) -> float | None:
@@ -64,7 +68,8 @@ class Runner:
         self.clock = self.hub.clock
         self.trace_path = cfg.trace_dir / f"{time.strftime('%Y-%m-%d_%H%M%S')}.jsonl"
         self.trace = Trace(self.trace_path)
-        self.aligner = ObsAligner(self.hub, cfg.cameras, cfg.max_age_ms, cfg.max_skew_ms)
+        self.aligner = ObsAligner(self.hub, cfg.cameras, cfg.max_age_ms, cfg.max_skew_ms,
+                                  cfg.manifest.tactile)
         self.client = PolicyClient(cfg.endpoint, cfg.connect_timeout_s, cfg.manifest)
         self.worker = InferenceWorker(self.client, self.aligner, cfg.prompt, self.clock,
                                       cfg.infer_timeout_s, cfg.manifest.pred_horizon, cfg.dt_ns,

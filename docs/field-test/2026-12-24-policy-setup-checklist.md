@@ -1,4 +1,4 @@
-# 현장 PC 설정 checklist: D435i 추가와 모델 서버 (π0.5, GR00T N1.7)
+# 현장 PC 설정 checklist: D435i 추가와 모델 서버 (π0.5, GR00T N1.7, FTP-1)
 
 [PR #4](https://github.com/chlgkals07/SHAPE_UP_Tactile/pull/4)를 합친 뒤 **User PC(RTX 5080)** 에서 할 일이다. 위에서부터 순서대로 한다.
 결과는 `docs/field-test/YYYY-MM-DD-results.md` 에 이 문서의 번호 그대로 남긴다. 적을 값은 맨 아래 표에 모아 두었다.
@@ -9,7 +9,7 @@
 | 1 | 코드와 설정 파일 갱신 | 꼭 | | 예전 설정 백업, 새 설정 검사 통과 |
 | 2 | 카메라 2대 | **최우선** | | 두 대 모두 30 fps, 화면이 똑바로 섬, D435i 고정 |
 | 3 | 시험 녹화 | **최우선** | 예 | 카메라 2대가 들어간 에피소드 2개 |
-| 4 | 모델 환경 설치 | 꼭 | | 두 모델 환경에서 GPU 가 보임 |
+| 4 | 모델 환경 설치 | 꼭 | | 세 모델 환경에서 GPU 가 보임 |
 | 5 | 연결 시험 (가짜 모델) | 꼭 | 예 | 실행기가 RUNNING, 감사 문제 0 |
 | 6 | GR00T 메모리 확인 | 여유 | | 5080 에서 추론 성공, 최대 메모리 기록 |
 | 7 | 실제 checkpoint 실행 | 학습 뒤 | 예 | dry-run 에서 정상 동작 |
@@ -134,13 +134,15 @@ Control Hub 의 "수집" 실행표대로 켠다. 안전 절차는 [텔레옵 가
 
 - [ ] 녹화기 화면에서 두 카메라가 보인다.
 - [ ] **손목 화면이 똑바로 서 있다.** `rotation_deg: 90` 은 예전 장착(`wrist_flip`) 때 정한 값이다. 누워 있거나 뒤집혔으면 `rig.yaml` 의 `cam_wrist.rotation_deg` 를 0, 90, 180, 270 중에서 바꾸고 녹화기를 다시 켠다.
-- [ ] 손을 뗀 상태에서 촉각 영점(`Z`)을 잡았다.
+- [ ] 손을 뗀 상태에서 촉각 영점(`Z`)을 잡았다. FTP-1 은 촉각을 입력으로 쓰므로, **본 녹화에서는 세션마다 빠뜨리지 않는다.**
+- [ ] 센서 페이지에서 촉각 8곳이 모두 반응한다 (눌러서 확인).
 - [ ] 10초짜리 에피소드를 **2개** 녹화하고 성공(`S`)으로 저장했다.
 
 ```bash
 tactile-rec inspect <저장된 에피소드 폴더>
 ```
 
+- [ ] `tactile_a` 가 약 90 Hz 다.
 - [ ] `cam_wrist` 와 `cam_ext` 가 모두 약 30 Hz 이고 `write-dropped` 표시가 없다 (0 이면 나오지 않는다).
 
 여기까지 통과하면 본 데이터를 모아도 된다. 변환은 4번의 π0.5 환경을 설치한 뒤에 확인한다.
@@ -159,7 +161,7 @@ nvidia-smi
 df -h ~
 ```
 
-- [ ] 여유 공간이 100 GB 이상이다.
+- [ ] 여유 공간이 120 GB 이상이다.
 
 ```bash
 sudo apt install -y ffmpeg git-lfs tmux
@@ -179,7 +181,11 @@ cd ~/SHAPE_UP_Policy && scripts/setup.sh pi05
 scripts/setup.sh gr00t_n17
 ```
 
-GR00T 전체 설치는 아직 해 본 적이 없다. 실패하면 마지막 30줄을 results 에 붙인다. π0.5 는 GR00T 와 따로 설치되므로 계속 진행할 수 있다.
+```bash
+scripts/setup.sh ftp1
+```
+
+GR00T 전체 설치는 아직 해 본 적이 없다. 실패하면 마지막 30줄을 results 에 붙인다. 모델마다 따로 설치되므로 나머지는 계속 진행할 수 있다.
 
 ```bash
 third_party/Isaac-GR00T/.venv/bin/hf auth login
@@ -199,7 +205,11 @@ scripts/run.sh pi05 -c "import jax; print(jax.devices())"
 scripts/run.sh gr00t_n17 -c "import torch; print(torch.cuda.get_device_name(0)); torch.ones(1).cuda()"
 ```
 
-- [ ] RTX 5080 이 나오고 오류가 없다.
+```bash
+scripts/run.sh ftp1 -c "import torch; print(torch.cuda.get_device_name(0)); torch.ones(1).cuda()"
+```
+
+- [ ] 두 명령 모두 RTX 5080 이 나오고 오류가 없다.
 
 3번에서 녹화한 에피소드를 변환해 본다.
 
@@ -225,13 +235,13 @@ cd ~/SHAPE_UP_Tactile/policy_runner && uv sync --extra rig --extra dev && uv pip
 cp -n config/runner.example.yaml config/runner.yaml; cp -n config/manifest.example.yaml config/manifest.yaml
 ```
 
-- [ ] `config/runner.yaml` 을 고쳤다. 전에 쓰던 파일이 있으면 `cam_ext: 200` 도 추가한다.
+- [ ] `config/runner.yaml` 을 고쳤다. 전에 쓰던 파일이 있으면 `cam_ext: 200` 과 `tactile_a: 100` 도 추가한다.
 
 | 키 | 값 |
 |---|---|
 | `rig` | `../../recorder/config/rig.yaml` |
 | `manifest` | `manifest.yaml` |
-| `observation.max_age_ms` | `cam_wrist`, `cam_ext`, `arm_state`, `hand` 네 개 모두 |
+| `observation.max_age_ms` | `cam_wrist`, `cam_ext`, `arm_state`, `hand`, `tactile_a` 다섯 개 모두 |
 | `execution.mode` | `dry_run` |
 
 ```bash
@@ -263,6 +273,17 @@ python audit/summary.py "$(ls -t traces/2*.jsonl | head -1)"
 ```
 
 - [ ] 늦은 행(`late`) 비율을 적었다. 실제 PC 에서는 처음 재는 값이다.
+
+### 5-2b. 촉각까지 보내기 (FTP-1 규격)
+
+가짜 모델에 FTP-1 의 규격을 씌워서, 촉각 8곳이 끝까지 전달되는지 본다. Hub 의 가짜 서버와 실행기를 끄고 새 터미널에서 켠다.
+
+```bash
+cd ~/SHAPE_UP_Policy && uv run --project common policy-server hold deployments/ftp1.yaml
+```
+
+- [ ] Hub 에서 "촉각 영점" 을 한 뒤, 모델 실행기를 "FTP-1 로 실행" 을 켜고 시작한다.
+- [ ] `RUNNING` 이고 스트림 목록에 `tactile_a` 가 나온다. `taxels, manifest` 오류가 나오면 센서 모델이 11/17 과 다른 것이니 적어 온다.
 
 ### 5-3. 실제 손 실측값으로 한 번 더
 
@@ -318,8 +339,15 @@ GR00T:
 cd ~/SHAPE_UP_Policy && third_party/Isaac-GR00T/.venv/bin/policy-server manifest deployments/gr00t_n17.yaml > ~/SHAPE_UP_Tactile/policy_runner/config/manifest.gr00t_n17.yaml
 ```
 
+FTP-1:
+
+```bash
+cd ~/SHAPE_UP_Policy && third_party/ftp1-policy/.venv/bin/policy-server manifest deployments/ftp1.yaml > ~/SHAPE_UP_Tactile/policy_runner/config/manifest.ftp1.yaml
+```
+
+- [ ] FTP-1 이면 서버를 켜기 전에 "촉각 영점" 을 했다. 손에 아무것도 닿지 않은 상태에서 한다.
 - [ ] D435i 화면이 2번에서 저장한 화면과 같다.
-- [ ] Hub 에서 5-3 과 같은 방식(`leap_policy` dry-run 끔, `mode: dry_run`)으로 켠다. 가짜 서버 대신 π0.5 나 GR00T 서버를 켜고 "준비됨"을 기다린다. GR00T 면 모델 실행기의 "GR00T 로 실행" 도 켠다.
+- [ ] Hub 에서 5-3 과 같은 방식(`leap_policy` dry-run 끔, `mode: dry_run`)으로 켠다. 가짜 서버 대신 그 모델의 서버를 켜고 "준비됨"을 기다린다. GR00T 나 FTP-1 이면 모델 실행기의 "… 로 실행" 옵션도 켠다.
 - [ ] dry-run 으로 돌려 왕복 시간, `HOLD` 비율, 최대 GPU 메모리를 적었다.
 - [ ] 관절 그래프에서 모델 예측이 지금 자세 근처에서 시작하고 갑자기 튀지 않는다. 물체를 옮기면 예측이 달라진다.
 
@@ -350,7 +378,7 @@ cd ~/SHAPE_UP_Policy && third_party/Isaac-GR00T/.venv/bin/policy-server manifest
 | 3 | `cam_wrist.rotation_deg` | |
 | 3 | 카메라 Hz (손목 / 외부) | |
 | 4 | GPU 메모리 전체 / 평소 사용량 | |
-| 4 | π0.5 설치, GR00T 설치 결과 | |
+| 4 | π0.5, GR00T, FTP-1 설치 결과 | |
 | 5 | `late` 비율, 감사 결과 | |
 | 6 | GR00T 최대 메모리, 추론 시간 | |
 | 7 | 왕복 시간, `HOLD` 비율, 최대 메모리 (모델별) | |

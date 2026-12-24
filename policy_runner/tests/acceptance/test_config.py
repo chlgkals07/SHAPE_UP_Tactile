@@ -76,7 +76,9 @@ def test_config_mismatch_with_manifest_is_a_config_error(files, tmp_path):
 def test_every_example_manifest_fits_the_example_rig():
     config = Path(__file__).resolve().parents[2] / "config"
     horizons = {}
-    for name in ("manifest.example.yaml", "manifest.gr00t_n17.yaml"):
+    for name in ("manifest.example.yaml", "manifest.gr00t_n17.yaml", "manifest.ftp1.yaml"):
         cfg = runner_config.load(config / "runner.example.yaml", manifest=config / name)
         horizons[name] = cfg.manifest.pred_horizon
-    assert horizons == {"manifest.example.yaml": 50, "manifest.gr00t_n17.yaml": 40}
+        assert ("tactile_a" in cfg.required_streams) == (name == "manifest.ftp1.yaml")
+    assert horizons == {"manifest.example.yaml": 50, "manifest.gr00t_n17.yaml": 40,
+                        "manifest.ftp1.yaml": 32}
