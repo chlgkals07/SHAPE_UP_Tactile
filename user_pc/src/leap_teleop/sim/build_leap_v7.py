@@ -453,6 +453,11 @@ def build(step: Path, out_dir: Path = OUT_DIR, cache: Path | None = None,
                                    if any(k in n for k in names)])
             rot_l, _ = chain.link_pose(link, {})
             out_hint = rot_l.T @ np.array([1.0, 0.0, 0.0])  # palm side at q = 0, link frame
+            if segment == "pad":  # case -> cap. The thumb faces sideways at q = 0, so there the
+                # palm hint is a coin toss (thumb_pad was stored inside out until 12/23).
+                part = {r: np.concatenate([v for n, v, _ in by_link[link][r] if "S1610" in n])
+                        for r in ("sensor_body", "sensor_pad")}
+                out_hint = part["sensor_pad"].mean(0) - part["sensor_body"].mean(0)
             head = next(h for h, l in TIP_HEADS.items() if l == tip_link)
             tip_rot, tip_pos = chain.link_pose(head, {})
             along_hint = rot_l.T @ (tip_pos - chain.link_pose(link, {})[1])

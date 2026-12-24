@@ -216,6 +216,8 @@ processes:
     cmd: leap_manus --record-udp
     flags:
       - {id: dry_run, label: "dry-run (LEAP 을 건드리지 않고 로그만)", arg: --dry-run, default: true}
+      # 둘 다 켜면 뒤에 오는 affine 이 이긴다
+      - {id: tactile, label: "엄지 새 IK (tactile, 시뮬만 확인)", arg: "--thumb tactile", default: false}
       - {id: affine, label: "엄지 affine (진단용)", arg: "--thumb affine", default: false}
     requires: [manus]
     conflicts: [leap_leader, leap_zero]

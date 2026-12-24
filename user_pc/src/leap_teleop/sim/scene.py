@@ -64,8 +64,9 @@ HANDS = {
 }
 
 
-def build_scene(gravity: bool = False, fetch: bool = True, hand: str = "dex"):
-    """(MjModel, SceneInfo). ``hand``: which LEAP model the scene simulates (see HANDS)."""
+def build_scene(gravity: bool = False, fetch: bool = True, hand: str = "dex", extra=None):
+    """(MjModel, SceneInfo). ``hand``: which LEAP model the scene simulates (see HANDS).
+    ``extra(spec)`` may add to the scene before it is compiled (an object to grasp)."""
     import mujoco
 
     urdf = HANDS[hand]
@@ -98,6 +99,8 @@ def build_scene(gravity: bool = False, fetch: bool = True, hand: str = "dex"):
     for child in ("mcp_joint", "mcp_joint_2", "mcp_joint_3", "thumb_temp_base"):
         spec.add_exclude(bodyname1="palm_lower", bodyname2=child)
     _add_human(spec)
+    if extra is not None:
+        extra(spec)
     model = spec.compile()
 
     info = SceneInfo(

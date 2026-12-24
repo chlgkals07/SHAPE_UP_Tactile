@@ -48,7 +48,7 @@ from leap_teleop.kinematics import LEAP_URDF, load_chain
 from leap_teleop.sim.glove_recording import (FINGERS, FLEX, GATE_MM, GloveRecording, Operator,
                                              find_recordings, load_recording, operator_from,
                                              quality, tip_distances)
-from leap_teleop.sim.session import DIGIT_BODIES, METHODS, RETARGET_HZ, USER_PC, TeleopSession
+from leap_teleop.sim.session import DIGIT_BODIES, RETARGET_HZ, USER_PC, TeleopSession, method_spec
 from leap_teleop.types import Reading
 
 SLEW_DEG_S = 120.0  # hand/leap_v1.py default
@@ -68,10 +68,10 @@ class ReplaySession(TeleopSession):
     """TeleopSession with a recording in place of the fake hand (scene, gains and taxels as is)."""
 
     def __init__(self, rec: GloveRecording, operator: Operator, method: str,
-                 config: Path | None = None, slew_dps: float | None = SLEW_DEG_S) -> None:
+                 config: Path | None = None, slew_dps: float | None = SLEW_DEG_S, extra=None) -> None:
         self.rec, self.operator, self.slew_dps = rec, operator, slew_dps
         self._sample = 0
-        super().__init__(method, hand="v7", config=config)
+        super().__init__(method, hand="v7", config=config, extra=extra)
         if method == "learned":  # its features are normalised by the operator's calibration
             from leap_teleop.learned.features import FeatureCalibration
 
@@ -335,7 +335,8 @@ def pool(workers: int) -> ProcessPoolExecutor:
 def main(argv: Sequence[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("recordings", nargs="+", type=Path, help="takes, bags, episodes, .jsonl, or folders of them")
-    p.add_argument("--methods", nargs="+", default=list(DEFAULT_METHODS), choices=METHODS)
+    p.add_argument("--methods", nargs="+", default=list(DEFAULT_METHODS), type=method_spec,
+                   metavar="METHOD[@field=value]", help="config changes per method, e.g. ik@pinch_blend_mm=20:90")
     p.add_argument("--calib-from", nargs="+", type=Path, help="keyframes from these (default: the replayed ones)")
     p.add_argument("--calibration", type=Path, help="manus_calibration.yaml (default: the take's own copy, "
                                                     "else open/fist from the recordings)")

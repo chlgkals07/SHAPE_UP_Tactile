@@ -1,0 +1,189 @@
+"""Affine fingers + thumb-only IK on the thumb's tactile sensor (``leap_manus --thumb tactile``;
+checked in simulation only so far).
+
+The structure is the production ``ik`` and WHIRL (arXiv:2609.06009, Manus -> LEAP): index, middle
+and ring follow the glove angles joint by joint, only the 4-DoF thumb is solved. What changes is
+the thumb target. Replaying the 12/22 recordings showed why the production thumb over-moves:
+
+  - its target is "thumb CMC -> tip x index-length scale (1.57)", 173 mm from the LEAP thumb base
+    in the median, but the LEAP thumb reaches 140 mm. The IK chases a point it cannot reach.
+  - joint 15 maps the operator's open..fist IP range onto 0..70 deg. In a fist that range is only
+    ~12 deg, so a small IP motion is multiplied by ~6.
+
+Objective (positions in cm, angles in rad), over joints 12-15:
+
+    |c(q) - c*|^2                    thumb SENSOR centre on the target (tactile, not the tip point)
+  + direction |u(q) - u_h|^2         distal link along the operator's distal phalanx (IP -> tip);
+                                     the DIP->tip term of 2506.09384, and BiDex's second point
+  + opposition |n(q) - n_h|^2        thumb -> index direction (WHIRL's term)
+  + face w (1 + n_thumb . n_f)^2     near a pinch, turn the thumb sensor to the finger's sensor
+  + posture |q13,14 - mid-range|^2   one of the two twists of joint 13 (joint term of 2506.09384)
+  + prior |q - q_prior|^2 + smooth |q - q_prev|^2
+
+  c*, far from a pinch:  LEAP index MCP + s (operator's thumb tip - index MCP), palm frames
+  c*, near finger f:     f's SENSOR centre + s l(d) (operator's thumb-from-f direction),
+                         l(d) the rescaling of 2506.09384: 0 below EPS_MM, d again at ``far``
+  s = LEAP thumb length / operator's thumb length, measured from the glove skeleton.
+
+No object, grasp class or pose table is involved.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import numpy as np
+
+from leap_teleop.kinematics import least_squares
+from leap_teleop.retarget.manus_leap import (CM, PARTNER_JOINTS, PARTNER_SLICE, THUMB, THUMB_JOINTS,
+                                             ManusLeapRetargeter, _unit, human_palm_basis, human_tip,
+                                             tip_gate)
+from leap_teleop.types import HumanHand
+
+FINGERS = ("index", "middle", "ring")
+SEGMENTS = ("thumb_temp_base", "thumb_pip", "thumb_dip", "thumb_fingertip", "thumb_tip_head")
+
+
+@dataclass(frozen=True)
+class ThumbTactileConfig:
+    direction: float = 4.0   # 30 deg off costs as much as a 1 cm position error
+    opposition: float = 0.0
+    face: float = 2.0
+    posture: float = 3.0     # joints 13, 14 toward mid-range (joint regulariser of 2506.09384)
+    prior: float = 0.01
+    natural: bool = True     # joints 14, 15 do not bend backwards past a human thumb's range
+    smooth: float = 0.05
+    eps_mm: float = 10.0     # l(d) = 0 below this (2506.09384: 10 mm)
+    scale: float = 0.0       # 0 = thumb length ratio
+    blend_mm: tuple[float, float] = (10.0, 80.0)  # operator thumb-finger distance: full .. no blend
+    gate_mm: tuple[float, float] = (-10.0, 15.0)  # manus_leap.tip_gate, wider so it does not switch
+    unbend: bool = False     # near a pinch, thumb_face.dip/pip_offset_deg less finger flexion
+    whirl: bool = False      # WHIRL's objective alone: tip point, opposition, no pinch blend
+
+
+class ThumbTactileRetargeter(ManusLeapRetargeter):
+    def __init__(self, cfg, calibration, fist_pose, chain,
+                 options: ThumbTactileConfig | None = None) -> None:
+        super().__init__(cfg, calibration, fist_pose, chain, "ik")
+        self._opt = options or ThumbTactileConfig()
+        self._blend, self._gate = self._opt.blend_mm, self._opt.gate_mm
+        self._press = cfg.thumb_face.press_mm / 1000.0  # position control: target behind the surface
+        rotation, ip = chain.link_pose("thumb_fingertip", {})
+        self._tip = rotation.T @ (chain.link_position("thumb_tip_head", {}) - ip)
+        sensor = cfg.thumb_face.sensors["thumb"]
+        self._centre, self._normal = sensor.center_m, sensor.normal
+        self._point = self._tip if self._opt.whirl else self._centre
+        points = [chain.link_position(name, {}) for name in SEGMENTS]
+        self._length = sum(float(np.linalg.norm(b - a)) for a, b in zip(points, points[1:]))
+        self._index_mcp = chain.link_position("mcp_joint", {})
+        self._upper = self._upper.copy()  # beyond this joint 12 presses the thumb into the palm
+        if self._opt.natural:
+            self._lower = self._lower.copy()
+            back = np.radians(cfg.thumb_ip_extend_max_deg)
+            self._lower[2:] = np.maximum(self._lower[2:], [0.0, -back])
+        # Two thumb poses reach the same point with joint 13 twisted either way; this picks one.
+        self._rest = np.radians(self._fist[13:15] / 2.0 + cfg.urdf_offset_deg[13:15])
+        self._upper[0] = min(self._upper[0], np.radians(cfg.thumb_face.thumb_palm_max_deg))
+
+    def human_scale(self, human: HumanHand) -> float:
+        """LEAP / operator thumb length. Bone lengths do not change with the pose."""
+        if self._opt.scale > 0.0:
+            return self._opt.scale
+        nodes = dict(human.nodes or ())
+        names = ("Thumb/MCP", "Thumb/PIP", "Thumb/DIP", "Thumb/TIP")
+        if any(n not in nodes for n in names):
+            return self._scale
+        points = [np.asarray(nodes[n][:3], dtype=np.float64) for n in names]
+        length = sum(float(np.linalg.norm(b - a)) for a, b in zip(points, points[1:]))
+        return self._length / length if length > 0.0 else self._scale
+
+    def finger_weights(self, human: HumanHand) -> tuple[dict, dict]:
+        """Pinch weight per finger (0..1, summing to at most 1) and the thumb-from-tip vectors.
+        The nearest finger dominates: pulled to several at once, the thumb reaches none."""
+        near, far = self._blend
+        thumb, weights, vectors, gaps = human.point("thumb_tip"), {}, {}, {}
+        for f in FINGERS:
+            tip = human_tip(human, f)
+            if tip is None:
+                continue
+            vectors[f] = thumb - tip
+            gaps[f] = 1000.0 * float(np.linalg.norm(vectors[f]))
+            ramp = float(np.clip((far - gaps[f]) / (far - near), 0.0, 1.0))
+            if ramp > 0.0:
+                ramp *= tip_gate(human, f, tip, self._gate)
+            if ramp > 0.0:
+                weights[f] = ramp
+        if weights:
+            closest = min(gaps[f] for f in weights)
+            share = {f: w * np.exp(-(gaps[f] - closest) / 5.0) for f, w in weights.items()}
+            total, peak = sum(share.values()), max(weights.values())
+            weights = {f: peak * v / total for f, v in share.items()}
+        return weights, vectors
+
+    def thumb_ik(self, human: HumanHand, command: np.ndarray) -> np.ndarray:
+        opt, offset = self._opt, self._cfg.urdf_offset_deg
+        rotation = self._leap_basis @ human_palm_basis(human, self._cfg.flip_normal).T
+        scale = self.human_scale(human)
+        tip_h, ip_h = human.point("thumb_tip"), human.point("thumb_ip")
+        target = self._index_mcp + scale * rotation @ (tip_h - human.point("index_mcp"))
+        distal_h = rotation @ _unit(tip_h - ip_h)
+
+        weights, vectors = ({}, {}) if opt.whirl else self.finger_weights(human)
+        self.last_finger_weights = weights
+        shift, normal, blend = np.zeros(3), np.zeros(3), min(1.0, sum(weights.values()))
+        far = self._blend[1]
+        for f, w in weights.items():
+            if opt.unbend:  # affine fingertips curl their sensors away from the thumb
+                face, first = self._cfg.thumb_face, PARTNER_SLICE[f].start
+                for joint, amount in ((first + 2, face.pip_offset_deg), (first + 3, face.dip_offset_deg)):
+                    command[joint] = max(command[joint] - w * amount, min(command[joint], 0.0))
+            q = np.radians(command[PARTNER_SLICE[f]] + offset[PARTNER_SLICE[f]])
+            centre, n = self.sensor_face(f, dict(zip(PARTNER_JOINTS[f], q)))
+            d = 1000.0 * float(np.linalg.norm(vectors[f]))
+            length = max(0.0, d - opt.eps_mm) * far / (far - opt.eps_mm) / 1000.0
+            shift += w * (centre + scale * length * rotation @ _unit(vectors[f])
+                          - self._press * n - target)
+            normal += w * n
+        target = target + shift
+        index_q = np.radians(command[PARTNER_SLICE["index"]] + offset[PARTNER_SLICE["index"]])
+        index_tip = self._chain.link_position("index_tip_head",
+                                              dict(zip(PARTNER_JOINTS["index"], index_q)))
+        oppose_h = rotation @ _unit(human.point("index_tip") - tip_h)
+
+        prior = np.radians(command[THUMB] + offset[THUMB])
+        # Joint 15's prior is the operator's own IP bend, degree for degree.
+        prior[3] = np.radians(human.angles[self._cfg.sources[15]] - self._h_open[15])
+        prior = np.clip(prior, self._lower, self._upper)
+        previous = prior if self._q_prev is None else self._q_prev
+        # Near a pinch the sensor face, not the operator's phalanx, decides the orientation.
+        w_dir, w_opp, w_p, w_s = np.sqrt((0.0 if opt.whirl else opt.direction * (1.0 - blend),
+                                          opt.opposition,
+                                          opt.prior, opt.smooth))
+        w_post = np.sqrt(opt.posture)
+        # A face normal is only defined near a pinch; its weight fades with the blend.
+        w_face = np.sqrt(opt.face * blend) if blend > 0.0 else 0.0
+        normal = _unit(normal) if blend > 0.0 else normal
+        distal_axis = _unit(self._tip)
+
+        def residual(q: np.ndarray) -> np.ndarray:
+            rot, ip = self._chain.link_pose("thumb_fingertip", dict(zip(THUMB_JOINTS, q)))
+            point = ip + rot @ self._point
+            return np.concatenate((
+                (point - target) * CM,
+                w_dir * (rot @ distal_axis - distal_h),
+                w_opp * (_unit(index_tip - point) - oppose_h),
+                [w_face * (1.0 + (rot @ self._normal) @ normal)],
+                w_post * (q[1:3] - self._rest),
+                w_p * (q - prior),
+                w_s * (q - previous),
+            ))
+
+        solved = least_squares(residual, previous, self._lower, self._upper, iterations=10)
+        self._q_prev = solved
+        self.last_target = target
+        self.last_error_mm = 1000.0 * float(np.linalg.norm(self.thumb_point(solved) - target))
+        return np.degrees(solved) - offset[THUMB]
+
+    def thumb_point(self, q: np.ndarray) -> np.ndarray:
+        rot, ip = self._chain.link_pose("thumb_fingertip", dict(zip(THUMB_JOINTS, q)))
+        return ip + rot @ self._point

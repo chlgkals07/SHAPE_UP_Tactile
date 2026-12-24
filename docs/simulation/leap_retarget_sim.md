@@ -441,3 +441,45 @@ open → index → open → middle → index → tripod → fist → power → r
 - 이 모드는 상대 손가락도 최대 20°·w 움직인다 (처음 범위였던 "상대 손가락은 기존 명령 유지"와 다르다). 손가락을 고정하면 면 정렬 상한이 index −0.19였다.
 - `tip_gate`는 Manus raw node `X/DIP`가 distal 관절이라는 가정이다. 실제 녹화에서 노드 이름과 위치를 확인해야 한다.
 - 영상: `python3 -m leap_teleop.sim.face_video --partner index` (close → 살짝 벌림 → close), `--sequence` (여러 동작).
+
+## 컵 잡기와 촉각 접촉 (`glove_grasp`, 12/23)
+
+녹화에는 물체가 없으므로, 손을 쥐는 take(A01, F02)의 닫는 동작으로 가상 원통을 쥐게 한다.
+
+```bash
+MUJOCO_GL=egl PYTHONPATH=src python3 -m leap_teleop.sim.glove_grasp ~/shapeup_manus --methods ik ik_tactile_unbend --objects cup bottle
+```
+
+- 결과: `sim_out/grasp/grasp.md`, `grasp.json`, `grasp.png` (파란 센서 = 물체에 0.3 N 넘게 닿음).
+- 설정 바꾸기: `glove_replay`와 `glove_grasp` 모두 `방법@설정=값`을 받는다. 예: `"ik@pinch_blend_mm=10:80"`,
+  `"ik@fist_override_deg.thumb_cmc_side=60"`. 여러 개는 `@`로 잇는다.
+- 쥐는 정도: 물체에 맞는 만큼(`glove_grasp.CLOSING`)부터 0.2 더 쥔 것까지. 이 관계는 12/22 골격에서 쟀고, 손가락 살 두께 8 mm는 가정이다.
+
+| 물체 | 방법 | 엄지 센서 접촉 | 버틴 방향 /6 |
+|---|---|---|---|
+| cup Ø75 | ik / ik_tactile_unbend | 4% / 4% | 2.4 / 2.3 |
+| bottle Ø65 | ik / ik_tactile_unbend | 38% / 33% | 2.6 / 3.4 |
+
+- 한계: 물체가 딱딱하고 위치는 가정이다. 힘 값은 보정 안 된 gain 기준이다.
+- 고친 버그: `sensors.json`의 `thumb_pad`가 뒤집혀 있어 눌러도 거의 0으로 읽혔다. 그 전에 잰 엄지 pad 값은 버린다.
+
+## 엄지만 IK + 촉각 센서 (`ik_tactile`, 12/24)
+
+손가락은 affine, 엄지만 IK (WHIRL 2609.06009와 같은 구조). 코드: `retarget/thumb_tactile.py`. 기본값은 그대로 `ik`이고, 실물에서는 `leap_manus --thumb tactile`(= `ik_tactile_unbend`) 또는 Control Hub의 "엄지 새 IK"로 켠다. 실물은 아직 시험하지 않았다.
+
+12/22 녹화 40개로 본 `ik` 엄지의 문제:
+
+1. 목표가 닿지 않는 곳에 있다. 엄지 뿌리에서 173 mm(중앙값)인데 LEAP 엄지는 140 mm까지 닿는다. 검지 길이비 1.57을 엄지에도 썼기 때문이다.
+2. 15번(IP)이 과하게 움직인다. 편 손~주먹에서 사람 IP는 약 12도 변하는데 이를 0~70도로 늘린다.
+
+수정: 검지 MCP 기준 + 엄지 길이비 1.33, 엄지 끝 대신 센서 면 중심, 끝마디 방향 항과 관절 자세 항(2506.09384), 가장 가까운 손가락의 센서로 당김.
+`ik_tactile_unbend`는 핀치 때만 손가락 DIP/PIP를 30/15도까지 덜 굽힌다. `whirl`은 논문 식(좌표 정렬은 논문에 값이 없어 우리 것을 씀).
+
+| 40개, 핀치 33번 | `ik` | `whirl` | `ik_tactile` | `ik_tactile_unbend` |
+|---|---|---|---|---|
+| 엄지 속도 p99 (도/s, 중앙값) | 419 | 204 | 247 | 252 |
+| 두 센서 모두 접촉 | 2 | 0 | 1 | 10 |
+
+설정을 고른 데이터와 평가한 데이터가 같다. 컵 벤치에서는 엄지 센서 접촉이 나아지지 않았다 (컵 4%, 병 33~38%).
+
+알려진 문제 (12/24 시뮬): 약지 핀치는 12번 관절 상한 110도 때문에 약 8 mm 못 미친다(D04). 0.5초 안팎의 빠른 핀치는 속도 제한 120도/s 때문에 늦는다(D10). 검지 pulp 핀치를 유지하는 동안 15번이 -20~+25도를 오간다(D02). 주먹에서 엄지가 손가락을 덮지 않고 옆에 선다(A01).

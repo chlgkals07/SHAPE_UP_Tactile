@@ -39,7 +39,9 @@ def build_parser() -> argparse.ArgumentParser:
         "--manus-calibration", type=Path, default=Path("config/manus_calibration.yaml")
     )
     parser.add_argument(
-        "--thumb", choices=("ik", "affine"), default="ik", help="Manus thumb retargeting"
+        "--thumb", choices=("ik", "affine", "tactile"), default="ik",
+        help="Manus thumb retargeting (tactile: new thumb IK on the tip sensors, 12/24, "
+             "checked in simulation only)",
     )
     parser.add_argument("--glove-side", default="Right", help="Manus glove side to follow")
     parser.add_argument("--rate", type=float, default=50.0, help="control loop Hz (10-200)")
@@ -103,13 +105,14 @@ def build_retargeter(
             f"{args.manus_calibration} is a nominal example, not this operator's hand. "
             "Run `python3 -m leap_teleop.tools.calibrate_manus`."
         )
-    return ManusLeapRetargeter(
-        args.manus,
-        load_manus_calibration(args.manus_calibration),
-        fist_pose,
-        load_chain(LEAP_URDF),
-        args.thumb,
-    )
+    calibration, chain = load_manus_calibration(args.manus_calibration), load_chain(LEAP_URDF)
+    if args.thumb == "tactile":  # the simulator's ik_tactile_unbend
+        from leap_teleop.retarget.thumb_tactile import ThumbTactileConfig, ThumbTactileRetargeter
+
+        print("[teleop] thumb: tactile IK")
+        return ThumbTactileRetargeter(
+            args.manus, calibration, fist_pose, chain, ThumbTactileConfig(unbend=True))
+    return ManusLeapRetargeter(args.manus, calibration, fist_pose, chain, args.thumb)
 
 
 def build_driver(args: argparse.Namespace) -> HandDriver:

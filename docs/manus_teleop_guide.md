@@ -130,7 +130,7 @@ echo 1 | sudo tee /sys/bus/usb-serial/devices/ttyUSB0/latency_timer
 | 단축 명령 | 하는 일 |
 |---|---|
 | `leap_env` | ROS + Manus msgs + PYTHONPATH, `user_pc/`로 이동. `LEAP_NO_ZENOH`가 있으면 남은 zenoh 변수도 지운다 |
-| `leap_manus` | Manus → LEAP (엄지 IK, 주먹 safe-pose). `--dry-run`, `--thumb affine`, `--kp`/`--kd` (기본 공식값 P 600 / D 200 / 350 mA), `--log-csv logs/run.csv` (틱마다 기록 → `python3 -m leap_teleop.tools.analyze_log`) |
+| `leap_manus` | Manus → LEAP (엄지 IK, 주먹 safe-pose). `--dry-run`, `--thumb affine`, `--thumb tactile`(새 엄지 IK, 12/24, 시뮬만 확인), `--kp`/`--kd` (기본 공식값 P 600 / D 200 / 350 mA), `--log-csv logs/run.csv` (틱마다 기록 → `python3 -m leap_teleop.tools.analyze_log`) |
 | `leap_glovecal --force` | 글러브 캘리브레이션 (편 손 → 주먹) |
 | `leap_check` | LEAP 모터 ID 0~15 응답 확인 |
 | `leap_leader` / `leap_record` / `leap_topics` | 2단계 leader 트리거 / 5단계 기록용 발행 / 토픽 목록 |
@@ -396,6 +396,7 @@ leap_manus --dry-run
 leap_check                    # ID 0~15 응답, 오류 0
 leap_manus                    # 엄지 IK (기본). 편 손, 주먹, 손가락 하나씩, 엄지, pinch 순서로 천천히
 # leap_manus --thumb affine   # 진단용: 엄지 대응이 이상할 때만
+# leap_manus --thumb tactile  # 새 엄지 IK (센서 면 기준). --dry-run 먼저, 실물은 물체 없이 천천히
 ```
 `manus_leap.yaml`은 시작할 때만 읽는다. 값을 바꾸면 `Ctrl+C` 후 다시 띄운다.
 

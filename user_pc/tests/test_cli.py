@@ -111,6 +111,19 @@ def test_manus_dry_run_uses_the_manus_retargeter(monkeypatch):
     assert isinstance(used[0], ManusLeapRetargeter)
 
 
+def test_thumb_tactile_runs_the_simulated_method(monkeypatch):
+    """--thumb tactile must be what glove_replay scored as ik_tactile_unbend; ik stays the default."""
+    from leap_teleop.retarget.thumb_tactile import ThumbTactileConfig, ThumbTactileRetargeter
+
+    monkeypatch.setattr(cli, "build_source", lambda args: StoppedSource())
+    used = []
+    monkeypatch.setattr(cli, "run_teleop", lambda source, retarget, guard, driver, **kw: used.append(retarget))
+    assert cli.main(BASE + MANUS + ["--dry-run", "--thumb", "tactile"]) == 0
+    assert cli.main(BASE + MANUS + ["--dry-run"]) == 0
+    assert isinstance(used[0], ThumbTactileRetargeter) and used[0]._opt == ThumbTactileConfig(unbend=True)
+    assert not isinstance(used[1], ThumbTactileRetargeter)
+
+
 def test_hardware_mode_refuses_the_example_glove_calibration(tmp_path, capsys, monkeypatch):
     monkeypatch.setattr(cli, "build_source", lambda args: pytest.fail("touched ROS"))
     monkeypatch.setattr(cli, "build_driver", lambda args: pytest.fail("touched the hand"))

@@ -236,3 +236,85 @@ def test_a_pressed_pinch_loads_both_sensors():
     held = (trace.t > 1.6) & (trace.t < 1.8)  # open -> pinch -> hold
     assert trace.touch[held, 0].all() and (trace.gap[held, 0] < 1.0).all()
     assert (trace.fz[held][:, :2] > P.LOADED_N).all()
+
+
+# ---- per-method settings, cup bench ----
+def test_method_settings_change_only_the_named_fields():
+    from leap_teleop.config import load_manus_leap
+    from leap_teleop.sim.session import USER_PC, method_spec, with_changes
+
+    cfg = load_manus_leap(USER_PC / "config/manus_leap.yaml")
+    new = with_changes(cfg, ["pinch_blend_mm=10:80", "thumb_face.enabled=true", "ip_joint=ik",
+                             "fist_override_deg.thumb_cmc_side=60"])
+    assert new.pinch_blend_mm == (10.0, 80.0) and new.thumb_face.enabled and new.ip_joint == "ik"
+    assert new.fist_override_deg["thumb_cmc_side"] == 60.0
+    assert cfg.fist_override_deg["thumb_cmc_side"] == 0.0 and not cfg.thumb_face.enabled
+    assert new.ip_weight == cfg.ip_weight
+    for bad in ("nope=1", "pinch_blend_mm=10", "thumb_face.enabled=1", "ip_weight"):
+        with pytest.raises(ValueError):
+            with_changes(cfg, [bad])
+    assert method_spec("ik@ip_weight=1") == "ik@ip_weight=1"
+    with pytest.raises(Exception):
+        method_spec("nope@ip_weight=1")
+
+
+def test_every_taxel_field_faces_out_of_its_sensor():
+    """thumb_pad was stored inside out: pressing it read 0 N."""
+    import mujoco
+
+    from leap_teleop.sim.scene import build_scene
+    from leap_teleop.sim.tactile import TactileSim
+
+    model, _ = build_scene(hand="v7")
+    data = mujoco.MjData(model)
+    mujoco.mj_forward(model, data)
+    for place, s in TactileSim(model).sensors.items():
+        body = data.xmat[s.body_id].reshape(3, 3)
+        rest = [g for g in range(model.ngeom) if model.geom_bodyid[g] == s.body_id
+                and not model.geom(g).name.endswith("_sensor") and model.geom_contype[g]]
+        out = body.T @ (data.geom_xpos[s.geom_id] - data.geom_xpos[rest].mean(0))
+        assert out @ s.rot[:, 2] > 0.003, place
+
+
+def test_cup_bench_runs_and_counts_only_object_contacts():
+    from leap_teleop.config import load_manus_leap, load_postures
+    from leap_teleop.kinematics import LEAP_URDF, load_chain
+    from leap_teleop.sim import glove_grasp as Q
+    from leap_teleop.sim.session import USER_PC
+
+    cfg = load_manus_leap(USER_PC / "config/manus_leap.yaml")
+    rec = recording(names=("fist", "pinch_index", "pinch_middle", "pinch_ring"))
+    op = R.operator_from([rec], cfg, load_postures(USER_PC / "config/postures.yaml")[1], load_chain(LEAP_URDF))
+    level = Q.fitting_level(Q.OBJECTS["cup"])
+    clip = Q.closing_clip(rec, op, level)
+    assert Q.closing(clip, op)[-1] >= level and np.all(np.diff(clip.t) > 0)
+    assert Q.closing_clip(rec, op, 5.0) is None
+    row = Q.grasp(rec, op, "ik", Q.OBJECTS["cup"], 0.0, level + 0.1)
+    assert len(row["held"]) == 6 and set(row["force_n"]) == set(Q.SENSORS)
+    assert sum(row["force_n"].values()) <= row["squeeze_n"] + 1e-6
+
+
+@pytest.mark.parametrize("method", ["ik_tactile", "whirl"])
+def test_thumb_only_ik_keeps_affine_fingers_and_a_reachable_thumb(method):
+    from leap_teleop.config import load_manus_leap, load_postures
+    from leap_teleop.kinematics import LEAP_URDF, load_chain
+    from leap_teleop.sim.session import USER_PC, make_retargeter
+    from leap_teleop.types import Reading
+
+    rec = recording(names=("fist", "pinch_index"))
+    cfg = load_manus_leap(USER_PC / "config/manus_leap.yaml")
+    fist = load_postures(USER_PC / "config/postures.yaml")[1]
+    chain = load_chain(LEAP_URDF)
+    calibration = operator([recording()]).calibration
+    rt = make_retargeter(method, cfg, calibration, fist, chain)
+    affine = make_retargeter("affine", cfg, calibration, fist, chain)
+    errors, last = [], None
+    for t, hand in zip(rec.t, rec.hands):
+        reading = Reading(timestamp=1.0 + float(t), human=hand)
+        out = rt(reading)
+        assert np.allclose(out[:12], affine(reading)[:12])
+        assert out[14] > -1.0 and out[15] > -cfg.thumb_ip_extend_max_deg - 1.0  # no backward bend
+        assert last is None or np.abs(out[12:] - last).max() < 25.0  # one IK branch: no jump
+        errors.append(rt.last_error_mm)
+        last = out[12:]
+    assert np.median(errors) < 15.0  # the production target is ~50 mm out of the thumb's reach

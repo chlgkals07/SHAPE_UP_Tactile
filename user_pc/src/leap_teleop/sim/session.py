@@ -9,12 +9,14 @@ then moves under its position actuators and collides with itself.
 
 from __future__ import annotations
 
+import argparse
 from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
 
 from leap_teleop.config import ManusCalibration, load_manus_leap, load_postures
+from leap_teleop.hand.joints import ANGLE_NAMES
 from leap_teleop.kinematics import LEAP_URDF, load_chain
 from leap_teleop.retarget.manus_leap import ManusLeapRetargeter
 from leap_teleop.sim.human_hand import (
@@ -28,7 +30,8 @@ from leap_teleop.types import KEYPOINT_NAMES, HumanHand, Reading
 USER_PC = Path(__file__).resolve().parents[3]
 METHODS = ("affine", "ik", "ik_noblend", "contact", "dexpilot", "dexpilot_cal", "keyframe",
            "gp_affine", "gp_dexpilot", "gp_affine_nomid", "precontact",
-           "cik_warm", "cik_cold", "cik_warm_lam", "ik_pulp", "ik_pulp_strong", "ik_offset", "ik_offset20", "learned")
+           "cik_warm", "cik_cold", "cik_warm_lam", "ik_pulp", "ik_pulp_strong", "ik_offset", "ik_offset20", "learned",
+           "ik_tactile", "ik_tactile_unbend", "whirl")
 # Keyframe calibration poses -> robot target: the finger the thumb pinches (contact IK),
 # "dexpilot" (affine fingers + DexPilot's opposed thumb) or None (the affine command).
 KEYFRAMES = {"open": None, "fist": "dexpilot", "pinch_index": "index", "pinch_middle": "middle",
@@ -50,14 +53,64 @@ def pose_to_ctrl(pose: HandPose) -> dict[str, float]:
     return out
 
 
+def with_changes(cfg, changes):
+    """``cfg`` with "field=value" changes; lists as 20:90, nested fields as thumb_face.weight."""
+    for change in changes:
+        path, _, text = change.partition("=")
+        outer, _, inner = path.partition(".")
+        owner = getattr(cfg, outer, None) if inner else cfg
+        name = inner or outer
+        if outer == "fist_override_deg" and name in ANGLE_NAMES:  # a mapping, not a dataclass
+            cfg = replace(cfg, fist_override_deg={**owner, name: float(text)})
+            continue
+        if not text or not hasattr(owner, name):
+            raise ValueError(f"unknown setting {change!r}")
+        old = getattr(owner, name)
+        if isinstance(old, bool):
+            if text not in ("true", "false"):
+                raise ValueError(f"{path} is true or false, not {text!r}")
+            value = text == "true"
+        elif isinstance(old, (int, float)):
+            value = float(text)
+        elif isinstance(old, str):
+            value = text
+        elif isinstance(old, (tuple, np.ndarray)):
+            value = tuple(float(v) for v in text.split(":"))
+            if len(value) != len(old):
+                raise ValueError(f"{path} needs {len(old)} values, like 20:90")
+            value = np.array(value) if isinstance(old, np.ndarray) else value
+        else:
+            raise ValueError(f"{path} cannot be changed from the command line")
+        owner = replace(owner, **{name: value})
+        cfg = replace(cfg, **{outer: owner}) if inner else owner
+    return cfg
+
+
+def method_spec(text: str) -> str:
+    """argparse type: a method, optionally with @field=value changes."""
+    if text.split("@")[0] not in METHODS:
+        raise argparse.ArgumentTypeError(f"unknown method {text!r}; choose from {', '.join(METHODS)}")
+    return text
+
+
 def make_retargeter(method: str, cfg, calibration, fist_pose, chain, hand_chain=None,
                     keyframes=None):
     """``chain``: leap_teleop's kinematics (dex-urdf, as leap_manus uses). ``hand_chain``: the
-    simulated hand's own kinematics, used by the experimental "contact" method."""
+    simulated hand's own kinematics, used by the experimental "contact" method.
+    ``method`` may carry config changes: "ik@pinch_blend_mm=20:90@thumb_face.enabled=true"."""
+    if "@" in method:
+        method, *changes = method.split("@")
+        cfg = with_changes(cfg, changes)
     if method == "affine":
         return ManusLeapRetargeter(cfg, calibration, fist_pose, chain, "affine")
     if method == "ik":
         return ManusLeapRetargeter(cfg, calibration, fist_pose, chain, "ik")
+    if method in ("ik_tactile", "ik_tactile_unbend", "whirl"):  # affine fingers + thumb-only IK (retarget/thumb_tactile.py)
+        from leap_teleop.retarget.thumb_tactile import ThumbTactileConfig, ThumbTactileRetargeter
+
+        options = (ThumbTactileConfig(whirl=True, opposition=2.0) if method == "whirl"
+                   else ThumbTactileConfig(unbend=method == "ik_tactile_unbend"))
+        return ThumbTactileRetargeter(cfg, calibration, fist_pose, chain, options)
     if method == "ik_pulp":  # thumb_face on, target pulp (config/manus_leap.yaml values)
         face = replace(cfg.thumb_face, enabled=True, target="pulp")
         return ManusLeapRetargeter(replace(cfg, thumb_face=face), calibration, fist_pose, chain, "ik")
@@ -132,14 +185,14 @@ class Contact:
 class TeleopSession:
     def __init__(self, method: str = "ik", gap_mm: float = 0.0, gravity: bool = False,
                  hand: str = "dex", squeeze_mm: float = 0.0,
-                 config: Path | None = None, postures: Path | None = None) -> None:
+                 config: Path | None = None, postures: Path | None = None, extra=None) -> None:
         import mujoco
 
         self.mj = mujoco
         # The simulated hand can be our V7 build; the retargeter keeps leap_teleop's own
         # kinematics (dex-urdf), exactly as leap_manus runs it on the real hand.
         self.hand = hand
-        self.model, self.info = build_scene(gravity=gravity, hand=hand)
+        self.model, self.info = build_scene(gravity=gravity, hand=hand, extra=extra)
         self.tactile = None
         if hand == "v7":  # simulated Paxini taxels on our hand
             from leap_teleop.sim.tactile import TactileSim
