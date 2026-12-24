@@ -44,9 +44,10 @@ def build_parser() -> argparse.ArgumentParser:
              "checked in simulation only)",
     )
     parser.add_argument(
-        "--grasp", choices=("free", "power"), default="free",
-        help="power: guide a closing hand into an opposed whole-hand grasp (needs --thumb tactile; "
-             "fine pinches are worse in it; checked in simulation only)",
+        "--grasp", choices=("free", "power", "synergy"), default="free",
+        help="guide a closing hand into an opposed whole-hand grasp (needs --thumb tactile; a tripod "
+             "pinch is lost in both). power: hand-made rules. synergy: finger ratios searched for the "
+             "tactile sensors. Checked in simulation only",
     )
     parser.add_argument("--glove-side", default="Right", help="Manus glove side to follow")
     parser.add_argument("--rate", type=float, default=50.0, help="control loop Hz (10-200)")
@@ -96,8 +97,8 @@ def build_retargeter(
 ) -> Retargeter:
     if args.source != "manus":
         return ScalarPostureRetargeter(open_pose, fist_pose)
-    if args.grasp == "power" and args.thumb != "tactile":
-        raise ValueError("--grasp power needs --thumb tactile")
+    if args.grasp != "free" and args.thumb != "tactile":
+        raise ValueError(f"--grasp {args.grasp} needs --thumb tactile")
     from leap_teleop.kinematics import LEAP_URDF, load_chain
     from leap_teleop.retarget.manus_leap import ManusLeapRetargeter
 
@@ -121,6 +122,10 @@ def build_retargeter(
             from leap_teleop.retarget.power_guide import PowerGuideRetargeter
 
             return PowerGuideRetargeter(args.manus, calibration, fist_pose, chain)
+        if args.grasp == "synergy":  # the simulator's synergy, without contact feedback
+            from leap_teleop.retarget.tactile_synergy import TactileSynergyRetargeter
+
+            return TactileSynergyRetargeter(args.manus, calibration, fist_pose, chain)
         return ThumbTactileRetargeter(
             args.manus, calibration, fist_pose, chain, ThumbTactileConfig(unbend=True))
     return ManusLeapRetargeter(args.manus, calibration, fist_pose, chain, args.thumb)

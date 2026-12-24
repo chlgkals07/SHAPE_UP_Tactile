@@ -41,6 +41,17 @@ def test_rate_outside_watchdog_safe_range_is_rejected(rate, capsys):
     assert "rate" in capsys.readouterr().err
 
 
+def test_grasp_synergy_runs_the_simulated_method_without_feedback(monkeypatch):
+    from leap_teleop.retarget.tactile_synergy import SynergyConfig, TactileSynergyRetargeter
+
+    monkeypatch.setattr(cli, "build_source", lambda args: StoppedSource())
+    used = []
+    monkeypatch.setattr(cli, "run_teleop", lambda source, retarget, guard, driver, **kw: used.append(retarget))
+    assert cli.main(BASE + MANUS + ["--dry-run", "--thumb", "tactile", "--grasp", "synergy"]) == 0
+    assert isinstance(used[0], TactileSynergyRetargeter)
+    assert used[0]._syn == SynergyConfig() and not used[0]._syn.touch
+
+
 def test_hardware_mode_refuses_to_run_without_motor_calibration(tmp_path, capsys, monkeypatch):
     monkeypatch.setattr(cli, "build_source", lambda args: pytest.fail("touched the terminal"))
     missing = tmp_path / "nope.yaml"

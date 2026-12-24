@@ -1,9 +1,9 @@
-"""MAP retargeting: the operator's command without the gate, the prior's coupling with it, touch on top."""
+"""Closing synergy: the operator's command without the gate, along the synergy with it, touch on top."""
 
 import numpy as np
 import pytest
 
-from leap_teleop.retarget.tactile_map import TactileMapConfig, TactileMapRetargeter, touch_from_current
+from leap_teleop.retarget.tactile_synergy import SynergyConfig, TactileSynergyRetargeter, touch_from_current
 from leap_teleop.retarget.thumb_tactile import ThumbTactileConfig, ThumbTactileRetargeter
 from leap_teleop.types import Reading
 from test_power_guide import CAL, CFG, CHAIN, FIST, GRASP, OPEN, hand
@@ -15,12 +15,12 @@ START = np.array([0.0] * 12 + [30.0, 0, 0, 0])
 
 @pytest.fixture
 def prior(tmp_path):
-    np.savez(tmp_path / "p.npz", full=FULL, open=START, cov=25.0 * np.eye(16))
+    np.savez(tmp_path / "p.npz", full=FULL, open=START)
     return str(tmp_path / "p.npz")
 
 
 def run(pose, prior, ticks=60, feel=None, **kw):
-    rt = TactileMapRetargeter(CFG, CAL, FIST, CHAIN, prior=TactileMapConfig(prior=prior, **kw))
+    rt = TactileSynergyRetargeter(CFG, CAL, FIST, CHAIN, synergy=SynergyConfig(file=prior, **kw))
     for k in range(ticks):
         if feel:
             rt.feel(feel)
@@ -53,7 +53,7 @@ def test_a_finger_keeps_part_of_its_own_motion(prior):
     y = START + 0.5 * (FULL - START)
     more = y.copy()
     more[[1, 2]] += 20.0
-    low, high = (run(OPEN, prior, ticks=1, spread=k)[0] for k in (1e-6, 1e6))
+    low, high = (run(OPEN, prior, ticks=1, finger_free=k)[0] for k in (0.0, 1.0))
     alone = low.synergy(more) - low.synergy(y)  # all three close together
     assert alone[1] == pytest.approx(alone[5], abs=0.01) and alone[1] > 0
     free = high.synergy(more) - high.synergy(y)
@@ -62,7 +62,7 @@ def test_a_finger_keeps_part_of_its_own_motion(prior):
 
 
 def test_touch_stops_the_digit_that_holds_and_brings_the_others_on(prior):
-    rt = run(OPEN, prior, ticks=1, touch=True, wrap_mm=0.0)[0]
+    rt = run(OPEN, prior, ticks=1, touch=True, wrap_mm=0.0, hold=0.3)[0]
     y = lambda s: START + s * (FULL - START)  # noqa: E731
     rt._dt = 0.02
     plain = rt.synergy(y(0.5))

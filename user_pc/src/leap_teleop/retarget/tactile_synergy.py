@@ -1,27 +1,28 @@
-"""Tactile closing synergy: a power-grasp mode learned from what the sensors feel (simulation only).
+"""Tactile closing synergy: a power-grasp mode whose finger ratios were chosen for the tactile sensors
+(``leap_manus --thumb tactile --grasp synergy``; checked in simulation only).
 
-Offline (sim/closing_synergy.py), ONE closing command m* is searched that loads as many tactile sensors
-as possible over many random objects while still holding them. It is object-blind: the hand's weak
-motors give way, so the same command settles differently on every object, and the RATIO in which the
-joints close decides which phalanx meets it. The search also leaves a covariance S: how far each joint
-may move before the sensors are lost.
+Offline (sim/closing_synergy.py) ONE closing command m* is searched that holds many random objects with
+the thumb opposed and as many fingertip and middle-phalanx sensors on them as possible. It is
+object-blind: the hand's weak motors give way, so one command settles differently on every object, and
+the ratio in which the joints close decides which phalanx meets it. Online, per tick (deg):
 
-Online, one small quadratic problem per tick gives all 16 joint commands (deg):
+    q = m(s) + a e          m(s) = m0 + s (m* - m0)
+    command = y + w (q - y)
 
-    q = m(s) + d,   m(s) = m0 + s (m* - m0)          how far to close: the operator's mean finger flexion
-    d = argmin (d - e)' R^-1 (d - e) + d' (k S)^-1 d   what is left to each finger: e = the operator's own
-                                                     deviation from the mean of the three fingers
+  s  how far to close: the operator's mean MCP and PIP flexion, on the scale of m
+  e  each finger's own MCP, PIP and side motion beside that mean; a = finger_free, side_free. The DIPs
+     and the thumb follow the synergy only: that is where the freedom is taken away
+  y  the ik_tactile_unbend command; w = the gate: 0 for an open hand and for a pinch (pinch_alone)
 
-With touch, s becomes one s_i per digit. A digit that feels the object stays where it is while the
-operator closes on (its motors keep their preload); a digit that feels nothing while another one holds
-the object closes ahead, up to ``ahead``. Opening is never held back. (An earlier version pushed every
-idle sensor along its own normal: on this weak hand that shoved the object out and lost sensors.)
+Linear in the operator's input: no solver, no solution branches to jump between, nothing about the object.
 
-and the command is y + w (q - y): y = the ik_tactile_unbend command, w = the gate (the operator's
-fingers close, and the thumb is not at one fingertip only), so an open hand and a pinch give y. The estimate of d is the minimum-variance estimate used to
-rebuild hand poses from few glove sensors (Bianchi, Salaris, Bicchi, IJRR 2013), with a covariance of the
-ROBOT's grasps. Closed form, linear in the operator's input: no solution branches to jump between.
-Nothing about the object is used.
+With contact feedback (``touch``) s becomes one s_i per digit:
+  arrest    a digit that feels the object follows the operator's further closing only to ``hold`` behind
+  catch up  a digit that feels nothing while another one holds the object closes ahead, up to ``ahead``
+  wrap      a finger with one of tip and pad on the object brings the other in by up to ``wrap_mm``; the
+            pressing depth of the first stays: least-norm dq of [n_tip J_tip; n_pad J_pad] dq = (0, u)
+Opening is never held back. ``source`` "current" guesses contact from the motor currents instead of the
+tactile sensors (arrest and catch up only: it cannot tell tip AND pad from tip).
 """
 
 from __future__ import annotations
@@ -37,27 +38,26 @@ from leap_teleop.retarget.thumb_tactile import ThumbTactileConfig, ThumbTactileR
 from leap_teleop.retarget.touch_recruit import SENSORS_JSON
 from leap_teleop.types import HumanHand, Reading
 
-PRIOR = Path(__file__).resolve().parents[3] / "assets/grasp_prior/touch.npz"
+SYNERGY = Path(__file__).resolve().parents[3] / "assets/grasp_synergy/leap_v7.npz"
 CURL = [1, 2, 5, 6, 9, 10]  # MCP and PIP flexion of the three fingers
 LINK_JOINTS = {**{f: tuple(range(s.start, s.stop)) for f, s in PARTNER_SLICE.items()},
                "thumb": tuple(range(THUMB.start, THUMB.stop))}
 
 
 @dataclass(frozen=True)
-class TactileMapConfig:
+class SynergyConfig:
     closing: tuple[float, float] = (0.2, 0.4)  # the gate, as in PowerGuideConfig
-    prior: str = str(PRIOR)
-    spread: float = 4.0  # k: 0 = the synergy alone, large = every finger its own deviation
-    flex_deg: float = 10.0  # 1 sd: how loosely the operator's own flexion, side motion is followed
-    side_deg: float = 20.0
+    file: str = str(SYNERGY)
+    finger_free: float = 0.9  # share of each finger's own MCP and PIP motion that is kept
+    side_free: float = 0.7
     s_max: float = 1.3
-    touch: bool = False  # use the touch term
+    touch: bool = False  # use contact feedback
     source: str = "tactile"  # or "current": touch guessed from the motor currents (touch_from_current)
     contact_ma: float = 80.0
     on_n: float = 0.2
     ahead: float = 0.3  # an idle digit closes at most this much further than the operator, in s
     rate: float = 0.6  # ... at this speed, 1/s
-    hold: float = 0.3  # a touching digit stays at most this much behind the operator
+    hold: float = 0.1  # a touching digit stays at most this much behind the operator
     wrap_mm: float = 8.0  # a finger with one of tip and pad on the object brings the other in by up to this
     wrap_mm_s: float = 20.0
     on_n: float = 0.2
@@ -84,18 +84,13 @@ def touch_from_current(error_deg: np.ndarray, speed_dps: np.ndarray, contact_ma:
     return out
 
 
-class TactileMapRetargeter(ThumbTactileRetargeter):
+class TactileSynergyRetargeter(ThumbTactileRetargeter):
     def __init__(self, cfg, calibration, fist_pose, chain, options: ThumbTactileConfig | None = None,
-                 prior: TactileMapConfig | None = None) -> None:
+                 synergy: SynergyConfig | None = None) -> None:
         super().__init__(cfg, calibration, fist_pose, chain, options or ThumbTactileConfig(unbend=True))
-        self._map = c = prior or TactileMapConfig()
-        with np.load(c.prior) as f:
+        self._syn = c = synergy or SynergyConfig()
+        with np.load(c.file) as f:
             self._closed, self._start = np.array(f["full"]), np.array(f["open"])
-            precision = np.linalg.inv(np.array(f["cov"])) / max(c.spread, 1e-9)
-        # The DIP and the thumb carry no operator deviation: the synergy decides them.
-        trust = np.diag(np.array([c.side_deg**-2.0, c.flex_deg**-2.0, c.flex_deg**-2.0, 0.0] * 3 + [0.0] * 4))
-        self._system = trust + precision
-        self._gain = np.linalg.solve(self._system, trust)
         self._touch: dict[str, float] = {}
         self._extra = np.zeros(len(LINK_JOINTS))  # s_i - s per digit
         self._s_last = 0.0
@@ -108,13 +103,13 @@ class TactileMapRetargeter(ThumbTactileRetargeter):
 
     def feel(self, newtons: dict[str, float]) -> None:
         """Newest pressing force per sensor place."""
-        if self._map.source == "tactile":
+        if self._syn.source == "tactile":
             self._touch = dict(newtons)
 
     def feel_current(self, error_deg: np.ndarray, speed_dps: np.ndarray) -> None:
         """Command - measured angle and joint speed, for source "current"."""
-        if self._map.source == "current":
-            self._touch = touch_from_current(error_deg, speed_dps, self._map.contact_ma)
+        if self._syn.source == "current":
+            self._touch = touch_from_current(error_deg, speed_dps, self._syn.contact_ma)
 
     def __call__(self, reading: Reading) -> np.ndarray:
         if self._now is not None and reading.timestamp > self._now:
@@ -126,7 +121,7 @@ class TactileMapRetargeter(ThumbTactileRetargeter):
         y = command.copy()  # fingers from the glove; the thumb IK may unbend them for a pinch
         y[THUMB] = super().thumb_ik(human, command)
         self.last_guide_weight = w = (1.0 - self.pinch_alone(human)) * (
-            1.0 - smoothstep_weight(self.closing(human), *self._map.closing))
+            1.0 - smoothstep_weight(self.closing(human), *self._syn.closing))
         if w == 0.0:
             self._extra[:] = 0.0
             for u in self._wrap.values():
@@ -138,21 +133,22 @@ class TactileMapRetargeter(ThumbTactileRetargeter):
         return y[THUMB] + w * (q[THUMB] - y[THUMB])
 
     def synergy(self, y: np.ndarray) -> np.ndarray:
-        """m(s) + d for the operator's command ``y`` (deg)."""
+        """m(s) + a e for the operator's command ``y`` (deg)."""
         flex = y[CURL]
         self.last_closing = s = float(np.clip((flex.mean() - self._start[CURL].mean())
                                               / (self._closed[CURL].mean() - self._start[CURL].mean()),
-                                              0.0, self._map.s_max))
+                                              0.0, self._syn.s_max))
         own = np.zeros(16)
         for joint in (0, 1, 2):
             values = y[[joint, joint + 4, joint + 8]]
-            own[[joint, joint + 4, joint + 8]] = values - (values.mean() if joint else 0.0)
+            own[[joint, joint + 4, joint + 8]] = (self._syn.finger_free * (values - values.mean()) if joint
+                                                  else self._syn.side_free * values)
         per_joint = np.full(16, s)
-        if self._map.touch:
+        if self._syn.touch:
             for extra, joints in zip(self._digit_closing(s), LINK_JOINTS.values()):
                 per_joint[list(joints)] += extra
-        q = self._start + per_joint * (self._closed - self._start) + self._gain @ own
-        if self._map.touch and self._map.wrap_mm > 0.0:
+        q = self._start + per_joint * (self._closed - self._start) + own
+        if self._syn.touch and self._syn.wrap_mm > 0.0 and self._syn.source == "tactile":  # current: tip OR pad
             for f in PARTNER_SLICE:
                 q[PARTNER_SLICE[f].start + 1:PARTNER_SLICE[f].stop] += self._wrap_step(f, q)
         return q
@@ -160,7 +156,7 @@ class TactileMapRetargeter(ThumbTactileRetargeter):
     def _wrap_step(self, f: str, q_deg: np.ndarray) -> np.ndarray:
         """MCP, PIP, DIP change (deg) that moves the idle one of finger f's two sensors onto the object
         and leaves the pressing depth of the other one unchanged: A dq = u, least joint motion."""
-        c, u, places = self._map, self._wrap[f], (f"{f}_tip", f"{f}_pad")
+        c, u, places = self._syn, self._wrap[f], (f"{f}_tip", f"{f}_pad")
         on = np.array([self._touch.get(p, 0.0) > c.on_n for p in places])
         if on.sum() == 1:
             u[~on] = np.minimum(u[~on] + c.wrap_mm_s * self._dt, c.wrap_mm)
@@ -181,7 +177,7 @@ class TactileMapRetargeter(ThumbTactileRetargeter):
 
     def _digit_closing(self, s: float) -> np.ndarray:
         """s_i - s for every digit, from which digits feel the object now."""
-        c, step = self._map, s - self._s_last
+        c, step = self._syn, s - self._s_last
         self._s_last = s
         on = np.array([max(self._touch.get(f"{d}_tip", 0.0), self._touch.get(f"{d}_pad", 0.0)) > c.on_n
                        for d in LINK_JOINTS])

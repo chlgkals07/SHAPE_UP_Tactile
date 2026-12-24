@@ -1,6 +1,6 @@
-"""Search the closing synergy of retarget/tactile_map.py in simulation (offline, once per hand).
+"""Search the closing synergy of retarget/tactile_synergy.py in simulation (offline, once per hand).
 
-    MUJOCO_GL=egl PYTHONPATH=src python3 -m leap_teleop.sim.closing_synergy --objective spread --out prior.npz
+    MUJOCO_GL=egl PYTHONPATH=src python3 -m leap_teleop.sim.closing_synergy --out synergy.npz
 
 One closing direction m* for all objects: q(s) = m0 + s (m* - m0). A trial draws a random object
 (sim/grasp_bench.draw), ramps s until the hand presses with a drawn force (3-8 N, or s = S_MAX), holds,
@@ -15,12 +15,9 @@ Objectives (all stop at the same forces):
   touch   hold + mean loaded sensors / 8 x 1.5
   spread  hold + mean over the 8 sensors of sqrt(share of objects that load it) x 1.5
           the root makes a sensor that never touches worth more than one that nearly always does
-  cover   spread + 0.5 x share of grasps with a thumb sensor and a finger sensor loaded (the method)
+  cover   spread + 0.5 x share of grasps with a thumb sensor and a finger sensor loaded 
   wrap    cover with the four middle-phalanx sensors worth three times a fingertip
 minus 0.02 per N on finger links beside the sensors.
-
-Afterwards the score is sampled around m* and a quadratic is fitted per joint: a joint whose motion costs
-no score gets a wide standard deviation (the operator may have it), a critical one a narrow one.
 """
 
 from __future__ import annotations
@@ -49,7 +46,6 @@ S_MAX, CLOSE_S, HOLD_S, PULL_S = 1.3, 0.9, 0.4, 0.4
 FORCES_N = (3.0, 8.0)
 HELD_MM = 15.0
 TRAIN, TEST, TRAIN_OBJECTS = 60_000, 61_000, 120  # object seeds; disjoint from the retargeting bench's
-SD_DEG = (2.0, 15.0)
 
 
 class Closer:
@@ -181,18 +177,6 @@ def search(pool, objective: str, rounds: int = 25, population: int = 24, objects
     return mean
 
 
-def tolerance(pool, objective: str, full: np.ndarray, samples: int = 72, objects: int = 24, step_deg: float = 10.0,
-              seed: int = 1) -> np.ndarray:
-    """Per joint, the deviation (deg) that costs 0.1 of the score, from a quadratic fit around ``full``."""
-    r = np.random.default_rng(seed)
-    move = r.uniform(-step_deg, step_deg, (samples, 16))
-    points = score(evaluate(pool, np.clip(full + move, LOW, HIGH), TRAIN + r.choice(TRAIN_OBJECTS, objects, replace=False)), objective)
-    x = np.column_stack((np.ones(samples), move / step_deg, (move / step_deg) ** 2))
-    ridge = np.diag([0.0] + [0.5] * 32)
-    curve = np.linalg.solve(x.T @ x + ridge, x.T @ points)[17:]
-    return np.clip(step_deg * np.sqrt(0.1 / np.maximum(-curve, 1e-3)), *SD_DEG)
-
-
 def summary(result: np.ndarray) -> str:
     v = result[:, 0].mean(0)
     return (f"held {6 * v[0]:.2f}/6, sensors {v[5:].sum():.2f} (tips {v[5:9].sum():.2f}, pads {v[9:].sum():.2f}), "
@@ -201,7 +185,7 @@ def summary(result: np.ndarray) -> str:
 
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--objective", choices=OBJECTIVES, default="spread")
+    p.add_argument("--objective", choices=OBJECTIVES, default="wrap")
     p.add_argument("--rounds", type=int, default=25)
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--workers", type=int, default=6)
@@ -209,11 +193,10 @@ def main() -> int:
     a = p.parse_args()
     with ProcessPoolExecutor(a.workers, mp_context=get_context("spawn")) as pool:
         full = search(pool, a.objective, a.rounds, seed=a.seed, log=lambda x: print(x, flush=True))
-        sd = tolerance(pool, a.objective, full)
         print("unseen objects:", summary(evaluate(pool, [full], TEST + np.arange(48))))
     a.out.parent.mkdir(parents=True, exist_ok=True)
-    np.savez(a.out, full=full, open=START, cov=np.diag(sd**2), objective=a.objective)
-    print("m*", full.round().astype(int).tolist(), "\nsd", sd.round().astype(int).tolist())
+    np.savez(a.out, full=full, open=START, objective=a.objective)
+    print("m*", full.round().astype(int).tolist())
     return 0
 
 

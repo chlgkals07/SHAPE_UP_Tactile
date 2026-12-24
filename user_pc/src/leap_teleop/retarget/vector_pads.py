@@ -20,7 +20,7 @@ import numpy as np
 
 from leap_teleop.kinematics import least_squares
 from leap_teleop.retarget.manus_leap import CM, THUMB, human_node, human_palm_basis, human_tip, smoothstep_weight
-from leap_teleop.retarget.tactile_map import LINK_JOINTS
+from leap_teleop.retarget.tactile_synergy import LINK_JOINTS
 from leap_teleop.retarget.thumb_tactile import FINGERS, ThumbTactileConfig, ThumbTactileRetargeter
 from leap_teleop.retarget.touch_recruit import SENSORS_JSON
 
