@@ -31,7 +31,8 @@ USER_PC = Path(__file__).resolve().parents[3]
 METHODS = ("affine", "ik", "ik_noblend", "contact", "dexpilot", "dexpilot_cal", "keyframe",
            "gp_affine", "gp_dexpilot", "gp_affine_nomid", "precontact",
            "cik_warm", "cik_cold", "cik_warm_lam", "ik_pulp", "ik_pulp_strong", "ik_offset", "ik_offset20", "learned",
-           "ik_tactile", "ik_tactile_unbend", "ik_tactile_power", "ik_touch", "power_guide", "power_touch", "whirl")
+           "ik_tactile", "ik_tactile_unbend", "ik_tactile_power", "ik_touch", "power_guide", "power_touch", "map", "map_touch", "vector",
+           "whirl")
 # Keyframe calibration poses -> robot target: the finger the thumb pinches (contact IK),
 # "dexpilot" (affine fingers + DexPilot's opposed thumb) or None (the affine command).
 KEYFRAMES = {"open": None, "fist": "dexpilot", "pinch_index": "index", "pinch_middle": "middle",
@@ -102,7 +103,7 @@ def make_retargeter(method: str, cfg, calibration, fist_pose, chain, hand_chain=
     if "@" in method:
         method, *changes = method.split("@")
         thumb = [c.removeprefix("thumb.") for c in changes if c.startswith("thumb.")]  # ThumbTactileConfig
-        cfg = with_changes(cfg, [c for c in changes if not c.startswith(("thumb.", "touch.", "guide."))])
+        cfg = with_changes(cfg, [c for c in changes if not c.startswith(("thumb.", "touch.", "guide.", "map.", "vec."))])
     if method == "affine":
         return ManusLeapRetargeter(cfg, calibration, fist_pose, chain, "affine")
     if method == "ik":
@@ -121,6 +122,19 @@ def make_retargeter(method: str, cfg, calibration, fist_pose, chain, hand_chain=
         return PowerGuideRetargeter(cfg, calibration, fist_pose, chain,
                                     with_changes(ThumbTactileConfig(unbend=True), thumb),
                                     with_changes(PowerGuideConfig(), guide))
+    if method in ("map", "map_touch"):  # ik_tactile_unbend + tactile grasp prior (+ touch), one MAP estimate
+        from leap_teleop.retarget.tactile_map import TactileMapConfig, TactileMapRetargeter
+        from leap_teleop.retarget.thumb_tactile import ThumbTactileConfig
+
+        own = [c.removeprefix("map.") for c in changes if c.startswith("map.")]
+        return TactileMapRetargeter(cfg, calibration, fist_pose, chain,
+                                    with_changes(ThumbTactileConfig(unbend=True), thumb),
+                                    with_changes(TactileMapConfig(touch=method == "map_touch"), own))
+    if method == "vector":  # DexPilot-style vectors between the sensor faces, all 16 joints
+        from leap_teleop.retarget.vector_pads import VectorPadsConfig, VectorPadsRetargeter
+
+        return VectorPadsRetargeter(cfg, calibration, fist_pose, chain, with_changes(
+            VectorPadsConfig(), [c.removeprefix("vec.") for c in changes if c.startswith("vec.")]))
     if method in ("ik_touch", "power_touch"):  # ik_tactile_power / power_guide + touch-driven recruiting
         from leap_teleop.retarget.touch_recruit import TouchRecruitConfig, TouchRecruitRetargeter
 

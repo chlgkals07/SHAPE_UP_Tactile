@@ -29,6 +29,15 @@ THUMB_RANGE_DEG = {"opp": (-15, 75), "abd": (-30, 40), "mcp": (-10, 75), "ip": (
 HUMAN_SITES = ("wrist", "thumb_cmc", "thumb_ip", "thumb_tip", "index_mcp", "index_tip",
                "middle_mcp", "pinky_mcp")
 LEAP_KP, LEAP_KV, LEAP_EFFORT = 3.0, 0.08, 0.95
+# The motors as run on hardware (kp 600, 350 mA limit), from the 2026-12-24 teleop log (71 k ticks):
+# current = 26.4 mA per degree of position error on the flexion joints (19.8 on *_side, gain scale
+# 0.75), flat at 350 mA. Torque uses the reseller-listed 0.93 N m at 1.8 A (5 V stall), so the N m are
+# an estimate and gear friction is not in them. LEAP_KP / LEAP_EFFORT above are about 4x / 5x too much.
+REAL_NM_PER_A = 0.93 / 1.8
+REAL_KP = 26.4e-3 * REAL_NM_PER_A * 180.0 / np.pi  # 0.78 N m/rad
+REAL_EFFORT = 0.350 * REAL_NM_PER_A  # 0.18 N m
+REAL_SIDE_SCALE, SIDE_JOINTS = 0.75, (0, 4, 8, 12)
+REAL_ARMATURE, REAL_DAMPING = 0.001, 0.03  # with 1 tick of delay: 0.75 deg rms on 46 s of free motion
 SKIN = [0.93, 0.74, 0.6, 1.0]
 
 
@@ -111,6 +120,17 @@ def build_scene(gravity: bool = False, fetch: bool = True, hand: str = "dex", ex
         site={n: int(model.site(f"human/{n}").id) for n in HUMAN_SITES},
     )
     return model, info
+
+
+def use_real_motors(model, info: "SceneInfo") -> None:
+    """Replace the bench gains with the ones measured on our hand, in place."""
+    for j, act in enumerate(info.leap_act):
+        kp = REAL_KP * (REAL_SIDE_SCALE if j in SIDE_JOINTS else 1.0)
+        model.actuator_gainprm[act, 0] = kp
+        model.actuator_biasprm[act, 1:3] = -kp, 0.0
+        model.actuator_forcerange[act] = -REAL_EFFORT, REAL_EFFORT
+        dof = model.joint(str(j)).dofadr[0]
+        model.dof_armature[dof], model.dof_damping[dof] = REAL_ARMATURE, REAL_DAMPING
 
 
 def _add_stage(spec) -> None:
