@@ -25,7 +25,9 @@ the operator reacts to: they do not turn the wrist or try again. The object is r
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+import xml.etree.ElementTree as ET
+from dataclasses import asdict, dataclass, replace
+from pathlib import Path
 
 import numpy as np
 
@@ -76,6 +78,32 @@ def draw(seed: int, shapes=("cylinder", "box", "ellipsoid", "cone")) -> Trial:
                  float(r.uniform(0.2, 0.6)))
 
 
+V2 = Path(__file__).resolve().parents[3] / "assets/grasp_v2/Include"
+# Held-out shapes: our printed V2 objects (outer hull) and two solids no search or tuning has seen.
+# value: which object axis points off the palm (x), along the hand's width (y) and along the fingers (z).
+V2_AXES = {"Cup_D90_D60_H135": (0, 2, 1), "Box_120x60x90": (1, 0, 2), "Eraser_150x65x45": (2, 0, 1),
+           "Cylinder_D55_H75": (0, 2, 1)}
+UNSEEN = (*V2_AXES, "capsule", "hexagon")
+
+
+def _hull(shape: str) -> tuple[np.ndarray, tuple[float, float, float]]:
+    """Centred vertices of a V2 object in grasp axes, and its half sizes."""
+    points = [np.array(m.get("vertex").split(), dtype=float).reshape(-1, 3)
+              for m in ET.parse(V2 / f"{shape}.xml").iter("mesh")]
+    v = np.vstack(points)[:, list(V2_AXES[shape])]
+    v = v - (v.max(0) + v.min(0)) / 2
+    return v, tuple(v.max(0))
+
+
+def draw_unseen(seed: int) -> Trial:
+    """Like ``draw``, over UNSEEN. Real sizes for the V2 objects."""
+    r = np.random.default_rng(seed)
+    shape = UNSEEN[int(r.integers(len(UNSEEN)))]
+    like = draw(seed, ("cylinder",))
+    size = _hull(shape)[1] if shape in V2_AXES else like.size
+    return replace(like, shape=shape, size=tuple(round(float(v), 4) for v in size))
+
+
 def _cone_vertices(size, taper=0.72, n=28) -> np.ndarray:
     a = np.linspace(0, 2 * np.pi, n, endpoint=False)
     ring = lambda k, y: np.column_stack((k * size[0] * np.cos(a), np.full(n, y), k * size[2] * np.sin(a)))
@@ -102,6 +130,12 @@ def _adder(trial: Trial, pos):
         elif trial.shape == "cone":
             spec.add_mesh(name="cone", uservert=_cone_vertices(trial.size).ravel())
             body.add_geom(type=g.mjGEOM_MESH, meshname="cone", **common)
+        elif trial.shape in V2_AXES or trial.shape == "hexagon":
+            vertices = _hull(trial.shape)[0] if trial.shape in V2_AXES else _cone_vertices(trial.size, 1.0, 6)
+            spec.add_mesh(name="hull", uservert=vertices.ravel())
+            body.add_geom(type=g.mjGEOM_MESH, meshname="hull", **common)
+        elif trial.shape == "capsule":
+            body.add_geom(type=g.mjGEOM_CAPSULE, size=[x, y, 0.0], quat=[np.sqrt(0.5), np.sqrt(0.5), 0, 0], **common)
         else:
             body.add_geom(type=g.mjGEOM_CYLINDER, size=[x, y, 0.0], quat=[np.sqrt(0.5), np.sqrt(0.5), 0, 0], **common)
 
@@ -149,9 +183,13 @@ class BenchSession(ReplaySession):
 
     at, more = 0.0, 0.0
 
-    def __init__(self, rec, operator, method, config=None, extra=None) -> None:
+    def __init__(self, rec, operator, method, config=None, extra=None, motor: float = 1.0) -> None:
         super().__init__(rec, operator, method, config, extra=extra)
         use_real_motors(self.model, self.info)
+        act = self.info.leap_act
+        self.model.actuator_gainprm[act, 0] *= motor
+        self.model.actuator_biasprm[act, 1] *= motor
+        self.model.actuator_forcerange[act] *= motor
         self._queue = [self.sent.copy()] * DELAY_TICKS
 
     def _target(self, t: float) -> np.ndarray:
@@ -215,13 +253,14 @@ def contact_forces(m, d):
 
 
 def run(rec, operator, method: str, trial: Trial, placement=None, frames: list | None = None,
-        squeeze_n: float = SQUEEZE_N) -> dict:
+        squeeze_n: float = SQUEEZE_N, motor: float = 1.0) -> dict:
     """One trial. ``placement``: object position shared by all methods (else from this one's open hand).
+    ``motor`` scales stiffness and torque limit (how wrong may the measured motor be?).
     ``frames``: collects (t, phase, qpos, sensor N) for a video."""
     import mujoco
 
     chain = load_chain(LEAP_URDF)
-    factory = lambda pos: BenchSession(rec, operator, method, extra=_adder(trial, pos))
+    factory = lambda pos: BenchSession(rec, operator, method, extra=_adder(trial, pos), motor=motor)
     pos = _place(trial, factory, chain) if placement is None else np.array(placement)
     s = factory(pos)
     m, d = s.model, s.data

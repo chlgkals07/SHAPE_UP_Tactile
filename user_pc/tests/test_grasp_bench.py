@@ -50,3 +50,13 @@ def test_closing_on_keeps_the_bones_and_brings_the_tips_to_the_palm():
     assert more.angles[6] == pytest.approx(h.angles[6] + 20.0)
     assert more.point("thumb_tip") == pytest.approx(b["Thumb/TIP"])
     assert gb.close_more(h, 0.0) is h
+
+
+def test_unseen_shapes_are_not_the_ones_searched_on_and_compile():
+    trials = {t.shape: t for t in map(gb.draw_unseen, range(60))}
+    assert set(trials) == set(gb.UNSEEN) and not set(gb.UNSEEN) & {gb.draw(i).shape for i in range(40)}
+    assert trials["Box_120x60x90"].size == pytest.approx((0.03, 0.06, 0.045), abs=1e-3)
+    assert trials["Cup_D90_D60_H135"].size == pytest.approx((0.045, 0.0675, 0.045), abs=1e-3)
+    for trial in trials.values():
+        model, _ = build_scene(hand="v7", extra=gb._adder(trial, np.array([0.2, 0.0, 0.1])))
+        assert model.body("object").mass[0] == pytest.approx(trial.mass_kg)
