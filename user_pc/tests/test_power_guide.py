@@ -28,7 +28,7 @@ def hand(pose):
 
 OPEN, CLOSED = HandPose(), gesture_pose(HUMAN, GESTURES["fist"])
 CAL = ManusCalibration(hand(OPEN).angles, hand(CLOSED).angles, 1.5)
-GRASP = HandPose.lerp(OPEN, CLOSED, 0.6)
+GRASP = HandPose.lerp(OPEN, gesture_pose(HUMAN, GESTURES["power"]), 0.65)  # the thumb faces several fingers
 
 
 def run(pose, cls=PowerGuideRetargeter, ticks=40, **guide):
@@ -82,3 +82,13 @@ def test_the_hand_opens_back_to_the_normal_command():
     for k in range(150):
         out = rt(Reading(timestamp=10.0 + 0.02 * k, human=human))
     assert np.allclose(out, run(OPEN, ticks=150)[1], atol=0.5)
+
+
+@pytest.mark.parametrize("gesture, pinch", [("pinch_index", 1.0), ("pinch_middle", 1.0), ("open", 0.0)])
+def test_a_pinch_gets_the_normal_command_in_power_mode(gesture, pinch):
+    pose = gesture_pose(HUMAN, GESTURES[gesture])
+    rt, out = run(pose)
+    assert rt.pinch_alone(hand(pose)) == pytest.approx(pinch, abs=0.05)
+    if pinch:
+        assert rt.last_guide_weight < 0.05
+        assert out == pytest.approx(run(pose, ThumbTactileRetargeter)[1], abs=1.0)

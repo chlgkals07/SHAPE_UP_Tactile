@@ -17,8 +17,8 @@ operator closes on (its motors keep their preload); a digit that feels nothing w
 the object closes ahead, up to ``ahead``. Opening is never held back. (An earlier version pushed every
 idle sensor along its own normal: on this weak hand that shoved the object out and lost sensors.)
 
-and the command is y + w (q - y): y = the ik_tactile_unbend command, w = the gate (closing of the
-operator's fingers), so an open hand gives y. The estimate of d is the minimum-variance estimate used to
+and the command is y + w (q - y): y = the ik_tactile_unbend command, w = the gate (the operator's
+fingers close, and the thumb is not at one fingertip only), so an open hand and a pinch give y. The estimate of d is the minimum-variance estimate used to
 rebuild hand poses from few glove sensors (Bianchi, Salaris, Bicchi, IJRR 2013), with a covariance of the
 ROBOT's grasps. Closed form, linear in the operator's input: no solution branches to jump between.
 Nothing about the object is used.
@@ -118,7 +118,8 @@ class TactileMapRetargeter(ThumbTactileRetargeter):
     def thumb_ik(self, human: HumanHand, command: np.ndarray) -> np.ndarray:
         y = command.copy()  # fingers from the glove; the thumb IK may unbend them for a pinch
         y[THUMB] = super().thumb_ik(human, command)
-        self.last_guide_weight = w = 1.0 - smoothstep_weight(self.closing(human), *self._map.closing)
+        self.last_guide_weight = w = (1.0 - self.pinch_alone(human)) * (
+            1.0 - smoothstep_weight(self.closing(human), *self._map.closing))
         if w == 0.0:
             self._extra[:] = 0.0
             return y[THUMB]

@@ -14,7 +14,8 @@ and leaves the rest to the operator:
                      the nearest fingertip, and the thumb sensor is turned to the virtual finger
 
 How far and how fast the hand closes, the thumb opening, and finger_free of each finger's own motion stay
-free. Everything scales with w, a smoothstep of the mean closing: an open hand gives the base command.
+free. Everything scales with w, a smoothstep of the mean closing: an open hand gives the base command, and
+so does a pinch (the thumb at one fingertip only, ThumbTactileRetargeter.pinch_alone).
 """
 
 from __future__ import annotations
@@ -52,7 +53,8 @@ class PowerGuideRetargeter(ThumbTactileRetargeter):
         self._q_guide: np.ndarray | None = None
 
     def guide_weight(self, human: HumanHand) -> float:
-        return 1.0 - smoothstep_weight(self.closing(human), *self._guide.closing)
+        closed = 1.0 - smoothstep_weight(self.closing(human), *self._guide.closing)
+        return closed * (1.0 - self.pinch_alone(human))
 
     def shape_fingers(self, command: np.ndarray) -> None:
         """Couple the finger joints of ``command`` (degrees) in place."""

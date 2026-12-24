@@ -42,6 +42,8 @@ from leap_teleop.types import HumanHand
 
 FINGERS = ("index", "middle", "ring")
 CURL = (1, 2, 5, 6, 9, 10)  # MCP and PIP flexion of index, middle, ring
+PINCH_NEAR_MM = (20.0, 35.0)  # operator's thumb to the nearest fingertip: a pinch .. none
+PINCH_ALONE_MM = (15.0, 21.0)  # ... and how much farther the second nearest is: a grasp .. a pinch
 GRASP_CLOSING = (0.15, 0.4)  # closing of the least closed finger: no whole-hand grasp .. full
 SEGMENTS = ("thumb_temp_base", "thumb_pip", "thumb_dip", "thumb_fingertip", "thumb_tip_head")
 
@@ -131,6 +133,19 @@ class ThumbTactileRetargeter(ManusLeapRetargeter):
         delta = human.angles[list(self._cfg.sources)] - self._h_open
         usable = [j for j in CURL if abs(self._span[j]) >= MIN_SPAN_DEG]
         return float(np.mean([delta[j] / self._span[j] for j in usable])) if usable else 0.0
+
+    def pinch_alone(self, human: HumanHand) -> float:
+        """1 when the thumb is at ONE fingertip and away from the others, 0 when it faces several.
+
+        Power-grasp modes step back by this. The thumb-fingertip distance alone cannot tell: it is 8-45 mm
+        in the grasps of 2026-12-24 and 6-10 mm in the pinches of 12-22. The second nearest fingertip is
+        3-18 mm farther in the grasps, 22-82 mm in the pinches (a tripod counts as a grasp: 12 mm)."""
+        thumb, tips = human.point("thumb_tip"), [human_tip(human, f) for f in FINGERS]
+        gaps = sorted(1000.0 * float(np.linalg.norm(thumb - t)) for t in tips if t is not None)
+        if len(gaps) < 2:
+            return 0.0
+        return (smoothstep_weight(gaps[0], *PINCH_NEAR_MM)
+                * (1.0 - smoothstep_weight(gaps[1] - gaps[0], *PINCH_ALONE_MM)))
 
     def grasp_weight(self, human: HumanHand) -> float:
         """1 when index, middle and ring all close, 0 when any of them stays open (most pinches).
