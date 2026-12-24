@@ -242,17 +242,14 @@ source .venv/bin/activate && policy-runner check config/runner.yaml
 
 ### 5-2. 실제 센서로 실행
 
-녹화기를 끈다(카메라를 같이 쓸 수 없다). Hub 의 "모델 실행" 실행표 순서대로 켜되, 아래 두 가지를 지킨다.
-
-> **`leap_policy` 의 dry-run 을 끈다.** 기본값은 켜짐인데, 그대로 두면 손의 실측값이 비어서 실행기가 1초 뒤 `hand: nothing usable` 로 멈춘다.
-> dry-run 을 끄면 **LEAP 이 켜지자마자 주먹을 쥐고 그 자세를 유지한다.** 5V 차단 수단을 손 닿는 곳에 두고, 손가락 주변을 비운다.
+녹화기를 끈다(카메라를 같이 쓸 수 없다). Hub 의 "모델 실행" 실행표 순서대로 켠다.
 
 > **`arm_inference_pose3` 는 누르는 즉시 팔이 움직인다.** 작업 공간을 비운다.
 
 - [ ] 모델 서버는 "가짜 모델 서버 (hold)" 를 켠다.
 - [ ] 모델 실행기를 켜고 "모델 실행" 페이지에서 시작을 누른다.
 - [ ] 상태가 `RUNNING` 이고 보낸 행 수가 계속 늘어난다. 실행기가 dry-run 이므로 손과 팔은 움직이지 않는다.
-- [ ] 화면에 두 카메라 영상과 팔·손 관절값이 나온다. 팔이나 손을 움직이면 값이 따라 바뀐다.
+- [ ] 화면에 두 카메라 영상과 팔 관절값이 나온다. 손은 주먹 자세 값으로 고정돼 보인다 (`leap_policy` 가 dry-run 이라 실측이 아니라 명령값이다).
 - [ ] 1분 돌린 뒤 정지하고 기록을 검사했다.
 
 ```bash
@@ -266,6 +263,15 @@ python audit/summary.py "$(ls -t traces/2*.jsonl | head -1)"
 ```
 
 - [ ] 늦은 행(`late`) 비율을 적었다. 실제 PC 에서는 처음 재는 값이다.
+
+### 5-3. 실제 손 실측값으로 한 번 더
+
+모델이 실제 손 자세를 보게 하려면 `leap_policy` 의 dry-run 을 꺼야 한다. 7번도 이 상태로 한다.
+
+> dry-run 을 끄고 켜면 **LEAP 이 바로 주먹을 쥐고 그 자세를 유지한다.** LEAP 5V 를 편 손으로 켜고, 차단 수단을 손 닿는 곳에 두고, 손가락 주변을 비운다.
+
+- [ ] 실행기와 `leap_policy` 를 끄고, `leap_policy` 를 dry-run 없이 켠 뒤 실행기를 다시 켰다. `runner.yaml` 은 계속 `mode: dry_run` 이다.
+- [ ] `RUNNING` 이 되고, 손 관절값이 실제 손(주먹)과 맞다. 실행기를 시작해도 손은 주먹 그대로다.
 
 ---
 
@@ -313,7 +319,7 @@ cd ~/SHAPE_UP_Policy && third_party/Isaac-GR00T/.venv/bin/policy-server manifest
 ```
 
 - [ ] D435i 화면이 2번에서 저장한 화면과 같다.
-- [ ] Hub 에서 5-2 와 같은 순서로 켠다. 가짜 서버 대신 π0.5 나 GR00T 서버를 켜고 "준비됨"을 기다린다. GR00T 면 모델 실행기의 "GR00T 로 실행" 도 켠다.
+- [ ] Hub 에서 5-3 과 같은 방식(`leap_policy` dry-run 끔, `mode: dry_run`)으로 켠다. 가짜 서버 대신 π0.5 나 GR00T 서버를 켜고 "준비됨"을 기다린다. GR00T 면 모델 실행기의 "GR00T 로 실행" 도 켠다.
 - [ ] dry-run 으로 돌려 왕복 시간, `HOLD` 비율, 최대 GPU 메모리를 적었다.
 - [ ] 관절 그래프에서 모델 예측이 지금 자세 근처에서 시작하고 갑자기 튀지 않는다. 물체를 옮기면 예측이 달라진다.
 
@@ -327,7 +333,7 @@ cd ~/SHAPE_UP_Policy && third_party/Isaac-GR00T/.venv/bin/policy-server manifest
 |---|---|
 | `serial ... not connected` | 시리얼이 틀렸거나 카메라가 Robot PC 에 꽂혀 있다 |
 | 카메라 `open failed` | ROS 카메라 노드, 녹화기, 실행기 중 다른 하나가 카메라를 쓰고 있다 |
-| 실행기가 `hand: nothing usable` 로 멈춤 | `leap_policy` 가 dry-run 이다 (5-2) |
+| 실행기가 `hand: nothing usable` 로 멈춤 | `leap_policy` 가 꺼져 있거나 PR #4 전 코드다 |
 | `manifest differs from the server` | 메시지에 나온 항목을 맞춘다. manifest 는 손으로 고치지 않고 7번 명령으로 다시 만든다 |
 | `fill in manifest`, `no checkpoint at` | `deployments/*.yaml` 을 아직 채우지 않았다 (7번) |
 | `no environment for ...` | 4번의 `scripts/setup.sh` 가 끝나지 않았다 |

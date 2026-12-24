@@ -30,7 +30,7 @@ uv run policy-runner probe config/runner.fake.yaml --count 20      # 왕복 시�
 ```
 
 - 실제 rig: `config/runner.example.yaml` 과 `manifest.example.yaml` 을 `runner.yaml` / `manifest.yaml` 로 복사한다. 그다음 서버 주소와 checkpoint 정보를 채운다.
-- `mode: hand` 는 `run --allow-hand` 가 있어야 시작한다. 받는 쪽은 `python3 -m leap_teleop.cli --source policy --safe-pose fist --record-udp [--dry-run]`.
+- `mode: hand` 는 `run --allow-hand` 가 있어야 시작한다. 받는 쪽은 `python3 -m leap_teleop.cli --source policy --safe-pose fist --record-udp [--dry-run]`. dry-run 이면 LEAP 을 건드리지 않고 명령값을 손 자세로 돌려보낸다.
 - 가짜 서버 고장 주입: `--jitter-ms`, `--nan-every N`, `--bad-shape-every N`, `--stall-every N`, `--drop-every N`, `--error-every N`.
 - Control Hub: "모델 실행" 페이지. 위쪽 띠에서 `policy_server`(π0.5), `policy_server_gr00t`, `policy`, `leap_policy`, `policy_fake_server` 를 켜고 끈다.
 
