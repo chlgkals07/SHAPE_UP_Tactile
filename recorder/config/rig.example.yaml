@@ -2,7 +2,7 @@
 #   tactile-rec record --config config/rig.yaml
 rig:
   name: omy_f3m_leap
-  mount: wrist_flip          # LEAP 90도 장착 + omy_ai_wrist_flip. 순정 장착 데이터와 섞지 않는다
+  mount: stock               # LEAP 순정 장착 + 순정 omy_ai (pose_3). 예전 wrist_flip(90도 장착) 데이터와 섞지 않는다
 data_root: ~/data/shape_up   # 에피소드가 쌓이는 곳. 외장 SSD 경로도 된다
 
 session: {task: pick_cup, text: "Pick up the cup", operator: hamin}

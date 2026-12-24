@@ -151,8 +151,8 @@ processes:
     ready: {log: "Configured and activated gravity_compensation_controller"}
     stop_grace_s: 15
     help: |
-      손목 offset 없이 켠다 (home 에서 joint6 0°). 지금의 90° 장착이면 손가락이 옆을 향한다.
-      녹화하면 rig.yaml 의 rig.mount 를 맞춘다 (wrist_flip 데이터와 섞지 않는다).
+      손목 offset 없이 켠다 (home 에서 joint6 0°). LEAP 순정 장착 기준이다.
+      녹화와 모델 실행은 rig.yaml 의 rig.mount 를 stock 으로 둔다 (예전 wrist_flip 데이터와 섞지 않는다).
     confirm_start:
       - 작업 공간을 비웠고 비상 정지 수단을 확인했다. 누르는 즉시 팔이 움직인다
       - LEAP 은 주먹 상태다
