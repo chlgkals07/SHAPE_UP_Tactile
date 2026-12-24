@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from policy_runner import config as runner_config
@@ -69,3 +71,12 @@ def test_matching_manifest_has_no_mismatch(tmp_path):
 def test_config_mismatch_with_manifest_is_a_config_error(files, tmp_path):
     problems = problems_of(files(manifest=manifest_dict(fps=15)))
     assert any("fps" in p for p in problems)
+
+
+def test_every_example_manifest_fits_the_example_rig():
+    config = Path(__file__).resolve().parents[2] / "config"
+    horizons = {}
+    for name in ("manifest.example.yaml", "manifest.gr00t_n17.yaml"):
+        cfg = runner_config.load(config / "runner.example.yaml", manifest=config / name)
+        horizons[name] = cfg.manifest.pred_horizon
+    assert horizons == {"manifest.example.yaml": 50, "manifest.gr00t_n17.yaml": 40}

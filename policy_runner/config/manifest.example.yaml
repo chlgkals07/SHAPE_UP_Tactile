@@ -8,6 +8,6 @@ fps: 30
 pred_horizon: 50
 mount: stock
 hand_action: sent
-cameras: [cam_wrist]
+cameras: [cam_wrist, cam_ext]
 checkpoint: CHANGE_ME
 norm_stats_id: CHANGE_ME

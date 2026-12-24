@@ -58,8 +58,9 @@ def test_process_page_puts_it_on_that_page(tmp_path):
 
 def test_example_model_servers_exclude_each_other_and_share_the_health_check():
     processes = load_config(EXAMPLES / "hub.example.yaml").processes
-    real, fake = processes["policy_server"], processes["policy_fake_server"]
-    assert "policy_fake_server" in real.conflicts and "policy_server" in fake.conflicts
-    assert real.ready.check == fake.ready.check == "policy_server_up"
-    assert {p.id for p in processes.values() if p.page == "policy"} == {
-        "policy_server", "policy_fake_server", "policy", "leap_policy"}
+    servers = {"policy_server", "policy_server_gr00t", "policy_fake_server"}
+    for pid in servers:
+        assert servers - {pid} <= set(processes[pid].conflicts)
+        assert processes[pid].ready.check == "policy_server_up"
+    assert {p.id for p in processes.values() if p.page == "policy"} == servers | {
+        "policy", "leap_policy"}

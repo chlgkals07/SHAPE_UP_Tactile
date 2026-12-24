@@ -22,9 +22,9 @@ from policy_runner.manifest import Manifest
 from policy_runner.runner import Runner, StartError, synthetic_request
 
 
-def load_or_exit(path: str, allow_hand: bool) -> runner_config.RunnerConfig:
+def load_or_exit(args: argparse.Namespace, allow_hand: bool) -> runner_config.RunnerConfig:
     try:
-        return runner_config.load(path, allow_hand=allow_hand)
+        return runner_config.load(args.config, allow_hand=allow_hand, manifest=args.manifest)
     except runner_config.ConfigError as error:
         for problem in error.problems:
             print(f"config: {problem}", file=sys.stderr)
@@ -32,7 +32,7 @@ def load_or_exit(path: str, allow_hand: bool) -> runner_config.RunnerConfig:
 
 
 def cmd_check(args: argparse.Namespace) -> int:
-    cfg = load_or_exit(args.config, args.allow_hand)
+    cfg = load_or_exit(args, args.allow_hand)
     print(f"rig {cfg.rig.rig_name} ({cfg.rig.source}), mode {cfg.mode}")
     print(f"policy {cfg.endpoint}, checkpoint {cfg.manifest.checkpoint}")
     print(f"streams {', '.join(cfg.required_streams)}; prompt {cfg.prompt!r}")
@@ -57,7 +57,7 @@ def cmd_fake_server(args: argparse.Namespace) -> int:
 
 
 def cmd_probe(args: argparse.Namespace) -> int:
-    cfg = load_or_exit(args.config, allow_hand=True)
+    cfg = load_or_exit(args, allow_hand=True)
     client = PolicyClient(args.endpoint or cfg.endpoint, cfg.connect_timeout_s)
     try:
         metadata = client.connect()
@@ -95,7 +95,7 @@ def cmd_probe(args: argparse.Namespace) -> int:
 def cmd_run(args: argparse.Namespace) -> int:
     from policy_runner import ui
 
-    cfg = load_or_exit(args.config, args.allow_hand)
+    cfg = load_or_exit(args, args.allow_hand)
     runner = Runner(cfg)
     try:
         runner.start()
@@ -144,6 +144,10 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("config")
     run.add_argument("--allow-hand", action="store_true")
     run.set_defaults(fn=cmd_run)
+
+    for command in (check, probe, run):
+        command.add_argument("--manifest", help="use this manifest instead of the one in the "
+                             "config, e.g. to switch models")
     return parser
 
 

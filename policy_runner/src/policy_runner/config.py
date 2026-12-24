@@ -58,9 +58,12 @@ class RunnerConfig:
         return self.rig.session.text
 
 
-def load(path: str | Path, allow_hand: bool = False) -> RunnerConfig:
+def load(path: str | Path, allow_hand: bool = False,
+         manifest: str | Path | None = None) -> RunnerConfig:
     path = Path(path)
     raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    if manifest is not None:
+        raw["manifest"] = str(Path(manifest).resolve())
     return parse(raw, path.parent, allow_hand)
 
 
