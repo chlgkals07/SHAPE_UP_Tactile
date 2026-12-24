@@ -36,11 +36,13 @@ import numpy as np
 
 from leap_teleop.kinematics import least_squares
 from leap_teleop.retarget.manus_leap import (CM, PARTNER_JOINTS, PARTNER_SLICE, THUMB, THUMB_JOINTS,
-                                             ManusLeapRetargeter, _unit, human_palm_basis, human_tip,
-                                             tip_gate)
+                                             MIN_SPAN_DEG, ManusLeapRetargeter, _unit, human_palm_basis,
+                                             human_tip, smoothstep_weight, tip_gate)
 from leap_teleop.types import HumanHand
 
 FINGERS = ("index", "middle", "ring")
+CURL = (1, 2, 5, 6, 9, 10)  # MCP and PIP flexion of index, middle, ring
+GRASP_CLOSING = (0.15, 0.4)  # closing of the least closed finger: no whole-hand grasp .. full
 SEGMENTS = ("thumb_temp_base", "thumb_pip", "thumb_dip", "thumb_fingertip", "thumb_tip_head")
 
 
@@ -58,6 +60,10 @@ class ThumbTactileConfig:
     blend_mm: tuple[float, float] = (10.0, 80.0)  # operator thumb-finger distance: full .. no blend
     gate_mm: tuple[float, float] = (-10.0, 15.0)  # manus_leap.tip_gate, wider so it does not switch
     unbend: bool = False     # near a pinch, thumb_face.dip/pip_offset_deg less finger flexion
+    power: float = 0.0       # closed hand, no pinch: thumb target relative to the virtual finger (0..1)
+    power_face: float = 2.0  # ... and its sensor turned toward it
+    power_closing: tuple[float, float] = (0.1, 0.4)  # mean finger closing (0 open, 1 fist): off .. full
+    power_fingers: tuple[str, ...] = ("index", "middle")  # the virtual finger is their mean tip
     whirl: bool = False      # WHIRL's objective alone: tip point, opposition, no pinch blend
 
 
@@ -120,6 +126,34 @@ class ThumbTactileRetargeter(ManusLeapRetargeter):
             weights = {f: peak * v / total for f, v in share.items()}
         return weights, vectors
 
+    def closing(self, human: HumanHand) -> float:
+        """How closed the operator's fingers are: 0 = calibrated open hand, 1 = fist."""
+        delta = human.angles[list(self._cfg.sources)] - self._h_open
+        usable = [j for j in CURL if abs(self._span[j]) >= MIN_SPAN_DEG]
+        return float(np.mean([delta[j] / self._span[j] for j in usable])) if usable else 0.0
+
+    def grasp_weight(self, human: HumanHand) -> float:
+        """1 when index, middle and ring all close, 0 when any of them stays open (most pinches).
+        The thumb distance cannot tell: opposed in a power grasp it is 20-80 mm from the tips."""
+        delta, closing = human.angles[list(self._cfg.sources)] - self._h_open, []
+        for f in FINGERS:
+            joints = [j for j in range(PARTNER_SLICE[f].start + 1, PARTNER_SLICE[f].start + 3)
+                      if abs(self._span[j]) >= MIN_SPAN_DEG]
+            if joints:
+                closing.append(float(np.mean([delta[j] / self._span[j] for j in joints])))
+        return 1.0 - smoothstep_weight(min(closing), *GRASP_CLOSING) if closing else 0.0
+
+    def virtual_finger(self, human: HumanHand, command: np.ndarray):
+        """(operator's, robot's) mean fingertip the thumb works against in a whole-hand grasp:
+        keypoint frame and URDF frame (sensor centres), or None without the finger nodes."""
+        tips = [human_tip(human, f) for f in self._opt.power_fingers]
+        if any(t is None for t in tips):
+            return None
+        q = np.radians(command + self._cfg.urdf_offset_deg)
+        centres = [self.sensor_face(f, dict(zip(PARTNER_JOINTS[f], q[PARTNER_SLICE[f]])))[0]
+                   for f in self._opt.power_fingers]
+        return np.mean(tips, axis=0), np.mean(centres, axis=0)
+
     def thumb_ik(self, human: HumanHand, command: np.ndarray) -> np.ndarray:
         opt, offset = self._opt, self._cfg.urdf_offset_deg
         rotation = self._leap_basis @ human_palm_basis(human, self._cfg.flip_normal).T
@@ -144,6 +178,15 @@ class ThumbTactileRetargeter(ManusLeapRetargeter):
             shift += w * (centre + scale * length * rotation @ _unit(vectors[f])
                           - self._press * n - target)
             normal += w * n
+        self.last_power_weight = power = 0.0
+        self.last_grasp_weight = self.grasp_weight(human)
+        if opt.power > 0.0 and not opt.whirl:
+            low, high = opt.power_closing
+            power = opt.power * (1.0 - smoothstep_weight(self.closing(human), low, high)) * (1.0 - blend)
+        virtual = self.virtual_finger(human, command) if power > 0.0 else None
+        if virtual is not None:
+            self.last_power_weight = power
+            shift = shift + power * (virtual[1] + scale * rotation @ (tip_h - virtual[0]) - target)
         target = target + shift
         index_q = np.radians(command[PARTNER_SLICE["index"]] + offset[PARTNER_SLICE["index"]])
         index_tip = self._chain.link_position("index_tip_head",
@@ -156,7 +199,7 @@ class ThumbTactileRetargeter(ManusLeapRetargeter):
         prior = np.clip(prior, self._lower, self._upper)
         previous = prior if self._q_prev is None else self._q_prev
         # Near a pinch the sensor face, not the operator's phalanx, decides the orientation.
-        w_dir, w_opp, w_p, w_s = np.sqrt((0.0 if opt.whirl else opt.direction * (1.0 - blend),
+        w_dir, w_opp, w_p, w_s = np.sqrt((0.0 if opt.whirl else opt.direction * (1.0 - blend) * (1.0 - power),
                                           opt.opposition,
                                           opt.prior, opt.smooth))
         w_post = np.sqrt(opt.posture)
@@ -164,6 +207,8 @@ class ThumbTactileRetargeter(ManusLeapRetargeter):
         w_face = np.sqrt(opt.face * blend) if blend > 0.0 else 0.0
         normal = _unit(normal) if blend > 0.0 else normal
         distal_axis = _unit(self._tip)
+        w_power = np.sqrt(opt.power_face * power) if virtual is not None else 0.0
+        toward = _unit(virtual[1] - target) if virtual is not None else np.zeros(3)
 
         def residual(q: np.ndarray) -> np.ndarray:
             rot, ip = self._chain.link_pose("thumb_fingertip", dict(zip(THUMB_JOINTS, q)))
@@ -173,6 +218,7 @@ class ThumbTactileRetargeter(ManusLeapRetargeter):
                 w_dir * (rot @ distal_axis - distal_h),
                 w_opp * (_unit(index_tip - point) - oppose_h),
                 [w_face * (1.0 + (rot @ self._normal) @ normal)],
+                [w_power * (1.0 - (rot @ self._normal) @ toward)],
                 w_post * (q[1:3] - self._rest),
                 w_p * (q - prior),
                 w_s * (q - previous),

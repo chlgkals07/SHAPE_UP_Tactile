@@ -48,6 +48,7 @@ LOADED_N = 0.3
 HELD_MM = 30.0
 GLOVE_HZ = 120.0
 FILM_FPS = 12.5
+OPEN_LEVEL = 0.1  # closing below this is an open hand
 CLEAR_M = 0.003  # gap to the open hand at the start
 APPROACH_S, HOLD_S, SETTLE_S, PULL_S = 2.5, 1.0, 0.6, 1.0
 PALM_BODIES = ("palm_lower", "mcp_joint", "mcp_joint_2", "mcp_joint_3", "thumb_temp_base")
@@ -110,11 +111,14 @@ def closing_clip(rec: GloveRecording, operator: Operator, level: float) -> Glove
     """The approach up to the first time the hand is ``level`` closed, then that hand held still.
     The held samples keep their own times, so filters and low-passes settle as they would live."""
     c = closing(rec, operator)
+    opened = np.flatnonzero(c < OPEN_LEVEL)  # start open: the cup then stands in the same place for every method
     reached = np.flatnonzero(c >= level)
-    if not len(reached) or reached[0] == 0:
+    reached = reached[reached > opened[0]] if len(opened) else reached[:0]
+    if not len(reached):
         return None
     stop = int(reached[0])
-    first = int(np.searchsorted(rec.t, rec.t[stop] - APPROACH_S))
+    first = min(int(np.searchsorted(rec.t, rec.t[stop] - APPROACH_S)), int(opened[opened < stop][-1]))
+    first = max(first, int(opened[0]))
     hold = np.arange(1, round(HOLD_S * GLOVE_HZ) + 1) / GLOVE_HZ
     t = np.concatenate((rec.t[first:stop + 1], rec.t[stop] + hold)) - rec.t[first]
     return GloveRecording(rec.name, t, rec.hands[first:stop + 1] + [rec.hands[stop]] * len(hold), rec.meta)

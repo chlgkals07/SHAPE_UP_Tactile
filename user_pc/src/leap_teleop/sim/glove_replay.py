@@ -99,6 +99,8 @@ class ReplaySession(TeleopSession):
         """The newest sample at time t -> the clipped LEAP target (deg)."""
         self._sample = max(0, int(np.searchsorted(self.rec.t, t + 1e-9, side="right")) - 1)
         reading = Reading(timestamp=1.0 + float(self.rec.t[self._sample]), human=self.human_reading())
+        if hasattr(self.retarget, "feel"):  # the tactile reading of the previous tick
+            self.retarget.feel({p: float(self.tactile.resultant_n(p)[2]) for p in self.tactile.sensors})
         start = time.perf_counter()
         self.command = self.retarget(reading)
         self.solve_ms = 1000.0 * (time.perf_counter() - start)

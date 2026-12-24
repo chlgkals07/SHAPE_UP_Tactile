@@ -31,7 +31,7 @@ USER_PC = Path(__file__).resolve().parents[3]
 METHODS = ("affine", "ik", "ik_noblend", "contact", "dexpilot", "dexpilot_cal", "keyframe",
            "gp_affine", "gp_dexpilot", "gp_affine_nomid", "precontact",
            "cik_warm", "cik_cold", "cik_warm_lam", "ik_pulp", "ik_pulp_strong", "ik_offset", "ik_offset20", "learned",
-           "ik_tactile", "ik_tactile_unbend", "whirl")
+           "ik_tactile", "ik_tactile_unbend", "ik_tactile_power", "ik_touch", "whirl")
 # Keyframe calibration poses -> robot target: the finger the thumb pinches (contact IK),
 # "dexpilot" (affine fingers + DexPilot's opposed thumb) or None (the affine command).
 KEYFRAMES = {"open": None, "fist": "dexpilot", "pinch_index": "index", "pinch_middle": "middle",
@@ -98,19 +98,28 @@ def make_retargeter(method: str, cfg, calibration, fist_pose, chain, hand_chain=
     """``chain``: leap_teleop's kinematics (dex-urdf, as leap_manus uses). ``hand_chain``: the
     simulated hand's own kinematics, used by the experimental "contact" method.
     ``method`` may carry config changes: "ik@pinch_blend_mm=20:90@thumb_face.enabled=true"."""
+    thumb, changes, start = [], [], cfg
     if "@" in method:
         method, *changes = method.split("@")
-        cfg = with_changes(cfg, changes)
+        thumb = [c.removeprefix("thumb.") for c in changes if c.startswith("thumb.")]  # ThumbTactileConfig
+        cfg = with_changes(cfg, [c for c in changes if not c.startswith(("thumb.", "touch."))])
     if method == "affine":
         return ManusLeapRetargeter(cfg, calibration, fist_pose, chain, "affine")
     if method == "ik":
         return ManusLeapRetargeter(cfg, calibration, fist_pose, chain, "ik")
-    if method in ("ik_tactile", "ik_tactile_unbend", "whirl"):  # affine fingers + thumb-only IK (retarget/thumb_tactile.py)
+    if method in ("ik_tactile", "ik_tactile_unbend", "ik_tactile_power", "whirl"):  # affine fingers + thumb-only IK (retarget/thumb_tactile.py)
         from leap_teleop.retarget.thumb_tactile import ThumbTactileConfig, ThumbTactileRetargeter
 
         options = (ThumbTactileConfig(whirl=True, opposition=2.0) if method == "whirl"
-                   else ThumbTactileConfig(unbend=method == "ik_tactile_unbend"))
-        return ThumbTactileRetargeter(cfg, calibration, fist_pose, chain, options)
+                   else ThumbTactileConfig(unbend=method != "ik_tactile", power=float(method == "ik_tactile_power")))
+        return ThumbTactileRetargeter(cfg, calibration, fist_pose, chain, with_changes(options, thumb))
+    if method == "ik_touch":  # ik_tactile_power + touch-driven recruiting of idle sensors
+        from leap_teleop.retarget.touch_recruit import TouchRecruitConfig, TouchRecruitRetargeter
+
+        touch = [c.removeprefix("touch.") for c in changes if c.startswith("touch.")]
+        base = make_retargeter("@".join(["ik_tactile_power", *(c for c in changes if not c.startswith("touch."))]),
+                               start, calibration, fist_pose, chain)
+        return TouchRecruitRetargeter(base, chain, with_changes(TouchRecruitConfig(), touch))
     if method == "ik_pulp":  # thumb_face on, target pulp (config/manus_leap.yaml values)
         face = replace(cfg.thumb_face, enabled=True, target="pulp")
         return ManusLeapRetargeter(replace(cfg, thumb_face=face), calibration, fist_pose, chain, "ik")
