@@ -16,6 +16,7 @@ Objectives (all stop at the same forces):
   spread  hold + mean over the 8 sensors of sqrt(share of objects that load it) x 1.5
           the root makes a sensor that never touches worth more than one that nearly always does
   cover   spread + 0.5 x share of grasps with a thumb sensor and a finger sensor loaded (the method)
+  wrap    cover with the four middle-phalanx sensors worth three times a fingertip
 minus 0.02 per N on finger links beside the sensors.
 
 Afterwards the score is sampled around m* and a quadratic is fitted per joint: a joint whose motion costs
@@ -37,7 +38,8 @@ from leap_teleop.sim import grasp_bench as gb
 from leap_teleop.sim.scene import build_scene, use_real_motors
 from leap_teleop.sim.session import USER_PC
 
-OBJECTIVES = ("hold", "oppose", "contact", "touch", "spread", "cover")
+OBJECTIVES = ("hold", "oppose", "contact", "touch", "spread", "cover", "wrap")
+PAD_WEIGHT = np.array([0.5] * 4 + [1.5] * 4)  # of "wrap", mean 1
 DIGIT_LINKS = 12  # three per digit
 START = np.array([0.0] * 12 + [30.0, 0.0, 0.0, 0.0])  # m0: open hand, thumb half opposed
 LOW = np.array([-15, 0, 0, 0] * 3 + [20, -20, 0, 0], dtype=float)
@@ -154,9 +156,9 @@ def score(result: np.ndarray, objective: str) -> np.ndarray:
         out = out + 0.5 * mean[:, 3]
     elif objective == "contact":
         out = out + 1.5 * mean[:, 4] / DIGIT_LINKS
-    elif objective in ("spread", "cover"):
-        out = out + 1.5 * np.sqrt(mean[:, 5:]).mean(1)
-        if objective == "cover":
+    elif objective in ("spread", "cover", "wrap"):
+        out = out + 1.5 * (np.sqrt(mean[:, 5:]) * (PAD_WEIGHT if objective == "wrap" else 1.0)).mean(1)
+        if objective != "spread":
             on = result[:, :, 5:].reshape(*result.shape[:2], 2, 4).any(2)  # by digit, thumb first
             out = out + 0.5 * (on[:, :, 0] & on[:, :, 1:].any(2)).mean(0)
     return out

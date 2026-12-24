@@ -26,6 +26,7 @@ Nothing about the object is used.
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -33,6 +34,7 @@ import numpy as np
 
 from leap_teleop.retarget.manus_leap import PARTNER_SLICE, THUMB, smoothstep_weight
 from leap_teleop.retarget.thumb_tactile import ThumbTactileConfig, ThumbTactileRetargeter
+from leap_teleop.retarget.touch_recruit import SENSORS_JSON
 from leap_teleop.types import HumanHand, Reading
 
 PRIOR = Path(__file__).resolve().parents[3] / "assets/grasp_prior/touch.npz"
@@ -56,6 +58,8 @@ class TactileMapConfig:
     ahead: float = 0.3  # an idle digit closes at most this much further than the operator, in s
     rate: float = 0.6  # ... at this speed, 1/s
     hold: float = 0.3  # a touching digit stays at most this much behind the operator
+    wrap_mm: float = 8.0  # a finger with one of tip and pad on the object brings the other in by up to this
+    wrap_mm_s: float = 20.0
     on_n: float = 0.2
     rate_mm_s: float = 30.0  # advance of an idle sensor while another one holds the object
     fade_mm_s: float = 60.0
@@ -95,6 +99,9 @@ class TactileMapRetargeter(ThumbTactileRetargeter):
         self._touch: dict[str, float] = {}
         self._extra = np.zeros(len(LINK_JOINTS))  # s_i - s per digit
         self._s_last = 0.0
+        self._wrap = {f: np.zeros(2) for f in PARTNER_SLICE}  # mm: tip, pad
+        self._patch = {s["place"]: (s["link"], np.mean(s["taxels_m"], axis=0), np.array(s["frame_rot"])[:, 2])
+                       for s in json.loads(SENSORS_JSON.read_text(encoding="utf-8"))["sensors"]}
         self._now: float | None = None
         self._dt = 0.0
         self.last_guide_weight = 0.0
@@ -122,6 +129,8 @@ class TactileMapRetargeter(ThumbTactileRetargeter):
             1.0 - smoothstep_weight(self.closing(human), *self._map.closing))
         if w == 0.0:
             self._extra[:] = 0.0
+            for u in self._wrap.values():
+                u[:] = 0.0
             return y[THUMB]
         q = self.synergy(y)
         q = np.clip(q, self._low(), self._high())
@@ -142,7 +151,33 @@ class TactileMapRetargeter(ThumbTactileRetargeter):
         if self._map.touch:
             for extra, joints in zip(self._digit_closing(s), LINK_JOINTS.values()):
                 per_joint[list(joints)] += extra
-        return self._start + per_joint * (self._closed - self._start) + self._gain @ own
+        q = self._start + per_joint * (self._closed - self._start) + self._gain @ own
+        if self._map.touch and self._map.wrap_mm > 0.0:
+            for f in PARTNER_SLICE:
+                q[PARTNER_SLICE[f].start + 1:PARTNER_SLICE[f].stop] += self._wrap_step(f, q)
+        return q
+
+    def _wrap_step(self, f: str, q_deg: np.ndarray) -> np.ndarray:
+        """MCP, PIP, DIP change (deg) that moves the idle one of finger f's two sensors onto the object
+        and leaves the pressing depth of the other one unchanged: A dq = u, least joint motion."""
+        c, u, places = self._map, self._wrap[f], (f"{f}_tip", f"{f}_pad")
+        on = np.array([self._touch.get(p, 0.0) > c.on_n for p in places])
+        if on.sum() == 1:
+            u[~on] = np.minimum(u[~on] + c.wrap_mm_s * self._dt, c.wrap_mm)
+        elif not on.any():
+            u -= np.minimum(u, c.wrap_mm_s * self._dt)
+        if not u.any():
+            return np.zeros(3)
+        first = PARTNER_SLICE[f].start
+        joints = {str(first + k): np.radians(q_deg[first + k] + self._cfg.urdf_offset_deg[first + k]) for k in range(4)}
+        rows = []
+        for place in places:
+            link, point, normal = self._patch[place]
+            rot, _ = self._chain.link_pose(link, joints)
+            rows.append((rot @ normal) @ self._chain.position_jacobian(link, joints, [str(first + k) for k in (1, 2, 3)], point)[1])
+        a = np.array(rows) * 1000.0 * np.pi / 180.0  # mm per degree
+        step = a.T @ np.linalg.solve(a @ a.T + 0.05 * np.eye(2), u)
+        return np.clip(step, -40.0, 40.0)
 
     def _digit_closing(self, s: float) -> np.ndarray:
         """s_i - s for every digit, from which digits feel the object now."""

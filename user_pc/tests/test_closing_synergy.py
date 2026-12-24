@@ -37,6 +37,12 @@ def test_cover_wants_the_thumb_and_a_finger_on_their_sensors():
     assert [extra(r) for r in (two, result(1, 0, 1, 2, thumb), result(1, 0, 1, 2, tip))] == [0, 0, 0]
 
 
+def test_wrap_prefers_a_middle_phalanx_to_a_fingertip():
+    tip, pad = result(1, 0, 0, 1, [0, 1] + [0] * 6), result(1, 0, 0, 1, [0] * 5 + [1, 0, 0])
+    assert cs.score(pad, "wrap") > cs.score(tip, "wrap")
+    assert cs.score(pad, "cover") == pytest.approx(cs.score(tip, "cover"))
+
+
 def test_a_trial_closes_on_the_object_and_repeats_exactly():
     c = cs.Closer(cs.TRAIN)
     q = np.array([0, 55, 60, 45] * 3 + [55, 28, 45, 50], dtype=float)

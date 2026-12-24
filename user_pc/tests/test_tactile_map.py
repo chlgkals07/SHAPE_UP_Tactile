@@ -62,7 +62,7 @@ def test_a_finger_keeps_part_of_its_own_motion(prior):
 
 
 def test_touch_stops_the_digit_that_holds_and_brings_the_others_on(prior):
-    rt = run(OPEN, prior, ticks=1, touch=True)[0]
+    rt = run(OPEN, prior, ticks=1, touch=True, wrap_mm=0.0)[0]
     y = lambda s: START + s * (FULL - START)  # noqa: E731
     rt._dt = 0.02
     plain = rt.synergy(y(0.5))
@@ -73,6 +73,26 @@ def test_touch_stops_the_digit_that_holds_and_brings_the_others_on(prior):
     assert q[4:8] == pytest.approx(y(0.5)[4:8], abs=1e-6)  # it holds, stays
     assert np.all(q[[1, 2, 9, 10, 12]] > y(0.7)[[1, 2, 9, 10, 12]] + 1.0)  # the others are ahead
     assert rt.synergy(y(0.0))[[1, 5, 9]] == pytest.approx(START[[1, 5, 9]], abs=1e-6)  # opening wins
+
+
+def test_wrapping_brings_the_idle_sensor_in_and_leaves_the_loaded_one(prior):
+    rt = run(OPEN, prior, ticks=1, touch=True, wrap_mm=6.0, ahead=0.0, hold=0.0)[0]
+    y, first = START + 0.7 * (FULL - START), 4
+    rt._dt = 0.02
+    plain = rt.synergy(y)
+    rt.feel({"middle_tip": 1.0})
+    for _ in range(40):
+        q = rt.synergy(y)
+
+    def depth(place, command):  # along the sensor's normal in the plain pose
+        link, point, normal = rt._patch[place]
+        at = lambda c: rt._chain.link_pose(link, {str(j): np.radians(c[j] + CFG.urdf_offset_deg[j]) for j in range(16)})  # noqa: E731
+        (r0, p0), (r1, p1) = at(plain), at(command)
+        return 1000.0 * float((r0 @ normal) @ (p1 + r1 @ point - p0 - r0 @ point))
+
+    assert depth("middle_pad", q) > 3.0
+    assert abs(depth("middle_tip", q)) < 2.0
+    assert np.delete(q - plain, [first + k for k in (1, 2, 3)]) == pytest.approx(np.zeros(13))
 
 
 def test_touch_from_current_tells_tip_from_pad():
