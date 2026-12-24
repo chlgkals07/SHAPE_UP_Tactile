@@ -83,7 +83,8 @@ def test_tracked_manus_config_maps_every_leap_joint():
     cfg = load_manus_leap(CONFIG_DIR / "manus_leap.yaml")
     assert len(cfg.sources) == 16
     assert HUMAN_ANGLE_NAMES[cfg.sources[ANGLE_NAMES.index("index_pip_flex")]] == "IndexPIPStretch"
-    assert np.all(cfg.side_gain == 1.0)
+    side = [ANGLE_NAMES.index(f"{f}_mcp_side") for f in ("index", "middle", "ring")]
+    assert np.all(cfg.side_gain[side] == -1.0)  # glove + is toward the index, LEAP + toward the ring
 
 
 def test_manus_config_rejects_unknown_glove_angle(tmp_path):

@@ -167,7 +167,7 @@ def _add_human(spec) -> None:
         bone(palm, base_mm, 0.004)  # metacarpal, for looks
         lat = rot @ ref._lateral[f]
         body = palm.add_body(name=f"human/{f}_mcp", pos=to_w @ base_mm)
-        body.add_joint(name=f"human/{f}_spread", type=hinge, axis=rot @ np.array([0, 0, 1.0]),
+        body.add_joint(name=f"human/{f}_spread", type=hinge, axis=rot @ np.array([0, 0, -1.0]),
                        range=np.radians(FINGER_RANGE_DEG["spread"]))
         body.add_joint(name=f"human/{f}_mcp", type=hinge, axis=lat,
                        range=np.radians(FINGER_RANGE_DEG["mcp"]))

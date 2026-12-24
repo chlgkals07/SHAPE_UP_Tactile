@@ -6,7 +6,7 @@ with the straightest index), in the human palm frame used by the retargeter
 millimetres from the wrist node. Manus keypoints come from Manus' own template hand
 (bone lengths are identical across sessions), so this is the same hand the glove reports.
 
-Joints: every finger is spread (about z) + three flexions about one lateral axis;
+Joints: every finger is spread (about -z: + is toward the index side) + three flexions about one lateral axis;
 the thumb is CMC opposition + CMC abduction + MCP + IP flexion. The 20 output angles are these
 joint angles in HUMAN_ANGLE_NAMES order (0 = the template open hand). The retargeter only uses
 angles relative to the recorded open/fist calibration, so absolute Manus offsets do not matter.
@@ -100,7 +100,7 @@ class HumanHandModel:
         s, m, p, d = np.radians(a)
         lat = self._lateral[finger]
         base = self._t[finger][0]
-        r0 = rot(Z, s)
+        r0 = rot(Z, -s)  # + spread goes toward the index side, as the real glove reports it
         rs = [r0 @ rot(lat, m)]
         rs.append(rs[0] @ rot(lat, p))
         rs.append(rs[1] @ rot(lat, d))
@@ -160,7 +160,7 @@ class HumanHandModel:
         """Unit normal out of the finger's distal pad (palm side), human palm frame."""
         s, m, p, d = np.radians(a)
         lat = self._lateral[finger]
-        return rot(Z, s) @ rot(lat, m + p + d) @ Z
+        return rot(Z, -s) @ rot(lat, m + p + d) @ Z
 
     def solve_thumb(self, pose: HandPose, target: tuple, prefer: np.ndarray,
                     gap_mm: float = 0.0) -> np.ndarray:
