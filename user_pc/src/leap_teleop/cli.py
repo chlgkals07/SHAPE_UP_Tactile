@@ -43,6 +43,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="Manus thumb retargeting (tactile: new thumb IK on the tip sensors, 12/24, "
              "checked in simulation only)",
     )
+    parser.add_argument(
+        "--grasp", choices=("free", "power"), default="free",
+        help="power: guide a closing hand into an opposed whole-hand grasp (needs --thumb tactile; "
+             "fine pinches are worse in it; checked in simulation only)",
+    )
     parser.add_argument("--glove-side", default="Right", help="Manus glove side to follow")
     parser.add_argument("--rate", type=float, default=50.0, help="control loop Hz (10-200)")
     parser.add_argument("--stale-timeout", type=float, default=0.5)
@@ -91,6 +96,8 @@ def build_retargeter(
 ) -> Retargeter:
     if args.source != "manus":
         return ScalarPostureRetargeter(open_pose, fist_pose)
+    if args.grasp == "power" and args.thumb != "tactile":
+        raise ValueError("--grasp power needs --thumb tactile")
     from leap_teleop.kinematics import LEAP_URDF, load_chain
     from leap_teleop.retarget.manus_leap import ManusLeapRetargeter
 
@@ -109,7 +116,11 @@ def build_retargeter(
     if args.thumb == "tactile":  # the simulator's ik_tactile_unbend
         from leap_teleop.retarget.thumb_tactile import ThumbTactileConfig, ThumbTactileRetargeter
 
-        print("[teleop] thumb: tactile IK")
+        print(f"[teleop] thumb: tactile IK, grasp: {args.grasp}")
+        if args.grasp == "power":  # the simulator's power_guide
+            from leap_teleop.retarget.power_guide import PowerGuideRetargeter
+
+            return PowerGuideRetargeter(args.manus, calibration, fist_pose, chain)
         return ThumbTactileRetargeter(
             args.manus, calibration, fist_pose, chain, ThumbTactileConfig(unbend=True))
     return ManusLeapRetargeter(args.manus, calibration, fist_pose, chain, args.thumb)

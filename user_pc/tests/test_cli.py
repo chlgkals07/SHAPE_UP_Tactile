@@ -124,6 +124,20 @@ def test_thumb_tactile_runs_the_simulated_method(monkeypatch):
     assert not isinstance(used[1], ThumbTactileRetargeter)
 
 
+def test_grasp_power_is_opt_in_and_needs_the_tactile_thumb(monkeypatch, capsys):
+    from leap_teleop.retarget.power_guide import PowerGuideConfig, PowerGuideRetargeter
+
+    monkeypatch.setattr(cli, "build_source", lambda args: StoppedSource())
+    used = []
+    monkeypatch.setattr(cli, "run_teleop", lambda source, retarget, guard, driver, **kw: used.append(retarget))
+    assert cli.main(BASE + MANUS + ["--dry-run", "--thumb", "tactile", "--grasp", "power"]) == 0
+    assert cli.main(BASE + MANUS + ["--dry-run", "--thumb", "tactile"]) == 0
+    assert isinstance(used[0], PowerGuideRetargeter) and used[0]._guide == PowerGuideConfig()
+    assert not isinstance(used[1], PowerGuideRetargeter)
+    assert cli.main(BASE + MANUS + ["--dry-run", "--grasp", "power"]) == 2
+    assert "--thumb tactile" in capsys.readouterr().err
+
+
 def test_hardware_mode_refuses_the_example_glove_calibration(tmp_path, capsys, monkeypatch):
     monkeypatch.setattr(cli, "build_source", lambda args: pytest.fail("touched ROS"))
     monkeypatch.setattr(cli, "build_driver", lambda args: pytest.fail("touched the hand"))

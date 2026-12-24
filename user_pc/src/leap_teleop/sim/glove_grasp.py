@@ -41,7 +41,7 @@ from leap_teleop.sim.glove_recording import (MCP, PIP, GloveRecording, Operator,
 from leap_teleop.sim.glove_replay import ReplaySession, pool
 from leap_teleop.sim.session import RETARGET_HZ, USER_PC, method_spec
 
-TAKES = ("A01", "F02")  # takes that close the whole hand, starting open
+TAKES = ("A01", "F03")  # takes that close the whole hand, starting open
 SQUEEZES = (0.0, 0.05, 0.10, 0.20)  # closing past the one that fits the object
 HEIGHTS_MM = (-15.0, 0.0, 15.0)  # object axis along the fingers, from the middle MCP joint
 LOADED_N = 0.3
