@@ -1,0 +1,9 @@
+<library path="omy_leader_sync_controller">
+  <class name="omy_leader_sync_controller/LeaderSyncGravityCompensationController"
+         type="omy_leader_sync_controller::LeaderSyncGravityCompensationController"
+         base_class_type="controller_interface::ControllerInterface">
+    <description>
+      Gravity compensation controller with smooth Current-Mode startup pose synchronization.
+    </description>
+  </class>
+</library>
