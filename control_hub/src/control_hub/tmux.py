@@ -7,9 +7,12 @@ tmux owns the processes, so they keep running when the hub restarts or crashes, 
 
 from __future__ import annotations
 
+import os
 import shlex
 import shutil
+import signal
 import subprocess
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -20,6 +23,36 @@ _FORMAT = "\t".join(
 )
 # Wait for the hub to attach the log pipe, then run the script: the first line is never lost.
 _GATE = 'until [ -e "$1.go" ]; do sleep 0.05; done; exec bash "$1"'
+
+
+def path_without_venv(path: str, venv: str | None) -> str:
+    """PATH without the bin directory of the virtualenv the hub itself runs in."""
+    if not venv:
+        return path
+    drop = {str(Path(venv) / "bin"), str(Path(venv).resolve() / "bin")}
+    return os.pathsep.join(p for p in path.split(os.pathsep) if p and p not in drop)
+
+
+def hub_venv() -> str | None:
+    if os.environ.get("VIRTUAL_ENV"):
+        return os.environ["VIRTUAL_ENV"]
+    return sys.prefix if sys.prefix != sys.base_prefix else None
+
+
+def _client_env() -> dict[str, str]:
+    """Environment for the tmux client: the hub's, without the hub's own venv.
+
+    tmux starts the server and every new window with the calling client's environment, and
+    a window's PATH comes from the client even over ``new-window -e``. The hub venv's python3
+    has none of the robot packages (12/01: leap_check from the hub -> no numpy).
+    """
+    env = dict(os.environ)
+    venv = hub_venv()
+    if venv:
+        env["PATH"] = path_without_venv(env.get("PATH", ""), venv)
+        env.pop("VIRTUAL_ENV", None)
+        env.pop("VIRTUAL_ENV_PROMPT", None)
+    return env
 
 
 class TmuxError(Exception):
@@ -45,7 +78,7 @@ class Tmux:
         # -f /dev/null: the user's own tmux.conf must not change how windows behave here
         cmd = ["tmux", "-L", self.socket, "-f", "/dev/null", *args]
         try:
-            result = subprocess.run(cmd, capture_output=True, text=True, timeout=10)
+            result = subprocess.run(cmd, capture_output=True, text=True, timeout=10, env=_client_env())
         except FileNotFoundError as exc:
             raise TmuxError("tmux 가 설치되어 있지 않습니다 (sudo apt install tmux)") from exc
         except subprocess.TimeoutExpired as exc:
@@ -134,7 +167,17 @@ class Tmux:
         self._run("send-keys", "-t", wid, "Enter")
 
     def kill(self, name: str) -> None:
-        self._run("kill-window", "-t", self._window(name).id)
+        window = self._window(name)
+        if not window.dead and window.pid > 0:
+            try:
+                pgid = os.getpgid(window.pid)
+                if pgid != os.getpgid(0):  # never signal the hub's own process group
+                    os.killpg(pgid, signal.SIGKILL)
+                else:
+                    os.kill(window.pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                pass
+        self._run("kill-window", "-t", window.id)
 
     def kill_server(self) -> None:
         self._run("kill-server", check=False)

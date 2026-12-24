@@ -207,3 +207,75 @@ def test_thumb_cmc_side_follows_the_fist_override():
 def test_thumb_mode_is_validated():
     with pytest.raises(ValueError):
         make("snap")
+
+
+def _open_leap_hand(thumb_shift_m=np.zeros(3)):
+    """The LEAP hand itself, open, with its thumb tip and IP points moved by thumb_shift_m."""
+    points = leap_keypoints(np.zeros(4))
+    for name in ("thumb_tip", "thumb_ip"):
+        points[KEYPOINT_NAMES.index(name)] += thumb_shift_m
+    return HumanHand(CAL.open_angles, points)
+
+
+def test_open_thumb_offset_makes_a_shifted_open_glove_give_an_open_thumb():
+    from leap_teleop.tools.calibrate_manus import open_thumb_offsets_mm
+
+    cfg = replace(CFG, prior_weight=0.0, smooth_weight=0.0)
+    shifted = _open_leap_hand(np.array([0.012, -0.008, 0.015]))
+    plain = make("ik", cfg=cfg, cal=replace(CAL, scale=1.0))
+    tip_mm, ip_mm = open_thumb_offsets_mm(plain, shifted, np.zeros(4))
+    assert np.linalg.norm(tip_mm) == pytest.approx(np.linalg.norm([12.0, 8.0, 15.0]), abs=0.1)
+    assert tip_mm == pytest.approx(ip_mm, abs=1e-6)
+    # Without the offset the IK bends the thumb to chase the shifted target ...
+    bent = plain.thumb_ik(shifted, plain.affine(shifted))
+    assert np.abs(bent).max() > 5.0
+    # ... with it, the open glove gives the open LEAP thumb.
+    cal = replace(CAL, scale=1.0, thumb_tip_offset_mm=tip_mm, thumb_ip_offset_mm=ip_mm)
+    corrected = make("ik", cfg=cfg, cal=cal)
+    assert corrected.thumb_ik(shifted, corrected.affine(shifted)) == pytest.approx(
+        np.zeros(4), abs=1.0)
+
+
+def test_tip_bias_moves_only_the_tip_target_along_the_palm_axes():
+    human = _open_leap_hand()
+    cal = replace(CAL, scale=1.0)
+    base = make("ik", cal=cal)
+    biased = make("ik", cfg=replace(CFG, thumb_tip_bias_mm=np.array([0.0, -5.0, 2.0])), cal=cal)
+    (tip0, ip0), (tip1, ip1) = base.thumb_targets(human), biased.thumb_targets(human)
+    assert biased.palm_mm(tip1 - tip0) == pytest.approx([0.0, -5.0, 2.0], abs=1e-6)
+    assert ip1 == pytest.approx(ip0)
+
+
+def test_thumb_bias_must_be_three_numbers(tmp_path):
+    text = (ROOT / "config" / "manus_leap.yaml").read_text().replace(
+        "thumb_tip_bias_mm: [0.0, 0.0, 0.0]", "thumb_tip_bias_mm: [1.0, 2.0]"
+    )
+    (tmp_path / "m.yaml").write_text(text)
+    with pytest.raises(ValueError, match="thumb_tip_bias_mm"):
+        load_manus_leap(tmp_path / "m.yaml")
+
+
+def test_large_open_thumb_offset_is_not_used():
+    from leap_teleop.tools.calibrate_manus import offsets_usable
+
+    assert offsets_usable(np.array([10.0, -20.0, 5.0]), np.zeros(3))
+    assert not offsets_usable(np.array([-20.7, 128.4, -17.2]), np.array([6.8, 101.8, 7.2]))
+
+
+
+def test_pinch_blend_puts_a_touching_thumb_on_the_leap_index_tip():
+    from leap_teleop.retarget.manus_leap import INDEX, INDEX_JOINTS
+
+    hand = _open_leap_hand()
+    points = hand.keypoints.copy()
+    points[KEYPOINT_NAMES.index("thumb_tip")] = points[KEYPOINT_NAMES.index("index_tip")]
+    pinch = HumanHand(hand.angles, points)
+    r = make("ik", cfg=replace(CFG, pinch_blend_mm=(20.0, 60.0)), cal=replace(CAL, scale=1.0))
+    command = r.affine(pinch)
+    q = dict(zip(INDEX_JOINTS, np.radians(command[INDEX] + CFG.urdf_offset_deg[INDEX])))
+    tip, _ = r.thumb_targets(pinch, command)
+    assert tip == pytest.approx(CHAIN.link_position("index_tip_head", q), abs=1e-9)
+    # far from a pinch nothing changes
+    assert r.pinch_weight(hand) == 0.0
+    off = make("ik", cfg=replace(CFG, pinch_blend_mm=(0.0, 0.0)), cal=replace(CAL, scale=1.0))
+    assert off.thumb_targets(pinch, command)[0] == pytest.approx(off.thumb_targets(pinch)[0])

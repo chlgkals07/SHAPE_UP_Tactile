@@ -23,7 +23,7 @@ def test_describe_shape(config_path, tmux):
     assert server["conflicts"] == [{"id": "rival", "title": "경쟁자"}]
     assert data["processes"]["client"]["confirm_start"][1] == {"text": "실물 확인",
                                                               "unless_flag": "dry"}
-    assert data["profiles"][0]["steps"][:2] == [{"note": "전원을 켠다"}, {"process": "server"}]
+    assert data["profiles"][0]["steps"][:2] == [{"note": "전원을 켠다", "detail": ""}, {"process": "server"}]
     assert data["devices"]["hand"]["kind"] == "leap"
     assert data["devices"]["hand"]["tools"] == ["once"]
     assert len(data["devices"]["hand"]["joints"]) == 16

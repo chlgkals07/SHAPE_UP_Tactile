@@ -7,7 +7,10 @@ Thumb IK, BiDex style (leap-hand/Bidex_Manus_Teleop matches the last two points 
 Radians, URDF frame, positions in cm:
     min |tip(q) - tip*|^2 + w_ip |ip(q) - ip*|^2 + w_p |q - q_aff|^2 + w_s |q - q_prev|^2
 Four joints for one 3D tip leave a family of solutions; the IP joint point picks the one that
-follows the operator's own thumb. Design rationale:
+follows the operator's own thumb. Near a pinch (thumb_ik.pinch_blend_mm) the targets move toward
+"LEAP index tip + the operator's thumb-from-index-tip vector", so a pinch lands on the LEAP index
+tip (the index follows by angles, the thumb by positions; alone they miss by ~8 cm, 12/01).
+Design rationale:
 docs/superpowers/specs/2026-10-28-manus-leap-thumb-ik-rationale.md
 """
 
@@ -24,6 +27,8 @@ from leap_teleop.types import HAND_DOF, HumanHand, Reading
 THUMB_MODES = ("ik", "affine")
 THUMB = slice(12, 16)
 THUMB_JOINTS = ("12", "13", "14", "15")
+INDEX = slice(0, 4)
+INDEX_JOINTS = ("0", "1", "2", "3")
 IP = 15  # thumb_ip_flex
 RANGE_GROUPS = ((1, 2, 3), (5, 6, 7), (9, 10, 11), (12, 13, 14, 15))
 SIDE_FLEX_PAIRS = ((0, 1), (4, 5), (8, 9))  # index, middle, ring
@@ -83,6 +88,10 @@ class ManusLeapRetargeter:
             chain.link_position("mcp_joint", {}) - chain.link_position("mcp_joint_3", {}),
             np.array([0.0, 0.0, 1.0]),
         )
+        # Subtracted from the IK targets (metres, URDF frame). The bias moves the tip only.
+        to_urdf = self._leap_basis / 1000.0
+        self._tip_shift = to_urdf @ (calibration.thumb_tip_offset_mm - cfg.thumb_tip_bias_mm)
+        self._ip_shift = to_urdf @ calibration.thumb_ip_offset_mm
         self._q_prev: np.ndarray | None = None
         self._filter = OneEuroFilter(cfg.one_euro_min_cutoff, cfg.one_euro_beta)
         self._last: tuple[float, np.ndarray] | None = None
@@ -133,7 +142,7 @@ class ManusLeapRetargeter:
     def thumb_ik(self, human: HumanHand, command: np.ndarray) -> np.ndarray:
         """Thumb joints (degrees) matching the operator's thumb tip and IP joint."""
         offset = self._cfg.urdf_offset_deg[THUMB]
-        tip_target, ip_target = self.thumb_targets(human)
+        tip_target, ip_target = self.thumb_targets(human, command)
         prior = np.radians(command[THUMB] + offset)
         previous = prior if self._q_prev is None else self._q_prev
         w_ip, w_p, w_s = (np.sqrt(w) for w in (
@@ -171,14 +180,47 @@ class ManusLeapRetargeter:
     def palm_normal(self) -> np.ndarray:
         return self._leap_basis[:, 2].copy()
 
-    def thumb_targets(self, human: HumanHand) -> tuple[np.ndarray, np.ndarray]:
-        """Operator thumb tip and IP joint moved into the LEAP palm frame (metres, URDF root)."""
+    def thumb_targets(
+        self, human: HumanHand, command: np.ndarray | None = None,
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """Operator thumb tip and IP joint moved into the LEAP palm frame (metres, URDF root).
+
+        With ``command`` (the affine LEAP command) and pinch blending on, the targets slide
+        toward the LEAP index tip as the operator's thumb approaches their index tip.
+        """
+        tip, ip = self.raw_thumb_targets(human)
+        tip, ip = tip - self._tip_shift, ip - self._ip_shift
+        weight = self.pinch_weight(human)
+        if command is None or weight == 0.0:
+            return tip, ip
+        index_q = np.radians(command[INDEX] + self._cfg.urdf_offset_deg[INDEX])
+        index_tip = self._chain.link_position("index_tip_head", dict(zip(INDEX_JOINTS, index_q)))
+        rotation = self._leap_basis @ human_palm_basis(human, self._cfg.flip_normal).T
+        pinch_tip = index_tip + self._scale * rotation @ (
+            human.point("thumb_tip") - human.point("index_tip"))
+        shift = weight * (pinch_tip - tip)  # whole thumb moves, so it keeps its shape
+        return tip + shift, ip + shift
+
+    def pinch_weight(self, human: HumanHand) -> float:
+        """0 far from a pinch .. 1 at a pinch, from the operator's thumb-index tip distance."""
+        near, far = self._cfg.pinch_blend_mm
+        if far <= 0.0:
+            return 0.0
+        gap = float(np.linalg.norm(human.point("thumb_tip") - human.point("index_tip"))) * 1000.0
+        return float(np.clip((far - gap) / (far - near), 0.0, 1.0))
+
+    def raw_thumb_targets(self, human: HumanHand) -> tuple[np.ndarray, np.ndarray]:
+        """thumb_targets without the open-hand offsets and the tip bias (for calibration)."""
         rotation = self._leap_basis @ human_palm_basis(human, self._cfg.flip_normal).T
         base = human.point("thumb_cmc")
         return tuple(
             self._thumb_base + self._scale * rotation @ (human.point(name) - base)
             for name in ("thumb_tip", "thumb_ip")
         )
+
+    def palm_mm(self, vector: np.ndarray) -> np.ndarray:
+        """URDF-frame metres -> mm along the LEAP palm axes (across, along, normal)."""
+        return self._leap_basis.T @ vector * 1000.0
 
     def thumb_points(self, q: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """LEAP thumb tip and IP joint (joint 15) positions for thumb joints q (radians, URDF)."""

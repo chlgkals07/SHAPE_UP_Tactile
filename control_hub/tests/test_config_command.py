@@ -27,6 +27,17 @@ def test_loads_and_links(cfg):
     assert cfg.profiles[0].steps[1].process == "server"
 
 
+def test_note_keeps_a_folded_detail(tmp_path):
+    cfg = load_config(write(tmp_path, yaml.safe_dump({
+        "processes": {"a": {"cmd": "x"}},
+        "profiles": [{"id": "p", "steps": [{"note": "5V ON", "detail": "  편 손에서 켠다\n"},
+                                           {"note": "짧게"}]}],
+    })))
+    long, short = cfg.profiles[0].steps
+    assert (long.note, long.detail) == ("5V ON", "편 손에서 켠다")
+    assert (short.note, short.detail) == ("짧게", "")
+
+
 def test_either_or_steps_and_sections(tmp_path):
     cfg = load_config(write(tmp_path, yaml.safe_dump({
         "processes": {"a": {"cmd": "x"}, "b": {"cmd": "y"}},
@@ -74,6 +85,7 @@ def test_recorder_stream_accepts_list(tmp_path):
         ("processes: {a: {cmd: x}}\nprofiles: [{id: p, steps: [nope]}]", "profiles[0].steps[0]"),
         ("processes: {a: {cmd: x}}\nprofiles: [{id: p, steps: [[a, nope]]}]", "profiles[0].steps[0]"),
         ("processes: {a: {cmd: x}}\nprofiles: [{id: p, steps: [[a]]}]", "profiles[0].steps[0]"),
+        ("processes: {a: {cmd: x}}\nprofiles: [{id: p, steps: [{note: n, extra: 1}]}]", "profiles[0].steps[0]"),
         ("chains: []", "chains 는 v2 에서 없어졌습니다"),
         ("devices: {d: {processes: [nope]}}", "devices.d.processes"),
         ("devices: {d: {checks: [nope]}}", "devices.d.checks"),
@@ -132,6 +144,7 @@ def test_quoting_survives_every_layer(tmp_path):
 
     remote = build_command(cfg, cfg.processes["remote"])
     assert remote.startswith("ssh -tt -o ConnectTimeout=5 ")
+    assert "-o ControlMaster=no -o ControlPath=none" in remote
     # ssh hands its last argument to the remote shell; stand in for it with bash -c
     stub = tmp_path / "ssh"
     stub.write_text('#!/bin/bash\nexec bash -c "${@: -1}"\n')
@@ -152,3 +165,18 @@ def test_shipped_configs_load():
         assert cfg.processes and cfg.profiles
         for proc in cfg.processes.values():
             assert build_command(cfg, proc, [f.id for f in proc.flags])
+
+
+def test_hub_example_banner_hint_and_arm_ready_patterns():
+    cfg = load_config(EXAMPLES / "hub.example.yaml")
+    line = "Connection timed out during banner exchange"
+    matched = next((h.text for h in cfg.hints if h.pattern.search(line)), None)
+    assert matched is not None and "USB 랜 허브" in matched
+
+    remap_line = "-r /arm_controller/joint_trajectory:=/leader/joint_trajectory"
+    ready_line = "[spawner]: Configured and activated gravity_compensation_controller"
+    for pid in ("arm", "arm_stock"):
+        pattern = cfg.processes[pid].ready.log
+        assert pattern is not None
+        assert pattern.search(remap_line) is None
+        assert pattern.search(ready_line) is not None

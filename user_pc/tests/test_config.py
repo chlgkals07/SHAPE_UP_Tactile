@@ -109,6 +109,24 @@ def test_manus_calibration_round_trips(tmp_path):
     assert loaded.open_angles == pytest.approx(original.open_angles)
     assert loaded.closed_angles == pytest.approx(original.closed_angles)
     assert loaded.scale == pytest.approx(1.6)
+    assert loaded.thumb_tip_offset_mm == pytest.approx(np.zeros(3))
+
+
+def test_manus_calibration_round_trips_thumb_offsets(tmp_path):
+    from dataclasses import replace
+
+    from leap_teleop.config import ManusCalibration, load_manus_calibration, save_manus_calibration
+
+    original = replace(
+        ManusCalibration(np.arange(20.0), np.arange(20.0) + 50.0, 1.6),
+        thumb_tip_offset_mm=np.array([1.5, -2.0, 30.0]),
+        thumb_ip_offset_mm=np.array([0.0, 4.0, -1.0]),
+    )
+    path = tmp_path / "cal.yaml"
+    save_manus_calibration(original, path)
+    loaded = load_manus_calibration(path)
+    assert loaded.thumb_tip_offset_mm == pytest.approx([1.5, -2.0, 30.0])
+    assert loaded.thumb_ip_offset_mm == pytest.approx([0.0, 4.0, -1.0])
 
 
 def test_manus_calibration_requires_all_glove_angles(tmp_path):
