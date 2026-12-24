@@ -61,6 +61,7 @@ class Supervisor:
         self.remote = remote
         self._last_alive: dict[str, float] = {}    # when the hub last saw it running here
         self._remote_stop_at: dict[str, float] = {}  # a stop was sent to its host
+        self._refresh_sent: dict[str, float] = {}
         self._runs: dict[str, Run] = {}
         self._lock = threading.RLock()
         for name in self.tmux.windows():  # adopt what is already running
@@ -193,12 +194,19 @@ class Supervisor:
         if info["state"] in ("starting", "ready", "stopping"):
             self._last_alive[proc.id] = now
             self._remote_stop_at.pop(proc.id, None)
+            self._refresh_sent.pop(proc.id, None)
             return
         report = self.remote.report(proc.host)
+        last_alive = self._last_alive.get(proc.id, 0.0)
+        if info["state"] == "failed" and last_alive > 0.0:
+            if (report is None or report.checked_at <= last_alive + 1.0) \
+                    and self._refresh_sent.get(proc.id) != last_alive:
+                self._refresh_sent[proc.id] = last_alive
+                self.remote.refresh()
         if report is None:
             return
         # a report from before the window ended may still list it: wait for a newer one
-        fresh = report.checked_at > self._last_alive.get(proc.id, 0.0) + 1.0
+        fresh = report.checked_at > last_alive + 1.0
         left = report.found.get(proc.id) if fresh else None
         if left:
             info["remote_left"] = {"count": len(left), "procs": [cmd for _, cmd in left[:4]],
@@ -348,7 +356,10 @@ class Supervisor:
             self._known(pid)
             if pid not in self.tmux.windows():
                 raise HubError(f"{self._title(pid)}: 켜져 있지 않습니다")
+            proc = self.cfg.processes.get(pid)
             self._close(pid)
+            if proc is not None and proc.host != LOCAL and self.remote is not None:
+                self.remote.refresh()
 
     def remote_stop(self, pid: str, force: bool = False, confirmed: bool = False) -> int:
         """Ctrl+C (or, with `force`, SIGKILL) to what this process left on its host."""

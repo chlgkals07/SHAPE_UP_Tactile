@@ -6,8 +6,8 @@ import pytest
 from fake_sysfs import make_usb
 
 from control_hub import checks
-from control_hub.checks import run_check
-from control_hub.config import Check
+from control_hub.checks import CheckRunner, run_check
+from control_hub.config import Check, Host, load_config
 from control_hub.sysfs import usb_devices
 
 
@@ -73,3 +73,88 @@ def test_usb_absent(tmp_path):
     result = run_check(Check("c", "c", "usb", "8086:0b5b"), {}, sys_root=tmp_path,
                        dev_root=tmp_path)
     assert result.ok is False and result.detail == "꽂혀 있지 않음"
+
+
+def test_ssh_disables_control_master(monkeypatch):
+    seen: list[list[str]] = []
+
+    def fake_sh(args, timeout, shell=False):
+        seen.append(list(args))
+        return 0, ""
+
+    monkeypatch.setattr(checks, "_sh", fake_sh)
+    hosts = {"robot": Host("robot", "root@10.42.0.241")}
+    result = run_check(Check("s", "s", "ssh", "robot"), hosts)
+    assert result.ok
+    assert seen == [[
+        "ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=2",
+        "-o", "ControlMaster=no", "-o", "ControlPath=none",
+        "root@10.42.0.241", "true",
+    ]]
+
+
+def test_check_runner_throttles_backs_off_and_skips_when_ping_fails(tmp_path, monkeypatch):
+    path = tmp_path / "hub.yaml"
+    path.write_text(
+        "hosts:\n"
+        "  robot: {ssh: root@10.42.0.241}\n"
+        "checks:\n"
+        "  robot_ping: {ping: 10.42.0.241}\n"
+        "  robot_ssh: {ssh: robot}\n",
+        encoding="utf-8",
+    )
+    cfg = load_config(path)
+    now = [100.0]
+    ping_ok = [True]
+    ssh_ok = [True]
+    ssh_calls = [0]
+
+    def fake_run_check(check, hosts):
+        if check.kind == "ping":
+            return checks.CheckResult(ping_ok[0], "0.2 ms" if ping_ok[0] else "timeout", now[0])
+        ssh_calls[0] += 1
+        return checks.CheckResult(ssh_ok[0], "접속됨" if ssh_ok[0] else "timed out", now[0])
+
+    monkeypatch.setattr(checks, "run_check", fake_run_check)
+    runner = CheckRunner(cfg, ssh_interval_s=30.0, ssh_max_backoff_s=120.0, now=lambda: now[0])
+
+    # First run probes SSH; second run inside 30 s reuses cached result.
+    runner.run_once()
+    assert ssh_calls[0] == 1 and runner.results()["robot_ssh"].ok is True
+    now[0] += 10.0
+    runner.run_once()
+    assert ssh_calls[0] == 1
+
+    # After 30 s, SSH runs again; failure backs off 30 -> 60 -> 120 s.
+    ssh_ok[0] = False
+    now[0] = 130.0
+    runner.run_once()
+    assert ssh_calls[0] == 2 and runner.results()["robot_ssh"].ok is False
+    now[0] = 159.0
+    runner.run_once()
+    assert ssh_calls[0] == 2
+    now[0] = 160.0
+    runner.run_once()
+    assert ssh_calls[0] == 3
+    now[0] = 219.0
+    runner.run_once()
+    assert ssh_calls[0] == 3
+    now[0] = 220.0
+    runner.run_once()
+    assert ssh_calls[0] == 4
+    now[0] = 339.0
+    runner.run_once()
+    assert ssh_calls[0] == 4
+    now[0] = 340.0
+    runner.run_once()
+    assert ssh_calls[0] == 5
+
+    # Ping failure skips SSH and resets backoff so SSH runs immediately on recovery.
+    ping_ok[0] = False
+    runner.run_once()
+    assert ssh_calls[0] == 5 and runner.results()["robot_ssh"].detail == "ping 없음"
+    ping_ok[0] = True
+    ssh_ok[0] = True
+    now[0] += 1.0
+    runner.run_once()
+    assert ssh_calls[0] == 6 and runner.results()["robot_ssh"].ok is True

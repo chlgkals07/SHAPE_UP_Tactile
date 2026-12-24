@@ -13,6 +13,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -21,6 +22,8 @@ from control_hub.config import Check, Host, HubConfig
 from control_hub.sysfs import DEV, SYS, tty_info, usb_devices
 
 PING_RTT = re.compile(r"= [\d.]+/([\d.]+)/")  # "rtt min/avg/max/mdev = 0.1/0.2/0.3/0.0 ms"
+SSH_CHECK_INTERVAL_S = 30.0
+SSH_MAX_BACKOFF_S = 120.0
 
 
 @dataclass(frozen=True)
@@ -84,10 +87,15 @@ def _http(target: str) -> tuple[bool, str]:
         return False, str(getattr(exc, "reason", exc))
 
 
+def _ssh_host_addr(ssh_target: str) -> str:
+    return ssh_target.rpartition("@")[2]
+
+
 def _ssh(host: Host) -> tuple[bool, str]:
     code, out = _sh(
-        ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=2", *host.ssh_options, host.ssh,
-         "true"], 4)
+        ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=2",
+         "-o", "ControlMaster=no", "-o", "ControlPath=none",
+         *host.ssh_options, host.ssh, "true"], 4)
     return code == 0, "접속됨" if code == 0 else (out or "접속 실패")
 
 
@@ -164,9 +172,21 @@ def run_check(check: Check, hosts: dict[str, Host], sys_root: Path = SYS,
 
 
 class CheckRunner:
-    def __init__(self, cfg: HubConfig) -> None:
+    def __init__(
+        self,
+        cfg: HubConfig,
+        *,
+        ssh_interval_s: float = SSH_CHECK_INTERVAL_S,
+        ssh_max_backoff_s: float = SSH_MAX_BACKOFF_S,
+        now: Callable[[], float] = time.monotonic,
+    ) -> None:
         self._cfg = cfg
+        self._ssh_interval_s = ssh_interval_s
+        self._ssh_max_backoff_s = ssh_max_backoff_s
+        self._now = now
         self._results: dict[str, CheckResult] = {}
+        self._ssh_next_at: dict[str, float] = {}
+        self._ssh_failures: dict[str, int] = {}
         self._lock = threading.Lock()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
@@ -175,6 +195,8 @@ class CheckRunner:
         with self._lock:
             self._cfg = cfg
             self._results = {k: v for k, v in self._results.items() if k in cfg.checks}
+            self._ssh_next_at.clear()
+            self._ssh_failures.clear()
 
     def results(self) -> dict[str, CheckResult]:
         with self._lock:
@@ -185,11 +207,76 @@ class CheckRunner:
             cfg = self._cfg
         if not cfg.checks:
             return
-        with ThreadPoolExecutor(max_workers=min(8, len(cfg.checks))) as pool:
-            done = dict(zip(cfg.checks, pool.map(lambda c: run_check(c, cfg.hosts),
-                                                 cfg.checks.values()), strict=True))
+        non_ssh = [(cid, c) for cid, c in cfg.checks.items() if c.kind != "ssh"]
+        ssh_checks = [(cid, c) for cid, c in cfg.checks.items() if c.kind == "ssh"]
+        if non_ssh:
+            with ThreadPoolExecutor(max_workers=min(8, len(non_ssh))) as pool:
+                done = dict(zip(
+                    (cid for cid, _ in non_ssh),
+                    pool.map(lambda item: run_check(item[1], cfg.hosts), non_ssh),
+                    strict=True,
+                ))
+            with self._lock:
+                self._results.update({k: v for k, v in done.items() if k in self._cfg.checks})
+        if not ssh_checks:
+            return
         with self._lock:
-            self._results.update({k: v for k, v in done.items() if k in self._cfg.checks})
+            current_checks = self._cfg.checks
+            snapshot = dict(self._results)
+        ping_ok_by_target = {
+            c.target: snapshot[cid].ok
+            for cid, c in current_checks.items()
+            if c.kind == "ping" and cid in snapshot and snapshot[cid].ok is not None
+        }
+        now = self._now()
+        due_ssh: list[tuple[str, Check]] = []
+        skipped_results: dict[str, CheckResult] = {}
+        reset_ids: list[str] = []
+        for cid, check in ssh_checks:
+            host = cfg.hosts[check.target]
+            addr = _ssh_host_addr(host.ssh)
+            if ping_ok_by_target.get(addr) is False:
+                skipped_results[cid] = CheckResult(False, "ping 없음", time.time())
+                reset_ids.append(cid)
+                continue
+            with self._lock:
+                next_at = self._ssh_next_at.get(cid, 0.0)
+            if now < next_at and cid in snapshot:
+                continue
+            due_ssh.append((cid, check))
+        if skipped_results:
+            with self._lock:
+                for cid, res in skipped_results.items():
+                    if cid in self._cfg.checks:
+                        self._results[cid] = res
+                for cid in reset_ids:
+                    self._ssh_next_at.pop(cid, None)
+                    self._ssh_failures.pop(cid, None)
+        if not due_ssh:
+            return
+        with ThreadPoolExecutor(max_workers=min(8, len(due_ssh))) as pool:
+            done_ssh = dict(zip(
+                (cid for cid, _ in due_ssh),
+                pool.map(lambda item: run_check(item[1], cfg.hosts), due_ssh),
+                strict=True,
+            ))
+        finished = self._now()
+        with self._lock:
+            for cid, res in done_ssh.items():
+                if cid not in self._cfg.checks:
+                    continue
+                self._results[cid] = res
+                if res.ok:
+                    self._ssh_failures[cid] = 0
+                    self._ssh_next_at[cid] = finished + self._ssh_interval_s
+                else:
+                    fails = self._ssh_failures.get(cid, 0)
+                    wait = min(
+                        self._ssh_interval_s * (2 ** min(fails, 4)),
+                        self._ssh_max_backoff_s,
+                    )
+                    self._ssh_failures[cid] = fails + 1
+                    self._ssh_next_at[cid] = finished + wait
 
     def start(self) -> None:
         if self._thread is not None:

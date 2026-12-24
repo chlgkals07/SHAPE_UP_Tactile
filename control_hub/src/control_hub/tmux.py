@@ -10,6 +10,7 @@ from __future__ import annotations
 import os
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -166,7 +167,17 @@ class Tmux:
         self._run("send-keys", "-t", wid, "Enter")
 
     def kill(self, name: str) -> None:
-        self._run("kill-window", "-t", self._window(name).id)
+        window = self._window(name)
+        if not window.dead and window.pid > 0:
+            try:
+                pgid = os.getpgid(window.pid)
+                if pgid != os.getpgid(0):  # never signal the hub's own process group
+                    os.killpg(pgid, signal.SIGKILL)
+                else:
+                    os.kill(window.pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                pass
+        self._run("kill-window", "-t", window.id)
 
     def kill_server(self) -> None:
         self._run("kill-server", check=False)
