@@ -11,8 +11,11 @@ Online, one small quadratic problem per tick gives all 16 joint commands (deg):
     q = m(s) + d,   m(s) = m0 + s (m* - m0)          how far to close: the operator's mean finger flexion
     d = argmin (d - e)' R^-1 (d - e) + d' (k S)^-1 d   what is left to each finger: e = the operator's own
                                                      deviation from the mean of the three fingers
-        + sum_i (n_i J_i d' - u_i)^2 / t_i^2         touch (optional): an idle sensor goes u_i along its
-                                                     normal, a sensor that holds the object stays
+
+With touch, s becomes one s_i per digit. A digit that feels the object stays where it is while the
+operator closes on (its motors keep their preload); a digit that feels nothing while another one holds
+the object closes ahead, up to ``ahead``. Opening is never held back. (An earlier version pushed every
+idle sensor along its own normal: on this weak hand that shoved the object out and lost sensors.)
 
 and the command is y + w (q - y): y = the ik_tactile_unbend command, w = the gate (closing of the
 operator's fingers), so an open hand gives y. The estimate of d is the minimum-variance estimate used to
@@ -23,7 +26,6 @@ Nothing about the object is used.
 
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -31,7 +33,6 @@ import numpy as np
 
 from leap_teleop.retarget.manus_leap import PARTNER_SLICE, THUMB, smoothstep_weight
 from leap_teleop.retarget.thumb_tactile import ThumbTactileConfig, ThumbTactileRetargeter
-from leap_teleop.retarget.touch_recruit import SENSORS_JSON
 from leap_teleop.types import HumanHand, Reading
 
 PRIOR = Path(__file__).resolve().parents[3] / "assets/grasp_prior/touch.npz"
@@ -52,12 +53,13 @@ class TactileMapConfig:
     source: str = "tactile"  # or "current": touch guessed from the motor currents (touch_from_current)
     contact_ma: float = 80.0
     on_n: float = 0.2
+    ahead: float = 0.3  # an idle digit closes at most this much further than the operator, in s
+    rate: float = 0.6  # ... at this speed, 1/s
+    hold: float = 0.3  # a touching digit stays at most this much behind the operator
+    on_n: float = 0.2
     rate_mm_s: float = 30.0  # advance of an idle sensor while another one holds the object
     fade_mm_s: float = 60.0
     max_mm: float = 10.0
-    touch_mm: float = 3.0  # s of an advancing sensor
-    hold_mm: float = 1.0  # ... of a sensor that already holds the object
-    joint_max_deg: float = 40.0  # largest change by touch
 
 
 def touch_from_current(error_deg: np.ndarray, speed_dps: np.ndarray, contact_ma: float,
@@ -80,7 +82,7 @@ def touch_from_current(error_deg: np.ndarray, speed_dps: np.ndarray, contact_ma:
 
 class TactileMapRetargeter(ThumbTactileRetargeter):
     def __init__(self, cfg, calibration, fist_pose, chain, options: ThumbTactileConfig | None = None,
-                 prior: TactileMapConfig | None = None, sensors_json: Path = SENSORS_JSON) -> None:
+                 prior: TactileMapConfig | None = None) -> None:
         super().__init__(cfg, calibration, fist_pose, chain, options or ThumbTactileConfig(unbend=True))
         self._map = c = prior or TactileMapConfig()
         with np.load(c.prior) as f:
@@ -90,11 +92,9 @@ class TactileMapRetargeter(ThumbTactileRetargeter):
         trust = np.diag(np.array([c.side_deg**-2.0, c.flex_deg**-2.0, c.flex_deg**-2.0, 0.0] * 3 + [0.0] * 4))
         self._system = trust + precision
         self._gain = np.linalg.solve(self._system, trust)
-        self._patch = {s["place"]: (s["link"], np.mean(s["taxels_m"], axis=0), np.array(s["frame_rot"])[:, 2])
-                       for s in json.loads(Path(sensors_json).read_text(encoding="utf-8"))["sensors"]}
-        self._places = tuple(self._patch)
         self._touch: dict[str, float] = {}
-        self._advance = np.zeros(len(self._places))  # mm
+        self._extra = np.zeros(len(LINK_JOINTS))  # s_i - s per digit
+        self._s_last = 0.0
         self._now: float | None = None
         self._dt = 0.0
         self.last_guide_weight = 0.0
@@ -120,11 +120,9 @@ class TactileMapRetargeter(ThumbTactileRetargeter):
         y[THUMB] = super().thumb_ik(human, command)
         self.last_guide_weight = w = 1.0 - smoothstep_weight(self.closing(human), *self._map.closing)
         if w == 0.0:
-            self._advance[:] = 0.0
+            self._extra[:] = 0.0
             return y[THUMB]
         q = self.synergy(y)
-        if self._map.touch:
-            q = q + w * self._touch_step(q, self._system)
         q = np.clip(q, self._low(), self._high())
         command[:12] += w * (q[:12] - command[:12])
         return y[THUMB] + w * (q[THUMB] - y[THUMB])
@@ -139,7 +137,26 @@ class TactileMapRetargeter(ThumbTactileRetargeter):
         for joint in (0, 1, 2):
             values = y[[joint, joint + 4, joint + 8]]
             own[[joint, joint + 4, joint + 8]] = values - (values.mean() if joint else 0.0)
-        return self._start + s * (self._closed - self._start) + self._gain @ own
+        per_joint = np.full(16, s)
+        if self._map.touch:
+            for extra, joints in zip(self._digit_closing(s), LINK_JOINTS.values()):
+                per_joint[list(joints)] += extra
+        return self._start + per_joint * (self._closed - self._start) + self._gain @ own
+
+    def _digit_closing(self, s: float) -> np.ndarray:
+        """s_i - s for every digit, from which digits feel the object now."""
+        c, step = self._map, s - self._s_last
+        self._s_last = s
+        on = np.array([max(self._touch.get(f"{d}_tip", 0.0), self._touch.get(f"{d}_pad", 0.0)) > c.on_n
+                       for d in LINK_JOINTS])
+        if on.any():
+            self._extra[on] -= max(step, 0.0)  # closing on moves the others, not the ones that hold
+            self._extra[~on] += c.rate * self._dt
+        else:
+            self._extra -= np.sign(self._extra) * np.minimum(np.abs(self._extra), c.rate * self._dt)
+        # Within s of zero: when the operator opens, no digit is held closed or bent back.
+        self._extra = np.clip(self._extra, -min(c.hold, s), min(c.ahead, s, max(c.s_max - s, 0.0)))
+        return self._extra
 
     def _low(self) -> np.ndarray:
         if not hasattr(self, "_bounds"):
@@ -152,46 +169,3 @@ class TactileMapRetargeter(ThumbTactileRetargeter):
     def _high(self) -> np.ndarray:
         self._low()
         return self._bounds[1]
-
-    # ---- touch ---------------------------------------------------------------------------------
-    def _faces(self, q_deg: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-        """Per sensor: centre (m), outward normal, and d(centre)/dq (sensors, 3, 16) in mm per degree."""
-        q = np.radians(q_deg + self._cfg.urdf_offset_deg)
-        joints, names = {str(j): v for j, v in enumerate(q)}, [str(j) for j in range(16)]
-        centres, normals, jacobians = [], [], []
-        for link, point, normal in (self._patch[p] for p in self._places):
-            rot, _ = self._chain.link_pose(link, joints)
-            centre, jac = self._chain.position_jacobian(link, joints, names, point)
-            centres.append(centre)
-            normals.append(rot @ normal)
-            jacobians.append(jac)
-        return np.array(centres), np.array(normals), np.array(jacobians) * 1000.0 * np.pi / 180.0
-
-    def _rows(self, q_deg: np.ndarray) -> np.ndarray:
-        """(sensors, 16): speed of each sensor along its own outward normal, mm per degree."""
-        _, normals, jacobians = self._faces(q_deg)
-        return np.einsum("ik,ikj->ij", normals, jacobians)
-
-    def _touch_step(self, q: np.ndarray, normal: np.ndarray) -> np.ndarray:
-        c = self._map
-        on = np.array([self._touch.get(p, 0.0) > c.on_n for p in self._places])
-        if on.any():
-            self._advance[~on] = np.minimum(self._advance[~on] + c.rate_mm_s * self._dt, c.max_mm)
-        else:
-            self._advance = np.maximum(self._advance - c.fade_mm_s * self._dt, 0.0)
-        if not self._advance.any():
-            return np.zeros(16)
-        # Centimetres of advance turn the normals: solve half of it, then linearise again there.
-        start, normals, jac = self._faces(q)
-        weight, step = np.where(on, c.hold_mm, c.touch_mm) ** -2.0, np.zeros(16)
-        for part in (0.5, 1.0):
-            if step.any():
-                centres, _, jac = self._faces(q + step)
-            else:
-                centres = start
-            rows = np.einsum("ik,ikj->ij", normals, jac)
-            moved = 1000.0 * np.sum((centres - start) * normals, axis=1)
-            wanted = part * np.where(on, 0.0, self._advance) + rows @ step - moved
-            step = np.linalg.solve(normal + (rows.T * weight) @ rows, (rows.T * weight) @ wanted)
-            step = np.clip(step, -c.joint_max_deg, c.joint_max_deg)
-        return step

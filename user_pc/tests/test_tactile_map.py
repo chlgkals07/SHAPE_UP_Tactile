@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from leap_teleop.retarget.tactile_map import TactileMapConfig, TactileMapRetargeter
+from leap_teleop.retarget.tactile_map import TactileMapConfig, TactileMapRetargeter, touch_from_current
 from leap_teleop.retarget.thumb_tactile import ThumbTactileConfig, ThumbTactileRetargeter
 from leap_teleop.types import Reading
 from test_power_guide import CAL, CFG, CHAIN, FIST, GRASP, OPEN, hand
@@ -61,18 +61,24 @@ def test_a_finger_keeps_part_of_its_own_motion(prior):
     assert abs(free[5]) < 2.0
 
 
-def test_touch_moves_idle_sensors_out_and_keeps_the_loaded_one(prior):
-    off, before = run(GRASP, prior, touch=True)
-    assert np.array_equal(before, run(GRASP, prior)[1])  # nothing felt: no change
-    rt, after = run(GRASP, prior, feel={"index_pad": 1.0}, touch=True)
-    moved = rt._rows(before) @ (after - before)
-    i = rt._places.index("index_pad")
-    assert abs(moved[i]) < 2.0
-    assert np.delete(moved, i).mean() > 4.0
-    turned = before + 3.0  # the analytic rows against finite differences
-    step = np.zeros(16)
-    step[13] = 1e-3
-    c0, n0, _ = rt._faces(turned)
-    c1, _, _ = rt._faces(turned + step)
-    assert rt._rows(turned)[:, 13] == pytest.approx(1000.0 * np.sum((c1 - c0) * n0, axis=1) / 1e-3, abs=1e-3)
-    assert np.abs(after - before).max() <= rt._map.joint_max_deg + 1e-6
+def test_touch_stops_the_digit_that_holds_and_brings_the_others_on(prior):
+    rt = run(OPEN, prior, ticks=1, touch=True)[0]
+    y = lambda s: START + s * (FULL - START)  # noqa: E731
+    rt._dt = 0.02
+    plain = rt.synergy(y(0.5))
+    assert plain == pytest.approx(y(0.5))  # nothing felt
+    rt.feel({"middle_pad": 1.0})
+    for s in np.linspace(0.5, 0.7, 21)[1:]:
+        q = rt.synergy(y(s))
+    assert q[4:8] == pytest.approx(y(0.5)[4:8], abs=1e-6)  # it holds, stays
+    assert np.all(q[[1, 2, 9, 10, 12]] > y(0.7)[[1, 2, 9, 10, 12]] + 1.0)  # the others are ahead
+    assert rt.synergy(y(0.0))[[1, 5, 9]] == pytest.approx(START[[1, 5, 9]], abs=1e-6)  # opening wins
+
+
+def test_touch_from_current_tells_tip_from_pad():
+    error, still = np.zeros(16), np.zeros(16)
+    error[[1, 2, 3]] = 6.0  # the last joint is bent back too: tip
+    error[[5, 6]] = 6.0  # only the joints before the middle phalanx: pad
+    felt = touch_from_current(error, still, 80.0)
+    assert [k for k, v in felt.items() if v] == ["index_tip", "middle_pad"]
+    assert not any(touch_from_current(np.full(16, 3.0), np.full(16, 100.0), 80.0).values())  # only lagging
