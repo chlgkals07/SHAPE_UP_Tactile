@@ -546,6 +546,15 @@ document.addEventListener("keydown", (event) => {
     event.preventDefault();
     if (recorderState === "idle") actStart(false);
     else if (recorderState === "recording") actStop();
+  } else if (event.code === "KeyR") {
+    event.preventDefault();
+    if (recorderState === "recording") {
+      toast("녹화 중에는 pose_3로 복귀할 수 없습니다. 먼저 Space로 정지하세요.", true);
+    } else if (window.parent && window.parent !== window) {
+      window.parent.postMessage({ type: "control_hub:return_pose3" }, "*");
+    } else {
+      toast("R 단축키는 Control Hub의 '녹화' 탭에서 사용할 수 있습니다.", true);
+    }
   } else if (recorderState === "review" && key === "s") actSave(true);
   else if (recorderState === "review" && key === "f") actSave(false);
   else if (recorderState !== "idle" && key === "d") actDiscard();

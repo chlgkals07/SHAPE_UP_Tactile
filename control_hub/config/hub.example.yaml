@@ -53,6 +53,7 @@ envs:
 
 # 모든 프로세스의 로그에 적용되는 힌트 (가이드 "문제 해결" 표)
 hints:
+  - {match: "pal_statistics.*context cannot be slept", ignore: true}
   - {match: "zenohd: command not found", hint: "컨테이너 .bashrc 가 안 읽힌 셸이다. envs.robot_ros 의 source 줄을 확인한다"}
   - {match: "banner exchange", hint: "ping 과 TCP 22 가 되어도 이 오류면 USB 랜 허브 문제다 (10/09: 허브 교체로 해결)"}
   - {match: "Could not resolve hostname|No route to host|Connection timed out|Network is unreachable", hint: "Robot PC 에 닿지 않는다. 오른쪽 띠의 로봇 ping 부터 본다 (이더넷, 공유 모드)"}
@@ -78,30 +79,56 @@ processes:
     hints:
       - {match: "Address already in use", hint: "zenohd 가 이미 떠 있다. 그대로 쓰면 된다 (이 창은 닫는다)"}
 
-  arm:
-    title: 팔 bringup 손목 90° (omy_ai_wrist_flip)
+  arm_pose3:
+    title: 팔 텔레옵 기본 자세 (pose_3)
     group: Robot PC
     host: robot_container
     env: robot_ros
-    cmd: ros2 launch omy_leap_bringup omy_ai_wrist_flip.launch.py
+    cmd: ros2 launch omy_pose_bringup omy_ai_pose3.launch.py
     requires: [zenoh_port]
-    conflicts: [arm_stock, pack, unpack]
-    ready: {log: "Configured and activated gravity_compensation_controller"}
+    conflicts: [arm_stock, arm_inference_pose3, pack, unpack]
+    ready: {log: "\\[omy_pose_bringup\\] READY: follower and leader synced at pose_3"}
     stop_grace_s: 15
     help: |
-      LEAP 90° 장착용(현재 기본). follower 시작 → home → ready 이동(약 20초) → leader 동기화.
-      누르는 즉시 팔이 움직인다. leader 손목은 0 근처로 잡는다.
+      기본 텔레옵 bringup (순정 omy_ai 기준 pose_3, 기존 12/07 설정과 동일하게 텔레옵 중 중력보상 OFF).
+      1) follower 가 home → pose_3 로 이동
+      2) leader 가 Current Mode 로 pose_3 에 이동해 홀드 대기 ("준비됨")
+      3) 작업자가 leader 를 손으로 잡고 약 2° 살짝 움직이면 모든 토크를 0.15초간 0 으로 감쇠하고
+         gravity_compensation_controller 를 끈 뒤 텔레옵 broadcaster 를 켠다.
       먼저 "로봇 중복 실행 확인" 도구로 follower/leader 가 이미 떠 있지 않은지 본다.
     confirm_start:
-      - 작업 공간을 비웠고 비상 정지 수단을 확인했다. 누르는 즉시 팔이 움직인다
+      - 작업 공간을 비웠고 비상 정지 수단을 확인했다. 누르는 즉시 follower 와 leader 가 pose_3 로 움직인다
       - LEAP 은 주먹 상태다 (팔이 움직이는 동안 손은 주먹)
-      - leader 를 손으로 잡고 트리거를 쥐고 있다
+      - 준비됨이 뜨면 leader 를 손으로 잡고 약 2° 살짝 움직여 홀드 해제(중력보상 OFF) 후 텔레옵을 시작한다
+    confirm_stop:
+      - follower 와 leader 를 손으로 받치고 있다 (끄면 팔이 처질 수 있다)
+    hints:
+      - {match: "BULK_READ_FAIL", ignore: true}
+      - {match: "Multi-turn|0xc", hint: "Debug USB + Dynamixel Wizard 로 Clear 한다 (10/09 문서 부록 A). Factory Reset 금지"}
+      - {match: "package 'omy_pose_bringup' not found|omy_leader_sync_controller", hint: "컨테이너에 pose_3 패키지가 빌드되지 않았다. ./robot_pc/deploy_to_robot.sh 실행"}
+
+  arm_inference_pose3:
+    title: 팔 추론용 bringup (pose_3, follower 단독)
+    group: Robot PC
+    host: robot_container
+    env: robot_ros
+    cmd: ros2 launch omy_pose_bringup omy_inference_pose3.launch.py
+    requires: [zenoh_port]
+    conflicts: [arm_stock, arm_pose3, pack, unpack]
+    ready: {log: "\\[omy_pose_bringup\\] READY: follower at pose_3"}
+    stop_grace_s: 15
+    help: |
+      추론용 bringup (순정 omy_ai 기준 pose_3). leader 없이 follower 만 띄우고 home → pose_3 로 이동한다.
+      준비되면 정책 클라이언트에서 /leader/joint_trajectory 또는 /arm_controller 로 제어한다.
+    confirm_start:
+      - 작업 공간을 비웠고 비상 정지 수단을 확인했다. 누르는 즉시 follower 가 pose_3 로 움직인다
+      - LEAP 은 주먹 상태다 (팔이 움직이는 동안 손은 주먹)
     confirm_stop:
       - 팔을 손으로 받치고 있다 (끄면 팔이 처질 수 있다)
     hints:
-      - {match: "BULK_READ_FAIL", ignore: true}     # 몇 초마다 찍히지만 허용 범위 (가이드)
+      - {match: "BULK_READ_FAIL", ignore: true}
       - {match: "Multi-turn|0xc", hint: "Debug USB + Dynamixel Wizard 로 Clear 한다 (10/09 문서 부록 A). Factory Reset 금지"}
-      - {match: "package 'omy_leap_bringup' not found", hint: "컨테이너에 omy_leap_bringup 이 빌드되지 않았다. /workspace/omy_ws 에서 colcon build"}
+      - {match: "package 'omy_pose_bringup' not found", hint: "컨테이너에 pose_3 패키지가 빌드되지 않았다. ./robot_pc/deploy_to_robot.sh 실행"}
 
   arm_stock:
     title: 팔 bringup 순정 (omy_ai)
@@ -110,7 +137,7 @@ processes:
     env: robot_ros
     cmd: ros2 launch open_manipulator_bringup omy_ai.launch.py
     requires: [zenoh_port]
-    conflicts: [pack, unpack]
+    conflicts: [arm_pose3, arm_inference_pose3, pack, unpack]
     ready: {log: "Configured and activated gravity_compensation_controller"}
     stop_grace_s: 15
     help: |
@@ -144,6 +171,26 @@ processes:
     env: robot_ros
     cmd: ros2 control list_controllers
     help: arm_controller 와 joint_state_broadcaster 가 active 여야 한다.
+
+  arm_return_pose3:
+    title: pose_3로 복귀 (에피소드 리셋)
+    group: Robot PC
+    kind: tool
+    host: robot_container
+    env: robot_ros
+    cmd: ros2 run omy_pose_bringup return_to_pose3
+    requires: [zenoh_port]
+    conflicts: [pack, unpack]
+    ready: {log: "\\[omy_pose_bringup\\] READY: .*returned to pose_3"}
+    confirm_start:
+      - 작업 공간과 물체 주변이 비어 있어 팔이 pose_3로 복귀해도 안전하다
+    help: |
+      에피소드 수집이 끝난 뒤 bringup 을 끄지 않고 pose_3 로 복귀한다.
+      - '팔 텔레옵 기본 자세 (pose_3)' 실행 중: leader 연결을 잠시 끊고 follower/leader 둘 다 pose_3 로 복귀·홀드 대기하며,
+        leader 를 손으로 잡고 약 2° 움직이면 중력보상이 꺼지며 텔레옵이 재개된다.
+      - '팔 추론용 bringup (pose_3, follower 단독)' 실행 중: follower 만 pose_3 로 복귀한다.
+    hints:
+      - {match: "package 'omy_pose_bringup' not found|No executable found", hint: "컨테이너에 pose_3 패키지가 빌드되지 않았다. ./robot_pc/deploy_to_robot.sh 실행"}
 
   leader_echo:
     title: leader 값 한 번 읽기
@@ -222,6 +269,7 @@ processes:
     cmd: leap_manus --record-udp
     flags:
       - {id: dry_run, label: "dry-run (LEAP 을 건드리지 않고 로그만)", arg: --dry-run, default: true}
+      - {id: publish, label: "ROS 토픽 발행 (/leap/*, rosbag 녹화용)", arg: --publish, default: true}
       - {id: affine, label: "엄지 affine (진단용)", arg: "--thumb affine", default: false}
     requires: [manus]
     conflicts: [leap_leader, leap_zero]
@@ -382,6 +430,45 @@ processes:
     cmd: tactile-rec record --config config/rig.fake.yaml
     ready: {check: recorder_ui}
     help: 실물 없이 녹화기 UI 와 녹화·변환을 돌려 본다. 결과는 recorder/data_fake/ 에 쌓인다.
+
+  rosbag_all:
+    title: rosbag 녹화 (팔 + 손 동시)
+    group: User PC
+    env: teleop
+    cmd: python3 "{repo}/control_hub/scripts/rosbag_record.py" --mode all
+    requires: [zenoh_port]
+    conflicts: [rosbag_hand, rosbag_arm]
+    ready: {log: "\\[rosbag\\] READY:"}
+    stop_grace_s: 15
+    help: |
+      팔(zenoh 도메인 30: /leader/joint_trajectory, /joint_states, /leader/joint_states, /arm_controller/joint_trajectory)과
+      손(로컬 DDS: /manus_glove_0, /leap/*)을 sqlite3 포맷으로 ~/shapeup_rosbags/<시각>_all/ 아래 hand/, arm/ 폴더에 동시 녹화한다.
+      "끄기 (Ctrl+C)" 를 누르면 안전하게 flush·저장되고 토픽별 메시지 수가 로그에 출력된다.
+
+  rosbag_hand:
+    title: rosbag 녹화 (Manus + LEAP 손)
+    group: User PC
+    env: teleop
+    cmd: python3 "{repo}/control_hub/scripts/rosbag_record.py" --mode hand
+    conflicts: [rosbag_all]
+    ready: {log: "\\[rosbag\\] READY:"}
+    stop_grace_s: 15
+    help: |
+      로컬 DDS 손 토픽(/manus_glove_0, /leap/*)을 sqlite3 포맷으로 ~/shapeup_rosbags/<시각>_hand/ 아래 저장한다.
+      glove_replay.py 및 ros2 bag play 와 호환된다. "끄기 (Ctrl+C)" 를 누르면 저장된다.
+
+  rosbag_arm:
+    title: rosbag 녹화 (OMY 팔)
+    group: User PC
+    env: teleop
+    cmd: python3 "{repo}/control_hub/scripts/rosbag_record.py" --mode arm
+    requires: [zenoh_port]
+    conflicts: [rosbag_all]
+    ready: {log: "\\[rosbag\\] READY:"}
+    stop_grace_s: 15
+    help: |
+      zenoh 도메인 30 팔 토픽(/leader/joint_trajectory, /joint_states, /leader/joint_states, /arm_controller/joint_trajectory)을
+      sqlite3 포맷으로 ~/shapeup_rosbags/<시각>_arm/ 아래 저장한다. "끄기 (Ctrl+C)" 를 누르면 저장된다.
 
   # ------------------------------------------------------------------ User PC: 정책 실행
   policy:
@@ -587,7 +674,7 @@ checks:
     page: policy
     help: 정책 실행기가 꺼져 있다. 실행 페이지에서 켠다.
 
-# 실행표. 가이드의 "켜는 순서": LEAP 5V(편 손) → Manus 노드 → zenohd → omy_ai_wrist_flip → leap_* → 녹화
+# 실행표. 가이드의 "켜는 순서": LEAP 5V(편 손) → Manus 노드 → zenohd → omy_ai_pose3 → leap_* → 녹화
 profiles:
   - id: collect
     title: 수집
@@ -603,11 +690,14 @@ profiles:
       - robot_precheck
       - zenohd
       - {section: 팔}
-      - {note: LEAP 주먹 · leader 트리거, detail: "팔이 움직이는 동안 LEAP 은 주먹. leader 를 손으로 잡고 트리거를 쥔다."}
-      - [arm, arm_stock]
+      - {note: LEAP 주먹 · pose_3 자동 정렬, detail: "팔이 움직이는 동안 LEAP 은 주먹. pose_3 텔레옵은 follower 이동 후 leader 도 자동 이동·동기화된다 (주변 비움)."}
+      - [arm_pose3, arm_stock]
       - {section: 손 + 녹화}
       - leap_manus
       - recorder
+      - {section: 에피소드 사이 복귀}
+      - arm_return_pose3
+
   - id: policy
     title: 정책 실행
     help: 처음에는 runner.yaml 을 mode dry_run 으로, leap_policy 는 dry-run 으로 켠다.
@@ -620,7 +710,7 @@ profiles:
       - robot_precheck
       - zenohd
       - {section: 팔}
-      - [arm, arm_stock]
+      - [arm_inference_pose3, arm_stock]
       - {section: 손 + 정책}
       - leap_policy
       - policy
@@ -667,8 +757,8 @@ profiles:
       - leap_check
       - robot_precheck
       - zenohd
-      - {note: LEAP 주먹 · leader 트리거, detail: "팔이 움직이는 동안 LEAP 은 주먹. leader 를 손으로 잡고 트리거를 쥔다."}
-      - arm
+      - {note: LEAP 주먹 · pose_3 자동 정렬, detail: "팔이 움직이는 동안 LEAP 은 주먹. pose_3 텔레옵은 follower 이동 후 leader 도 자동 이동·동기화된다."}
+      - arm_pose3
       - leap_manus
 
   - id: hand_only
@@ -689,9 +779,21 @@ profiles:
       - {note: 로봇 ON · LEAP 5V ON (편 손)}
       - robot_precheck
       - zenohd
-      - {note: LEAP 주먹 · leader 트리거, detail: "팔이 움직이는 동안 LEAP 은 주먹. leader 를 손으로 잡고 트리거를 쥔다."}
-      - arm
+      - {note: LEAP 주먹 · pose_3 자동 정렬, detail: "팔이 움직이는 동안 LEAP 은 주먹. pose_3 텔레옵은 follower 이동 후 leader 도 자동 이동·동기화된다."}
+      - arm_pose3
       - leap_leader
+
+  - id: inference
+    title: 추론 (pose_3)
+    help: leader 없이 follower 만 pose_3 로 띄운 뒤 정책 클라이언트를 붙인다.
+    steps:
+      - {note: 로봇 ON · LEAP 5V ON (편 손), detail: "로봇 LED 흰색. 작업 공간을 비우고 LEAP 은 주먹 대기 준비."}
+      - robot_precheck
+      - zenohd
+      - {note: LEAP 주먹 · 작업 공간 확인, detail: "누르는 즉시 follower 가 home → pose_3 로 움직인다."}
+      - arm_inference_pose3
+      - {note: 정책 클라이언트 실행, detail: "READY 로그가 뜨면 추론 서버/정책 클라이언트를 연결해 제어한다."}
+      - arm_return_pose3
 
   - id: sensors
     title: 센서 확인
@@ -724,8 +826,8 @@ devices:
     title: 팔
     recorder_stream: [arm_state, arm_action]
     checks: [zenoh_port]
-    processes: [arm, arm_stock]
-    tools: [arm_controllers, leader_echo, check_arm_state, check_arm_action, pack, unpack]
+    processes: [arm_pose3, arm_inference_pose3, arm_stock, rosbag_arm]
+    tools: [arm_controllers, arm_return_pose3, leader_echo, check_arm_state, check_arm_action, pack, unpack]
     events:
       - {match: "Multi-turn|0xc", level: bad, text: "팔 모터 Multi-turn 오류"}
   leap:
@@ -734,7 +836,7 @@ devices:
     recorder_stream: hand
     usb_id: "0403:6014"                # 현장 확인: LEAP 의 FTDI id
     checks: [leap_port]
-    processes: [leap_manus, leap_leader, leap_fist]
+    processes: [leap_manus, leap_leader, leap_fist, rosbag_hand]
     tools: [leap_check, leap_zero, leap_torque_test, leap_joint_sweep, check_hand]
     events:
       - {match: "Missing or unresponsive DYNAMIXEL IDs: \\[?(?P<motors>[\\d, ]+)", level: bad, text: "모터 응답 없음: {motors}"}

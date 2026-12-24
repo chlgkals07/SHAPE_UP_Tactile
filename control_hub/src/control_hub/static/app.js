@@ -756,7 +756,11 @@ function renderFramePage(name) {
   const check = Object.values(D.checks).find((c) => c.link && c.kind === "http" && (c.page || "rec") === name);
   const up = Boolean(check && (S.checks[check.id] || {}).ok);
   const frame = $(`${name}-frame`);
-  if (up && frame.hidden) frame.src = recorderUrl(check.target);
+  if (up && frame.hidden) {
+    const url = new URL(recorderUrl(check.target));
+    url.searchParams.set("_t", String(Date.now()));
+    frame.src = url.href;
+  }
   if (!up && !frame.hidden) frame.removeAttribute("src");
   frame.hidden = !up;
   $(`${name}-off`).hidden = up;
@@ -856,8 +860,41 @@ document.addEventListener("click", (event) => {
   event.preventDefault();
   setPage(link.dataset.page, link.dataset.arg);
 });
+async function triggerReturnPose3() {
+  if (!D || !D.processes || !D.processes.arm_return_pose3) {
+    toast("pose_3 복귀 기능(arm_return_pose3) 설정이 없습니다. '설정 다시 읽기'를 눌러 주세요.", true);
+    return;
+  }
+  const cur = stateOf("arm_return_pose3").state;
+  if (cur === "starting" || cur === "ready") {
+    toast("이미 pose_3로 복귀 중입니다");
+    return;
+  }
+  try {
+    await api("/api/process/arm_return_pose3/start", { flags: [], confirmed: true });
+    toast("pose_3로 복귀 시작 (도착 후 리더 ~2° 움직여 텔레옵 재개)");
+    tick();
+  } catch (error) {
+    toast(error.message, true);
+  }
+}
+window.addEventListener("message", (event) => {
+  if (!event.data || event.data.type !== "control_hub:return_pose3") return;
+  if (page !== "rec") return;
+  const frame = $("rec-frame");
+  if (!frame || !frame.src) return;
+  let expectedOrigin = "";
+  try { expectedOrigin = new URL(frame.src).origin; } catch { return; }
+  if (event.origin !== expectedOrigin) return;
+  triggerReturnPose3();
+});
 document.addEventListener("keydown", (event) => {
   if (event.key === "Enter" && event.target.classList?.contains("row") && event.target.dataset.id) { select(event.target.dataset.id); render(); }
+  else if (page === "rec" && !event.target.matches("input, select, textarea")
+           && !event.ctrlKey && !event.metaKey && !event.altKey && event.code === "KeyR") {
+    event.preventDefault();
+    triggerReturnPose3();
+  }
 });
 document.addEventListener("change", (event) => {
   const el = event.target;
