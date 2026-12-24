@@ -94,6 +94,13 @@ class Executor:
                 },
             }
 
+    def plan(self) -> dict | None:
+        with self._lock:
+            if self.adopted is None or self.state not in (RUNNING, HOLD):
+                return None
+            return {"id": self.adopted.chunk_id, "t_start_ns": self.t_start_ns,
+                    "actions": self.adopted.actions}
+
     def _step(self, now_ns: int) -> None:
         assert self.active is not None
         row = (now_ns - self.t_start_ns) // self.dt_ns

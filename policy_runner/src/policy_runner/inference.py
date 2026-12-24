@@ -10,7 +10,7 @@ from websockets.exceptions import ConnectionClosed, InvalidHandshake, InvalidURI
 from websockets.sync.client import ClientConnection, connect
 
 from policy_runner import wire
-from policy_runner.align_obs import ObsAligner, to_request
+from policy_runner.align_obs import AlignedObs, ObsAligner, to_request
 from policy_runner.chunk import ActionChunk, check_reply
 from policy_runner.manifest import Manifest
 from policy_runner.trace import Trace
@@ -56,7 +56,8 @@ class PolicyClient:
         self.close()
         try:
             self.connection = connect(self.endpoint, open_timeout=self.connect_timeout_s,
-                                      max_size=None, compression=None, legacy=True)
+                                      max_size=None, compression=None, legacy=True,
+                                      ping_interval=None)
             self.metadata = wire.unpackb(self.connection.recv(timeout=self.connect_timeout_s))
         except (OSError, TimeoutError, InvalidHandshake, InvalidURI, ConnectionClosed) as error:
             self.close()
@@ -110,6 +111,7 @@ class InferenceWorker:
         self.fault = ""
         self.problems: deque[str] = deque(maxlen=10)
         self.last_obs_ages_ms: dict[str, float] = {}
+        self.last_input: AlignedObs | None = None
         self.last_rtt_ms: float | None = None
         self.last_infer_ms: float | None = None
         self._wanted: int | None = None
@@ -192,6 +194,7 @@ class InferenceWorker:
             self._observation_failed(obs.t_obs_ns, obs.problems[0])
             return None
         self._obs_bad_since = None
+        self.last_input = obs
         self.trace.write("request", self.clock.now_ns(), obs_id=obs.obs_id)
         start = time.monotonic()
         try:

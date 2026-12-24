@@ -32,7 +32,24 @@ uv run policy-runner probe config/runner.fake.yaml --count 20      # 왕복 시�
 - 실제 rig: `config/runner.example.yaml` 과 `manifest.example.yaml` 을 `runner.yaml` / `manifest.yaml` 로 복사한다. 그다음 서버 주소와 checkpoint 정보를 채운다.
 - `mode: hand` 는 `run --allow-hand` 가 있어야 시작한다. 받는 쪽은 `python3 -m leap_teleop.cli --source policy --safe-pose fist --record-udp [--dry-run]`.
 - 가짜 서버 고장 주입: `--jitter-ms`, `--nan-every N`, `--bad-shape-every N`, `--stall-every N`, `--drop-every N`, `--error-every N`.
-- Control Hub: `hub.example.yaml` 의 `policy`, `policy_fake_server`, `leap_policy` 프로세스와 "정책" 페이지.
+- Control Hub: "모델 실행" 페이지. 위쪽 띠에서 `policy_server`(π0.5), `policy`, `leap_policy`, `policy_fake_server` 를 켜고 끈다.
+
+### 화면
+
+- 프롬프트: READY 에서만 바꿀 수 있다. 실행기를 다시 켜면 rig 의 `session.text` 로 돌아간다.
+- 카메라: 실시간 영상과 마지막으로 서버에 보낸 영상.
+- 관절: 실측, 실행한 명령, 받은 chunk 의 남은 예측. 대기 중에는 마지막 명령 값을 그린다.
+- 에피소드: 시작부터 정지·FAULT·실행기 종료까지가 하나다. 성공/실패와 메모는 `<trace.dir>/episodes.jsonl` 에 추가로 쓴다. 같은 id 가 여러 줄이면 마지막 줄이 맞다.
+
+### 이 PC 에서 모델 서버 켜기 (5080 PC, 미검증)
+
+1. openpi-RLT `feat/omy-leap` 를 `~/openpi-RLT` 에 clone 하고 `uv sync` 한다. 다른 위치면 `OPENPI_DIR` 로 지정한다.
+2. 체크포인트 디렉터리(`params/`, `assets/<asset_id>/norm_stats.json`)를 두고 `OMY_LEAP_CKPT` 로 지정한다. 환경 변수는 Hub 를 띄우는 셸에 있어야 한다.
+3. Hub 의 `policy_server` 를 켜고, "준비됨"이 되면 `policy` 를 켠다.
+
+`XLA_PYTHON_CLIENT_MEM_FRACTION` 기본값은 0.6 이다. π0.5 추론은 JAX 할당 기준 최대 6.4 GiB 였다(RTX PRO 6000 에서 14 GB 로 제한, 2026-12-24).
+첫 요청은 컴파일 때문에 오래 걸린다. 결과는 `JAX_COMPILATION_CACHE_DIR` 에 남아 다음부터 빨라진다.
+서버가 컴파일하는 동안 ping 에 답하지 못하므로 클라이언트는 ping 을 끈다. 응답 제한은 `infer_timeout_ms`, `warmup_timeout_s` 가 맡는다.
 
 ## 평가
 

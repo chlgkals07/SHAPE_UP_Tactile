@@ -82,6 +82,7 @@ class Process:
     stop_grace_s: float = 10.0
     help: str = ""
     hints: tuple[Hint, ...] = ()
+    page: str = ""  # also shown in the strip above this framed page
 
 
 @dataclass(frozen=True)
@@ -262,6 +263,7 @@ class _Sub:
 PROCESS_KEYS = {
     "title", "group", "kind", "host", "env", "cmd", "flags", "requires", "conflicts", "ready",
     "confirm_start", "confirm_stop", "input", "stop_grace_s", "help", "hints",
+    "page",
 }
 TOP_KEYS = {
     "repo", "hosts", "envs", "processes", "checks", "profiles", "devices", "hints", "ui", "tmux",
@@ -322,6 +324,10 @@ def _process(pid: str, raw: Any, hosts: dict[str, Host], envs: dict[str, Any]) -
     except (TypeError, ValueError) as exc:
         raise _fail(f"{where}.stop_grace_s", "숫자여야 합니다") from exc
 
+    page = raw.get("page", "")
+    if page and page not in LINK_PAGES:
+        raise _fail(f"{where}.page", f"'{page}' 는 없는 페이지입니다 ({', '.join(LINK_PAGES)})")
+
     return Process(
         id=pid, title=str(raw.get("title", pid)), group=str(raw.get("group", "기타")), kind=kind,
         host=host, env=env, cmd=raw["cmd"].strip(), flags=tuple(flags),
@@ -330,6 +336,7 @@ def _process(pid: str, raw: Any, hosts: dict[str, Host], envs: dict[str, Any]) -
         ready=ready, confirm_start=confirm_start, confirm_stop=confirm_stop,
         input=bool(raw.get("input", False)), stop_grace_s=grace,
         help=str(raw.get("help", "")).strip(), hints=_hints(raw.get("hints"), f"{where}.hints"),
+        page=page,
     )
 
 

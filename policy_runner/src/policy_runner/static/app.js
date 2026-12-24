@@ -42,6 +42,7 @@ function renderStreams(streams) {
 }
 
 function render(s) {
+  renderPanels(s);
   $("offline").style.display = "none";
   $("state").textContent = s.state;
   $("state").className = `badge ${s.state}`;
@@ -90,5 +91,5 @@ async function post(path) {
 $("arm").onclick = () => post("api/arm");
 $("disarm").onclick = () => post("api/disarm");
 $("reset").onclick = () => post("api/reset");
-refresh();
+window.addEventListener("load", refresh);
 setInterval(refresh, 500);
