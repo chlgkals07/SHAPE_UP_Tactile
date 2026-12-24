@@ -22,6 +22,7 @@ envs:
   # Robot PC 컨테이너 안. container.sh enter 로 들어간 셸의 .bashrc 가 하던 일을 여기서 매번 한다
   robot_ros:
     - source /opt/ros/jazzy/setup.bash
+    - source /root/ros2_ws/install/setup.bash
     - export ROS_DOMAIN_ID=30 RMW_IMPLEMENTATION=rmw_zenoh_cpp
     - source /workspace/omy_ws/install/setup.bash
   # User PC, 손만 (3, 4단계): zenoh 끔. Manus 노드와 leap_manus 는 반드시 같은 환경
@@ -48,9 +49,9 @@ envs:
 # 모든 프로세스의 로그에 적용되는 힌트 (가이드 "문제 해결" 표)
 hints:
   - {match: "zenohd: command not found", hint: "컨테이너 .bashrc 가 안 읽힌 셸이다. envs.robot_ros 의 source 줄을 확인한다"}
+  - {match: "banner exchange", hint: "ping 과 TCP 22 가 되어도 이 오류면 USB 랜 허브 문제다 (10/09: 허브 교체로 해결)"}
   - {match: "Could not resolve hostname|No route to host|Connection timed out|Network is unreachable", hint: "Robot PC 에 닿지 않는다. 오른쪽 띠의 로봇 ping 부터 본다 (이더넷, 공유 모드)"}
   - {match: "Permission denied \\(publickey", hint: "ssh 키가 등록되지 않았다. 터미널에서 ssh root@10.42.0.241 이 비밀번호 없이 되는지 확인한다"}
-  - {match: "banner exchange", hint: "ping 과 TCP 22 가 되어도 이 오류면 USB 랜 허브 문제다 (10/09: 허브 교체로 해결)"}
   - {match: "No such container|is not running", hint: "Robot PC 에서 cd /data/docker/open_manipulator && ./docker/container.sh start (인터넷 필요)"}
   - {match: "No module named 'manus_ros2_msgs'", hint: "LEAP_MANUS_WS 가 맞는지, Manus 워크스페이스를 colcon build 했는지 확인한다"}
   - {match: "No module named '?rclpy", hint: "PYTHONPATH 가 ROS 경로를 덮어썼다. envs 의 leap_env 줄이 있는지 확인한다"}
@@ -80,7 +81,7 @@ processes:
     cmd: ros2 launch omy_leap_bringup omy_ai_wrist_flip.launch.py
     requires: [zenoh_port]
     conflicts: [arm_stock, pack, unpack]
-    ready: {log: "(?i)leader"}          # 현장 확인: leader 가 시작될 때 실제로 찍히는 줄에 맞춘다
+    ready: {log: "Configured and activated gravity_compensation_controller"}
     stop_grace_s: 15
     help: |
       LEAP 90° 장착용(현재 기본). follower 시작 → home → ready 이동(약 20초) → leader 동기화.
@@ -105,7 +106,7 @@ processes:
     cmd: ros2 launch open_manipulator_bringup omy_ai.launch.py
     requires: [zenoh_port]
     conflicts: [pack, unpack]
-    ready: {log: "(?i)leader"}
+    ready: {log: "Configured and activated gravity_compensation_controller"}
     stop_grace_s: 15
     help: |
       손목 offset 없이 켠다 (home 에서 joint6 0°). 지금의 90° 장착이면 손가락이 옆을 향한다.

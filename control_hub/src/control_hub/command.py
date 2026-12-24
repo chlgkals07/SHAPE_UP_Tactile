@@ -12,7 +12,11 @@ from control_hub.config import LOCAL, HubConfig, Process
 from control_hub.remote import tag_line
 
 SSH_OPTIONS = (
-    "-o", "ConnectTimeout=5", "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=3",
+    "-o", "ConnectTimeout=5",
+    "-o", "ServerAliveInterval=5",
+    "-o", "ServerAliveCountMax=3",
+    "-o", "ControlMaster=no",
+    "-o", "ControlPath=none",
 )
 
 

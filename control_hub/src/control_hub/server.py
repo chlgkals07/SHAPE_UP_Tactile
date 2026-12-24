@@ -126,14 +126,29 @@ def create_app(config_path: Path | str, tmux: Tmux | None = None,
     """``background=False`` (tests) starts neither the checks nor the watcher thread."""
     config_path = Path(config_path)
     cfg = load_config(config_path)
+    hub: dict[str, Any] = {"cfg": cfg, "config_error": None, "loaded_at": time.time()}
     tmux = tmux or Tmux(cfg.tmux_socket, cfg.tmux_session)
     runner = CheckRunner(cfg)
-    remote = RemoteWatcher(cfg)
+
+    def _host_reachable(host_name: str) -> bool:
+        current_cfg = hub["cfg"]
+        host = current_cfg.hosts.get(host_name)
+        if host is None:
+            return False
+        addr = host.ssh.rpartition("@")[2]
+        results = runner.results()
+        for cid, chk in current_cfg.checks.items():
+            if chk.kind == "ping" and chk.target == addr:
+                res = results.get(cid)
+                if res is not None and res.ok is False:
+                    return False
+        return True
+
+    remote = RemoteWatcher(cfg, should_probe=_host_reachable)
     supervisor = Supervisor(cfg, tmux, runner.results, remote)
     session = SessionLog(cfg.session_dir, cfg.keep_sessions)
     incidents = Incidents(session, supervisor.log_path)
     watcher = Watcher(cfg, supervisor, runner, session, incidents)
-    hub: dict[str, Any] = {"cfg": cfg, "config_error": None, "loaded_at": time.time()}
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):

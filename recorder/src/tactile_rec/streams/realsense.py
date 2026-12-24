@@ -37,6 +37,8 @@ def frame_src_ns(timestamp_ms: float, domain: int) -> int:
 
 
 class RealSenseStream(ThreadedStream):
+    retry_s = 3.0
+
     def __init__(self, name: str, cfg: dict[str, Any], clock: Clock | None = None):
         self.width, self.height, self.fps = int(cfg["width"]), int(cfg["height"]), int(cfg["fps"])
         super().__init__(
@@ -52,6 +54,21 @@ class RealSenseStream(ThreadedStream):
 
     def _open(self) -> None:
         import pyrealsense2 as rs  # optional dependency
+
+        # `pipeline.start()` blocks with the GIL held (~16 s) when the device is absent;
+        # `query_devices()` checks presence in ~0.2 s so the UI and other streams keep running.
+        if hasattr(rs, "context"):
+            devices = list(rs.context().query_devices())
+            if self.serial:
+                serials = {
+                    dev.get_info(rs.camera_info.serial_number)
+                    for dev in devices
+                    if dev.supports(rs.camera_info.serial_number)
+                }
+                if self.serial not in serials:
+                    raise RuntimeError(f"serial {self.serial} not connected")
+            elif not devices:
+                raise RuntimeError("No device connected")
 
         pipeline, config = rs.pipeline(), rs.config()
         if self.serial:
