@@ -33,6 +33,7 @@ import numpy as np
 
 from leap_teleop.hand.leap_v1 import clip_sim_radians
 from leap_teleop.kinematics import LEAP_URDF, load_chain
+from leap_teleop.retarget.manus_leap import human_palm_basis
 from leap_teleop.sim.glove_replay import ReplaySession
 from leap_teleop.sim.scene import use_real_motors
 from leap_teleop.sim.session import RETARGET_HZ
@@ -47,6 +48,7 @@ HELD_MM, HELD_DEG = 25.0, 45.0
 HOLD_S, WINDOW_S, LIFT_S, PULL_S = 0.8, 0.2, 0.3, 0.6
 DELAY_TICKS = 1  # command to motor, from the log
 CLEAR_M = 0.003
+REFERENCE = "ik_tactile_unbend"  # the object goes in front of THIS method's first pose, for every method
 SQUEEZE_N = 4.0  # total normal force on the object at which the operator stops closing
 MORE_DPS, MORE_MAX = 40.0, 50.0  # closing on after the recording: PIP speed and limit, deg
 
@@ -177,6 +179,26 @@ def close_more(hand: HumanHand, deg: float) -> HumanHand:
     return HumanHand(angles, np.array([nodes["/".join(KEYPOINT_NODES[k])] for k in KEYPOINT_NAMES]), out)
 
 
+def from_open(rec, open_hand: HumanHand, seconds: float = 0.6):
+    """``rec`` with the hand first opened: ``open_hand`` moved into the palm frame of the first sample and
+    blended into it. Recorded closings start from hands of any opening, and an object in front of a half
+    closed hand is only pushed away."""
+    first, n = rec.hands[0], round(seconds * RETARGET_HZ)
+    a, b = human_palm_basis(open_hand), human_palm_basis(first)
+    wrist_a, wrist_b = open_hand.point("wrist"), first.point("wrist")
+    move = lambda p: wrist_b + b @ (a.T @ (np.asarray(p, dtype=float) - wrist_a))  # noqa: E731
+    opened = {name: move(p[:3]) for name, p in open_hand.nodes}
+    hands = []
+    for w in np.linspace(0.0, 1.0, n, endpoint=False):
+        w = w * w * (3.0 - 2.0 * w)
+        nodes = {name: (1.0 - w) * opened[name] + w * np.array(p[:3], dtype=float) for name, p in first.nodes}
+        hands.append(HumanHand((1.0 - w) * open_hand.angles + w * first.angles,
+                               np.array([nodes["/".join(KEYPOINT_NODES[k])] for k in KEYPOINT_NAMES]),
+                               tuple((name, tuple(nodes[name]) + tuple(p[3:])) for name, p in first.nodes)))
+    t = np.concatenate((np.arange(n) / RETARGET_HZ, np.asarray(rec.t) - rec.t[0] + n / RETARGET_HZ))
+    return replace(rec, t=t, hands=hands + list(rec.hands))
+
+
 class BenchSession(ReplaySession):
     """ReplaySession with the measured motors, one tick of delay and an operator who stops at a force.
     ``at`` is where the operator is on the recorded closing (s), ``more`` how far beyond it (deg)."""
@@ -213,7 +235,7 @@ class BenchSession(ReplaySession):
 
 
 def _place(trial: Trial, factory, chain):
-    """In front of the open hand of this method, ``gap_mm`` off its nearest link."""
+    """In front of the hand's first pose, ``gap_mm`` off its nearest link."""
     import mujoco
 
     mcp = chain.link_position("mcp_joint_2", {})
@@ -254,14 +276,17 @@ def contact_forces(m, d):
 
 def run(rec, operator, method: str, trial: Trial, placement=None, frames: list | None = None,
         squeeze_n: float = SQUEEZE_N, motor: float = 1.0) -> dict:
-    """One trial. ``placement``: object position shared by all methods (else from this one's open hand).
+    """One trial. ``placement``: object position (else in front of REFERENCE's first pose, so it is
+    the same for every method). Give recordings that start open (``from_open``).
     ``motor`` scales stiffness and torque limit (how wrong may the measured motor be?).
     ``frames``: collects (t, phase, qpos, sensor N) for a video."""
     import mujoco
 
     chain = load_chain(LEAP_URDF)
     factory = lambda pos: BenchSession(rec, operator, method, extra=_adder(trial, pos), motor=motor)
-    pos = _place(trial, factory, chain) if placement is None else np.array(placement)
+    if placement is None:
+        placement = _place(trial, lambda p: BenchSession(rec, operator, REFERENCE, extra=_adder(trial, p)), chain)
+    pos = np.array(placement)
     s = factory(pos)
     m, d = s.model, s.data
     joint = m.joint("object")

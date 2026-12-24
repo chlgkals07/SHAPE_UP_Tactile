@@ -60,3 +60,33 @@ def test_unseen_shapes_are_not_the_ones_searched_on_and_compile():
     for trial in trials.values():
         model, _ = build_scene(hand="v7", extra=gb._adder(trial, np.array([0.2, 0.0, 0.1])))
         assert model.body("object").mass[0] == pytest.approx(trial.mass_kg)
+
+
+def test_every_method_gets_the_object_at_the_same_place():
+    """2026-12-24: it was placed in front of each method's own first pose, up to 107 mm apart."""
+    from leap_teleop.sim.glove_recording import GloveRecording, Operator
+    from test_power_guide import CAL, GRASP, hand
+
+    rec = GloveRecording("half closed", np.array([0.0, 0.1]), [hand(GRASP)] * 2)  # the modes differ here
+    trial = gb.draw(1)
+    a, b = (gb.run(rec, Operator(CAL, {}, {}, {}), m, trial, squeeze_n=0.0) for m in ("power_guide", "synergy"))
+    assert a["place"] == b["place"]
+
+
+def test_from_open_starts_open_and_ends_in_the_recording():
+    from leap_teleop.sim.glove_recording import GloveRecording
+    from test_power_guide import GRASP, OPEN, hand
+
+    turn = gb._rotate(np.array([1.0, 2.0, 3.0]), 70.0)  # the wrist turned in between
+    from leap_teleop.types import HumanHand
+
+    g = hand(GRASP)
+    g = HumanHand(g.angles, g.keypoints @ turn.T, tuple((n, tuple(turn @ np.array(p[:3])) + tuple(p[3:])) for n, p in g.nodes))
+    rec = GloveRecording("x", np.array([5.0, 5.02]), [g, g])
+    out = gb.from_open(rec, hand(OPEN))
+    assert np.all(np.diff(out.t) > 0) and out.t[0] == 0.0 and len(out.t) == len(out.hands)
+    assert out.hands[-1] is g
+    assert out.hands[0].angles == pytest.approx(hand(OPEN).angles)
+    d = lambda h: np.linalg.norm(h.point("thumb_tip") - h.point("index_tip"))  # noqa: E731
+    assert d(out.hands[0]) == pytest.approx(d(hand(OPEN)))
+    assert np.linalg.norm(out.hands[29].keypoints - g.keypoints, axis=1).max() < 0.002  # no jump
