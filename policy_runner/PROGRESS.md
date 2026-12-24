@@ -1,6 +1,12 @@
 # policy_runner 진행 상황
 
-## 현재 (2026-11-22, `feat/policy-runner`, main merge 전. 서버 smoke 브랜치는 여기로 합쳤다)
+## 현재 (2026-12-24)
+
+- `feat/policy-runner` 를 main 에 합쳤다 (PR #2).
+- Hub "모델 실행" 페이지: 모델 서버 켜기/끄기, 카메라, 관절 그래프, 프롬프트, 에피소드 평가를 추가했다. GPU 서버에서 실제 π0.5(학습 안 함) + 가짜 rig dry-run 으로 화면까지 확인했다. 5080 PC 와 실물 rig 는 미검증이다.
+- 첫 컴파일이 40 초를 넘으면 websocket ping 제한으로 연결이 끊기던 것을 고쳤다. `warmup_timeout_s` 예시는 60 → 180.
+
+## 이전 (2026-11-22)
 
 - Stage A (관측 정렬), Stage B (가짜 서버·dry-run·UI·CLI) 구현 완료. `leap_teleop --source policy` 와 Control Hub "정책" 페이지까지 구현했다.
 - 동작 검사(첫 행–측정 상태, 행 사이 차이)로 chunk 를 거부하던 것을 뺐다. 관절 범위·속도 제한은 LEAP 드라이버(clip·slew)가 맡는다. [결정](../docs/superpowers/plans/2026-11-20-policy-runner.md)
@@ -17,7 +23,7 @@
 2. User PC 에서 ssh 터널로 `probe` 를 돌려 망 지연을 잰다. User PC 에 GPU 서버 ssh key 가 필요하다.
 3. 영상이 있는 실데이터 수집 → norm stats → 학습. checkpoint 를 바꾸면 서버의 `OMY_LEAP_CHECKPOINT_ID`/`OMY_LEAP_NORM_STATS_ID` 와 실행기 manifest 를 같이 바꾼다. 그 뒤 실제 센서 dry-run(C3).
 4. 정책 모드 LEAP 는 Hub 에서 `--release-timeout 5 --safe-pose fist` 로 띄운다(연속 timeout FAULT 3066.7 ms 보다 늦게 풀리게). 실물 미검증. 손이 hold·FAULT 에 어떻게 반응할지는 LEAP 제어기에서 다시 정한다(사용자 예정).
-5. 정책 페이지 후보: 카메라 미리보기(Cyclo Intelligence 는 카메라 grid 와 3D action 미리보기를 띄운다).
+5. 모델 실행 페이지 후보: 체크포인트 선택, 3D action 미리보기, RDP 실행기 연결.
 
 ## 미해결
 

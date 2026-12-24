@@ -71,7 +71,14 @@ main { padding: 20px 26px 40px; min-width: 0; }
 .app.wide { grid-template-columns: var(--side) minmax(0, 1fr); }
 .app.wide .rail { display: none; }
 .app.wide main { padding: 0; grid-column: 2; grid-row: 1; }
-#rec-frame, #policy-frame { display: block; width: 100%; height: 100vh; border: 0; }
+#page-rec:not([hidden]), #page-policy:not([hidden]) { display: flex; flex-direction: column; min-height: 100vh; }
+#rec-frame, #policy-frame { display: block; width: 100%; flex: 1; border: 0; }
+.strip { list-style: none; margin: 0; padding: 8px 20px; display: flex; flex-wrap: wrap; gap: 8px 28px;
+         border-bottom: 1px solid var(--line); }
+.strip[hidden] { display: none; }
+.strip li { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 14px; }
+.strip .dot { margin-right: 0; }
+.strip .sub { font-size: 13px; } .strip .sub.warn { color: var(--warn); } .strip .sub.bad { color: var(--bad); }
 #rec-frame[hidden], #policy-frame[hidden] { display: none; }
 #rec-off, #policy-off { padding: 20px 26px; }
 .bar { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-bottom: 12px; min-height: 40px; }

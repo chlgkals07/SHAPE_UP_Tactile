@@ -16,11 +16,34 @@ body {
   margin: 0; background: var(--bg); color: var(--ink);
   font: 16px/1.5 system-ui, -apple-system, "Segoe UI", "Noto Sans KR", sans-serif;
 }
-main { max-width: 960px; margin: 0 auto; padding: 20px 16px 40px; display: grid; gap: 20px; }
+main { max-width: 1180px; margin: 0 auto; padding: 20px 16px 40px; display: grid; gap: 20px; }
 header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 h1 { font-size: 22px; margin: 0; font-weight: 600; }
 h2 { font-size: 15px; margin: 0 0 8px; font-weight: 600; color: var(--ink-2); }
 .badge { font: 600 14px var(--mono); padding: 3px 10px; border-radius: 999px; border: 1px solid; }
+.plot { --measured: #257de0; --command: #f47230; }
+#joints { display: grid; grid-template-columns: repeat(auto-fill, minmax(205px, 1fr)); gap: 12px; }
+#joints figure { margin: 0; min-width: 0; }
+#joints figcaption { display: flex; justify-content: space-between; gap: 6px; font-size: 12px; color: var(--ink-2); }
+#joints figcaption b { font: 500 12px var(--mono); color: var(--ink); white-space: nowrap; }
+#joints canvas { display: block; width: 100%; height: 74px; border-bottom: 1px solid var(--line); }
+.legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; font-size: 13px; color: var(--ink-2); margin: 0 0 10px; }
+.key { display: inline-block; width: 18px; border-top: 2px solid; vertical-align: middle; margin-right: 5px; }
+.key.measured { border-color: var(--measured); } .key.command { border-color: var(--command); }
+.key.plan { border-color: var(--command); border-top-style: dashed; }
+.legend label { margin-left: auto; }
+#cameras { display: flex; flex-wrap: wrap; gap: 14px 28px; }
+main > *, .grid > * { min-width: 0; }
+.muted { overflow-wrap: anywhere; }
+#cameras figure { margin: 0; } #cameras figcaption { font-size: 13px; color: var(--ink-2); margin-bottom: 4px; }
+#cameras img { display: block; max-width: 100%; max-height: 340px; background: var(--wash); border-radius: 4px; }
+input[type=text] { font: 15px system-ui, sans-serif; padding: 7px 10px; border: 1px solid var(--line); border-radius: 6px; min-width: 0; }
+.line { display: flex; gap: 8px; } .line input { flex: 1; }
+#episodes button { padding: 3px 9px; font-size: 13px; } #episodes input { width: 100%; padding: 3px 7px; font-size: 13px; }
+#episodes button[aria-pressed=true] { background: var(--ink); color: #fff; border-color: var(--ink); }
+#episodes td { white-space: nowrap; } #episodes td.wide { white-space: normal; min-width: 130px; }
+.scroll { overflow-x: auto; }
+#notice { min-height: 1.4em; margin: 6px 0 0; font-size: 14px; }
 .READY { color: var(--ink-2); } .RUNNING { color: var(--ok); }
 .HOLD { color: var(--warn); } .FAULT { color: var(--bad); }
 .buttons { margin-left: auto; display: flex; gap: 8px; }
@@ -59,6 +82,40 @@ ul { margin: 0; padding-left: 18px; font: 14px/1.6 var(--mono); }
       <button id="reset">리셋</button>
     </div>
   </header>
+  <section>
+    <h2>프롬프트</h2>
+    <form id="prompt_form" class="line">
+      <input id="prompt_text" type="text" maxlength="500" aria-label="프롬프트" autocomplete="off">
+      <button id="prompt_save">적용</button>
+    </form>
+    <p id="notice" class="muted" role="status"></p>
+  </section>
+  <section>
+    <h2>카메라</h2>
+    <div id="cameras"></div>
+  </section>
+  <section class="plot">
+    <h2>관절: 실측과 모델 명령 (최근 10초, 도)</h2>
+    <p class="legend">
+      <span><i class="key measured"></i>실측</span>
+      <span><i class="key command"></i>실행한 명령 (대기 중에는 마지막 값)</span>
+      <span><i class="key plan"></i>모델이 예측한 앞으로의 명령</span>
+      <label><input id="joint_table_on" type="checkbox"> 표로 보기</label>
+    </p>
+    <div id="joints"></div>
+    <div class="scroll" id="joint_table" hidden>
+      <table><thead><tr><th>관절</th><th class="num">실측</th><th class="num">명령</th><th class="num">차이</th></tr></thead>
+      <tbody id="joint_rows"></tbody></table>
+    </div>
+  </section>
+  <section>
+    <h2>에피소드 평가 <span id="score" class="muted"></span></h2>
+    <div class="scroll"><table>
+      <thead><tr><th>시작</th><th>프롬프트</th><th class="num">시간</th><th>끝난 이유</th><th>결과</th><th>메모</th></tr></thead>
+      <tbody id="episodes"></tbody>
+    </table></div>
+    <p class="muted" id="episode_path"></p>
+  </section>
   <div class="grid">
     <section>
       <h2>서버</h2>
@@ -91,7 +148,7 @@ ul { margin: 0; padding-left: 18px; font: 14px/1.6 var(--mono); }
       </dl>
     </section>
   </div>
-  <section>
+  <section class="scroll">
     <h2>입력 stream</h2>
     <table>
       <thead><tr><th>stream</th><th>상태</th><th class="num">Hz</th>
@@ -106,5 +163,6 @@ ul { margin: 0; padding-left: 18px; font: 14px/1.6 var(--mono); }
   </section>
 </main>
 <script src="app.js"></script>
+<script src="panels.js"></script>
 </body>
 </html>

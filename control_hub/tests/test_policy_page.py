@@ -42,3 +42,24 @@ def test_examples_have_one_page_per_link_check(name):
     cfg = load_config(EXAMPLES / name)
     pages = sorted(c.page for c in cfg.checks.values() if c.link)
     assert pages == ["policy", "rec"]
+
+
+def test_process_page_puts_it_on_that_page(tmp_path):
+    path = tmp_path / "hub.yaml"
+    path.write_text(yaml.safe_dump({"processes": {"a": {"cmd": "x", "page": "policy"},
+                                                  "b": {"cmd": "x"}}}), encoding="utf-8")
+    cfg = load_config(path)
+    assert (cfg.processes["a"].page, cfg.processes["b"].page) == ("policy", "")
+    path.write_text(yaml.safe_dump({"processes": {"a": {"cmd": "x", "page": "nope"}}}),
+                    encoding="utf-8")
+    with pytest.raises(ConfigError):
+        load_config(path)
+
+
+def test_example_model_servers_exclude_each_other_and_share_the_health_check():
+    processes = load_config(EXAMPLES / "hub.example.yaml").processes
+    real, fake = processes["policy_server"], processes["policy_fake_server"]
+    assert "policy_fake_server" in real.conflicts and "policy_server" in fake.conflicts
+    assert real.ready.check == fake.ready.check == "policy_server_up"
+    assert {p.id for p in processes.values() if p.page == "policy"} == {
+        "policy_server", "policy_fake_server", "policy", "leap_policy"}

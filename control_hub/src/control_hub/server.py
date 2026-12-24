@@ -98,6 +98,7 @@ def describe(cfg: HubConfig, tmux: Tmux) -> dict[str, Any]:
                               for c in proc.confirm_start],
             "confirm_stop": [c.text for c in proc.confirm_stop],
             "input": proc.input, "ready": ready, "stop_grace_s": proc.stop_grace_s,
+            "page": proc.page,
         }
     return {
         "config_path": str(cfg.path),

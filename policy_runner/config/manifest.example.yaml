@@ -6,7 +6,7 @@ joint_names: [joint1, joint2, joint3, joint4, joint5, joint6, leap_index_mcp_sid
   leap_thumb_cmc_flex, leap_thumb_mcp_flex, leap_thumb_ip_flex]
 fps: 30
 pred_horizon: 50
-mount: wrist_flip
+mount: stock
 hand_action: sent
 cameras: [cam_wrist]
 checkpoint: CHANGE_ME

@@ -17,6 +17,8 @@ SCHEMA = {
     "send": ["due_ns", "chunk_id", "row", "action"],
     "late": ["due_ns", "chunk_id", "row"],
     "hold": [],
+    "episode": ["id", "prompt"],
+    "episode_end": ["id", "reason"],
 }
 
 

@@ -1,7 +1,7 @@
 rig: ../../recorder/config/rig.fake.yaml
 manifest: manifest.fake.yaml
 policy: {endpoint: 'ws://127.0.0.1:8000', connect_timeout_s: 5, infer_timeout_ms: 1000,
-  warmup_timeout_s: 60, max_failures: 3}
+  warmup_timeout_s: 180, max_failures: 3}
 observation:
   max_age_ms: {cam_wrist: 200, cam_ext: 200, arm_state: 50, hand: 100}
   max_skew_ms: 200

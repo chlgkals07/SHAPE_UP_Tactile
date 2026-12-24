@@ -6,7 +6,7 @@ const $ = (id) => document.getElementById(id);
 const LABEL = { off: "꺼짐", starting: "켜는 중", ready: "준비됨", stopping: "끄는 중", done: "끝남", failed: "오류" };
 const ALIVE = ["starting", "ready", "stopping"];
 const PAGES = ["home", "device", "scan", "run", "rec", "policy", "logs", "all"];
-const FRAME_PAGES = { rec: "녹화기", policy: "정책 실행기" };
+const FRAME_PAGES = { rec: "녹화기", policy: "모델 실행기" };
 const WORK_PAGES = ["run", "all"];  // pages with the process detail column
 const LEVEL_LABEL = { ok: "정상", warn: "주의", bad: "문제", idle: "꺼짐" };
 const FINGERS = [["검지", 0], ["중지", 4], ["약지", 8], ["엄지", 12]];
@@ -752,7 +752,20 @@ function recorderUrl(target) {
   if (["127.0.0.1", "localhost"].includes(url.hostname)) url.hostname = location.hostname;
   return url.href;
 }
+function renderStrip(name) {  // the processes this page needs, with their own on/off button
+  const pids = Object.values(D.processes).filter((p) => p.page === name).map((p) => p.id);
+  $(`${name}-strip`).hidden = !pids.length;
+  setHTML($(`${name}-strip`), pids.map((pid) => {
+    const st = stateOf(pid);
+    const [subClass, sub] = rowSub(pid, D.processes[pid], st);
+    return `<li><span class="dot ${st.remote_left ? "failed" : st.state}"></span>
+      <a href="#all" data-action="select" data-id="${esc(pid)}" title="로그 보기">${esc(titleOf(pid))}</a>
+      <span class="tag ${st.state}">${LABEL[st.state]}</span>${rowButton(pid, D.processes[pid], st)}
+      ${["warn", "bad"].includes(subClass) ? `<span class="sub ${subClass}">${esc(sub)}</span>` : ""}</li>`;
+  }).join(""));
+}
 function renderFramePage(name) {
+  renderStrip(name);
   const check = Object.values(D.checks).find((c) => c.link && c.kind === "http" && (c.page || "rec") === name);
   const up = Boolean(check && (S.checks[check.id] || {}).ok);
   const frame = $(`${name}-frame`);
