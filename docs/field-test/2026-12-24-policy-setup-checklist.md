@@ -141,7 +141,7 @@ Control Hub 의 "수집" 실행표대로 켠다. 안전 절차는 [텔레옵 가
 tactile-rec inspect <저장된 에피소드 폴더>
 ```
 
-- [ ] `cam_wrist` 와 `cam_ext` 가 모두 약 30 Hz 이고 `write-dropped` 가 0 이다.
+- [ ] `cam_wrist` 와 `cam_ext` 가 모두 약 30 Hz 이고 `write-dropped` 표시가 없다 (0 이면 나오지 않는다).
 
 여기까지 통과하면 본 데이터를 모아도 된다. 변환은 4번의 π0.5 환경을 설치한 뒤에 확인한다.
 
