@@ -6,7 +6,8 @@ closes. It lies in front of the palm like on a table: dry friction resists it, t
 centre it. Shape, size, tilt, place, weight and friction are drawn per trial (``draw``) from a seed, and
 every method gets the same trials.
 
-One trial: the operator's recorded closing -> hold 0.8 s -> lift-off (table friction off) -> pull with
+One trial: the operator's recorded closing; if the grasp does not press with ``squeeze_n`` yet, the same
+hand keeps closing (``close_more``), and it stops as soon as it does -> hold 0.8 s -> lift-off (table friction off) -> pull with
 the object's weight along +-x, y, z, 0.6 s each, from the same state. Measured at the end of the hold:
 
   tips, pads   sensors that press the object with more than LOADED_N in at least 80 % of the last 0.2 s
@@ -16,7 +17,10 @@ the object's weight along +-x, y, z, 0.6 s each, from the same state. Measured a
   on_n, off_n  contact force on the sensors / on finger and thumb links beside them (palm: palm_n)
   held         pull directions in which the object moved < HELD_MM and turned < HELD_DEG
 
-The object is rigid; the operator is a recording and does not react to it.
+A recorded hand stops at the size of the object it was recorded with, so without the closing on, small
+objects are missed by every method; and stopping at a given force compares methods at the same effort
+(motor limits and touch-driven motion still move it, so on_n + off_n + palm_n is reported). That is all
+the operator reacts to: they do not turn the wrist or try again. The object is rigid.
 """
 
 from __future__ import annotations
@@ -25,10 +29,13 @@ from dataclasses import asdict, dataclass
 
 import numpy as np
 
+from leap_teleop.hand.leap_v1 import clip_sim_radians
 from leap_teleop.kinematics import LEAP_URDF, load_chain
 from leap_teleop.sim.glove_replay import ReplaySession
 from leap_teleop.sim.scene import use_real_motors
 from leap_teleop.sim.session import RETARGET_HZ
+from leap_teleop.sources.manus import KEYPOINT_NODES
+from leap_teleop.types import HUMAN_ANGLE_NAMES, KEYPOINT_NAMES, HumanHand, Reading
 
 DIGITS = ("thumb", "index", "middle", "ring")
 SENSORS = tuple(f"{d}_{p}" for p in ("tip", "pad") for d in DIGITS)
@@ -38,6 +45,8 @@ HELD_MM, HELD_DEG = 25.0, 45.0
 HOLD_S, WINDOW_S, LIFT_S, PULL_S = 0.8, 0.2, 0.3, 0.6
 DELAY_TICKS = 1  # command to motor, from the log
 CLEAR_M = 0.003
+SQUEEZE_N = 4.0  # total normal force on the object at which the operator stops closing
+MORE_DPS, MORE_MAX = 40.0, 50.0  # closing on after the recording: PIP speed and limit, deg
 
 
 @dataclass(frozen=True)
@@ -99,13 +108,63 @@ def _adder(trial: Trial, pos):
     return add
 
 
+def _rotate(axis: np.ndarray, deg: float) -> np.ndarray:
+    a, (x, y, z) = np.radians(deg), axis / max(float(np.linalg.norm(axis)), 1e-9)
+    k = np.array([[0, -z, y], [z, 0, -x], [-y, x, 0]])
+    return np.eye(3) + np.sin(a) * k + (1 - np.cos(a)) * (k @ k)
+
+
+def close_more(hand: HumanHand, deg: float) -> HumanHand:
+    """The same hand closed further: every finger flexes MCP 0.6, PIP 1, DIP 0.4 x ``deg`` about its own
+    curl axis, the thumb turns about its CMC joint toward the mean fingertip by 0.5 x ``deg``."""
+    if deg <= 0.0 or hand.nodes is None:
+        return hand
+    nodes = {n: np.array(p[:3], dtype=float) for n, p in hand.nodes}
+    angles = hand.angles.copy()
+    for f in ("Index", "Middle", "Ring", "Pinky"):
+        chain = [f"{f}/{j}" for j in ("PIP", "IP", "DIP", "TIP")]  # MCP, PIP, DIP joints and the tip
+        p = [nodes[n] for n in chain]
+        axis = np.cross(p[1] - p[0], p[2] - p[1]) + np.cross(p[2] - p[1], p[3] - p[2])
+        for k, (share, name) in enumerate(((0.6, "MCP"), (1.0, "PIP"), (0.4, "DIP"))):
+            turn = _rotate(axis, share * deg)
+            p[k + 1:] = [p[k] + turn @ (x - p[k]) for x in p[k + 1:]]
+            angles[HUMAN_ANGLE_NAMES.index(f"{f}{name}Stretch")] += share * deg
+        nodes.update(zip(chain, p))
+    base, tip = nodes["Thumb/MCP"], nodes["Thumb/TIP"]
+    goal = np.mean([nodes[f"{f}/TIP"] for f in ("Index", "Middle", "Ring")], axis=0)
+    a, b = tip - base, goal - base
+    apart = np.degrees(np.arccos(np.clip(a @ b / np.linalg.norm(a) / np.linalg.norm(b), -1, 1)))
+    amount = min(0.5 * deg, max(apart - 10.0, 0.0))
+    turn = _rotate(np.cross(a, b), amount)
+    for n in ("Thumb/PIP", "Thumb/DIP", "Thumb/TIP"):
+        nodes[n] = base + turn @ (nodes[n] - base)
+    angles[HUMAN_ANGLE_NAMES.index("ThumbCMCStretch")] += 0.5 * amount
+    out = tuple((n, tuple(nodes[n]) + tuple(p[3:])) for n, p in hand.nodes)
+    return HumanHand(angles, np.array([nodes["/".join(KEYPOINT_NODES[k])] for k in KEYPOINT_NAMES]), out)
+
+
 class BenchSession(ReplaySession):
-    """ReplaySession with the measured motors and one tick of delay."""
+    """ReplaySession with the measured motors, one tick of delay and an operator who stops at a force.
+    ``at`` is where the operator is on the recorded closing (s), ``more`` how far beyond it (deg)."""
+
+    at, more = 0.0, 0.0
 
     def __init__(self, rec, operator, method, config=None, extra=None) -> None:
         super().__init__(rec, operator, method, config, extra=extra)
         use_real_motors(self.model, self.info)
         self._queue = [self.sent.copy()] * DELAY_TICKS
+
+    def _target(self, t: float) -> np.ndarray:
+        if hasattr(self.retarget, "feel_current") and hasattr(self, "_queue"):
+            at, dof = self.info.leap_qadr, self.model.jnt_dofadr[self.model.actuator_trnid[self.info.leap_act, 0]]
+            self.retarget.feel_current(self.sent + self.cfg.urdf_offset_deg - np.degrees(self.data.qpos[at]),
+                                       np.degrees(self.data.qvel[dof]))
+        self._sample = max(0, int(np.searchsorted(self.rec.t, self.at + 1e-9, side="right")) - 1)
+        if hasattr(self.retarget, "feel"):
+            self.retarget.feel({p: float(self.tactile.resultant_n(p)[2]) for p in self.tactile.sensors})
+        hand = close_more(self.rec.hands[self._sample], self.more)
+        self.command = self.retarget(Reading(timestamp=1.0 + t, human=hand))
+        return np.degrees(clip_sim_radians(np.radians(self.command)))
 
     def _apply(self) -> None:
         queue = getattr(self, "_queue", None)
@@ -155,7 +214,8 @@ def contact_forces(m, d):
     return force, links
 
 
-def run(rec, operator, method: str, trial: Trial, placement=None, frames: list | None = None) -> dict:
+def run(rec, operator, method: str, trial: Trial, placement=None, frames: list | None = None,
+        squeeze_n: float = SQUEEZE_N) -> dict:
     """One trial. ``placement``: object position shared by all methods (else from this one's open hand).
     ``frames``: collects (t, phase, qpos, sensor N) for a video."""
     import mujoco
@@ -170,16 +230,22 @@ def run(rec, operator, method: str, trial: Trial, placement=None, frames: list |
     m.dof_frictionloss[dof:dof + 3] = trial.table_n
     m.dof_frictionloss[dof + 3:dof + 6] = trial.table_n * 0.03
     m.dof_damping[dof:dof + 3], m.dof_damping[dof + 3:dof + 6] = 1.0, 1e-3
-    end = float(rec.t[-1]) + HOLD_S
-    seen, last = [], None
-    for k, t in enumerate(np.arange(0.0, end, 1 / RETARGET_HZ)):
-        s.tick(float(t))
-        if t > end - WINDOW_S or frames is not None:
-            last = contact_forces(m, d)
-            if t > end - WINDOW_S:
-                seen.append(last)
-            if frames is not None and k % 4 == 0:
-                frames.append((float(t), "close" if t <= rec.t[-1] else "hold", d.qpos.copy(), last[0]))
+    seen, t, stopped, dt, window = [], 0.0, None, 1 / RETARGET_HZ, round(WINDOW_S * RETARGET_HZ)
+    while stopped is None or t < stopped + HOLD_S:
+        s.tick(t)
+        seen.append(contact_forces(m, d))
+        if frames is not None and round(t * RETARGET_HZ) % 4 == 0:
+            frames.append((t, "close" if stopped is None else "hold", d.qpos.copy(), seen[-1][0]))
+        if stopped is None:
+            pressed = np.mean([sum(f.values()) + sum(l.values()) for f, l in seen[-5:]])
+            if pressed >= squeeze_n or s.more >= MORE_MAX:
+                stopped = t
+            elif s.at < rec.t[-1]:
+                s.at += dt
+            else:
+                s.more += MORE_DPS * dt
+        t += dt
+    end, seen = t, seen[-window:]
     n = np.array([[f[p] for p in SENSORS] for f, _ in seen])
     on = (n > LOADED_N).mean(0) >= 0.8
     links = {b: float(np.mean([l.get(b, 0.0) for _, l in seen])) for b in {b for _, l in seen for b in l}}
@@ -217,7 +283,7 @@ def run(rec, operator, method: str, trial: Trial, placement=None, frames: list |
             "off_n": sum(v for b, v in links.items() if b not in PALM_BODIES),
             "palm_n": sum(v for b, v in links.items() if b in PALM_BODIES), "links": links, "held": sum(held),
             "qpos": start[0].tolist(), "command": s.sent.tolist(),
-            "error_deg": error.round(2).tolist()}
+            "more_deg": s.more, "at_s": s.at, "error_deg": error.round(2).tolist()}
 
 
 def table(rows: list[dict], by=lambda r: r["method"]) -> str:

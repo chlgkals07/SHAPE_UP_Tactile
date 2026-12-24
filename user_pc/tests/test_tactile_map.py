@@ -3,20 +3,19 @@
 import numpy as np
 import pytest
 
-from leap_teleop.retarget.tactile_map import TactileMapConfig, TactileMapRetargeter, fit_prior
+from leap_teleop.retarget.tactile_map import TactileMapConfig, TactileMapRetargeter
 from leap_teleop.retarget.thumb_tactile import ThumbTactileConfig, ThumbTactileRetargeter
 from leap_teleop.types import Reading
 from test_power_guide import CAL, CFG, CHAIN, FIST, GRASP, OPEN, hand
 
 
+FULL = np.array([0, 60, 55, 40] * 3 + [55, 30, 45, 50.0])
+START = np.array([0.0] * 12 + [30.0, 0, 0, 0])
+
+
 @pytest.fixture
 def prior(tmp_path):
-    r = np.random.default_rng(0)
-    z = r.standard_normal(400)
-    q = r.standard_normal((400, 16)) * 5.0 + 40.0
-    q[:, [1, 5, 9, 12]] += 20.0 * z[:, None]  # MCPs close together and the thumb opposes with them
-    mean, cov = fit_prior(q)
-    np.savez(tmp_path / "p.npz", mean=mean, cov=cov)
+    np.savez(tmp_path / "p.npz", full=FULL, open=START, cov=25.0 * np.eye(16))
     return str(tmp_path / "p.npz")
 
 
@@ -42,11 +41,24 @@ def test_an_open_hand_gets_the_operators_command(prior):
     assert np.array_equal(out, base(OPEN))
 
 
-def test_strength_goes_from_the_operator_to_the_prior(prior):
-    y = base(GRASP)
-    assert run(GRASP, prior, strength=1e-9)[1] == pytest.approx(y, abs=2.0)  # the base unbends 1 deg here
-    near, far = (np.abs(run(GRASP, prior, strength=k)[1] - y).mean() for k in (0.1, 10.0))
-    assert near < far
+def test_closing_follows_the_operator_along_the_synergy(prior):
+    rt = run(OPEN, prior, ticks=1)[0]
+    y = START + 0.5 * (FULL - START)
+    assert rt.synergy(y) == pytest.approx(y)
+    assert rt.last_closing == pytest.approx(0.5)
+    assert rt.synergy(START) == pytest.approx(START)
+
+
+def test_a_finger_keeps_part_of_its_own_motion(prior):
+    y = START + 0.5 * (FULL - START)
+    more = y.copy()
+    more[[1, 2]] += 20.0
+    low, high = (run(OPEN, prior, ticks=1, spread=k)[0] for k in (1e-6, 1e6))
+    alone = low.synergy(more) - low.synergy(y)  # all three close together
+    assert alone[1] == pytest.approx(alone[5], abs=0.01) and alone[1] > 0
+    free = high.synergy(more) - high.synergy(y)
+    assert free[1] == pytest.approx(20.0, rel=0.1)
+    assert abs(free[5]) < 2.0
 
 
 def test_touch_moves_idle_sensors_out_and_keeps_the_loaded_one(prior):

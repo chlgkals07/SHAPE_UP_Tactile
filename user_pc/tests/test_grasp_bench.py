@@ -33,3 +33,20 @@ def test_every_shape_compiles_with_its_mass(seed):
     trial = next(t for t in map(gb.draw, range(seed * 10, 200)) if t.shape == ("cylinder", "box", "ellipsoid", "cone")[seed])
     model, _ = build_scene(hand="v7", extra=gb._adder(trial, np.array([0.2, 0.0, 0.1])))
     assert model.body("object").mass[0] == pytest.approx(trial.mass_kg)
+
+
+def test_closing_on_keeps_the_bones_and_brings_the_tips_to_the_palm():
+    from test_power_guide import GRASP, hand
+
+    h = hand(GRASP)
+    more = gb.close_more(h, 20.0)
+    a, b = (dict((n, np.array(p[:3])) for n, p in x.nodes) for x in (h, more))
+    for f in ("Index", "Middle", "Ring", "Pinky"):
+        for j, k in (("PIP", "IP"), ("IP", "DIP"), ("DIP", "TIP")):
+            assert np.linalg.norm(b[f"{f}/{j}"] - b[f"{f}/{k}"]) == pytest.approx(np.linalg.norm(a[f"{f}/{j}"] - a[f"{f}/{k}"]))
+    near = lambda n: np.linalg.norm(n["Middle/TIP"] - n["Middle/PIP"])  # noqa: E731
+    gap = lambda n: np.linalg.norm(n["Thumb/TIP"] - (n["Index/TIP"] + n["Middle/TIP"] + n["Ring/TIP"]) / 3)  # noqa: E731
+    assert near(b) < near(a) and gap(b) < gap(a) + 0.002
+    assert more.angles[6] == pytest.approx(h.angles[6] + 20.0)
+    assert more.point("thumb_tip") == pytest.approx(b["Thumb/TIP"])
+    assert gb.close_more(h, 0.0) is h
