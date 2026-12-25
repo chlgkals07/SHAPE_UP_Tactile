@@ -65,6 +65,7 @@ class Trial:
     yaw_deg: float  # about the palm normal
     roll_deg: float  # about the object's own long axis
     table_n: float  # dry friction against sliding
+    quat: tuple[float, float, float, float] | None = None  # given: instead of yaw and roll (pinch_bench)
 
 
 def draw(seed: int, shapes=("cylinder", "box", "ellipsoid", "cone")) -> Trial:
@@ -120,7 +121,7 @@ def _adder(trial: Trial, pos):
         yaw, roll = np.radians([trial.yaw_deg, trial.roll_deg]) / 2
         quat = np.zeros(4)
         mujoco.mju_mulQuat(quat, np.array([np.cos(yaw), np.sin(yaw), 0, 0]), np.array([np.cos(roll), 0, np.sin(roll), 0]))
-        body = spec.worldbody.add_body(name="object", pos=pos, quat=quat)
+        body = spec.worldbody.add_body(name="object", pos=pos, quat=quat if trial.quat is None else trial.quat)
         body.add_freejoint(name="object")
         x, y, z = trial.size
         common = dict(name="object", mass=trial.mass_kg, friction=[trial.friction, 0.005, 0.0001],
@@ -275,10 +276,11 @@ def contact_forces(m, d):
 
 
 def run(rec, operator, method: str, trial: Trial, placement=None, frames: list | None = None,
-        squeeze_n: float = SQUEEZE_N, motor: float = 1.0) -> dict:
+        squeeze_n: float = SQUEEZE_N, motor: float = 1.0, more_max: float = MORE_MAX) -> dict:
     """One trial. ``placement``: object position (else in front of REFERENCE's first pose, so it is
     the same for every method). Give recordings that start open (``from_open``).
     ``motor`` scales stiffness and torque limit (how wrong may the measured motor be?).
+    ``more_max``: how far the hand closes on after the recording, deg (a tiny value: not at all).
     ``frames``: collects (t, phase, qpos, sensor N) for a video."""
     import mujoco
 
@@ -302,7 +304,7 @@ def run(rec, operator, method: str, trial: Trial, placement=None, frames: list |
             frames.append((t, "close" if stopped is None else "hold", d.qpos.copy(), seen[-1][0]))
         if stopped is None:
             pressed = np.mean([sum(f.values()) + sum(l.values()) for f, l in seen[-5:]])
-            if pressed >= squeeze_n or s.more >= MORE_MAX:
+            if pressed >= squeeze_n or s.more >= more_max:
                 stopped = t
             elif s.at < rec.t[-1]:
                 s.at += dt

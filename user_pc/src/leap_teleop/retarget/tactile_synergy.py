@@ -50,6 +50,7 @@ class SynergyConfig:
     file: str = str(SYNERGY)
     finger_free: float = 0.9  # share of each finger's own MCP and PIP motion that is kept
     side_free: float = 0.7
+    dead_deg: float = 0.0  # MCP and PIP deviations below this are taken as noise, larger ones lose it
     s_max: float = 1.3
     touch: bool = False  # use contact feedback
     source: str = "tactile"  # or "current": touch guessed from the motor currents (touch_from_current)
@@ -132,17 +133,20 @@ class TactileSynergyRetargeter(ThumbTactileRetargeter):
         command[:12] += w * (q[:12] - command[:12])
         return y[THUMB] + w * (q[THUMB] - y[THUMB])
 
-    def synergy(self, y: np.ndarray) -> np.ndarray:
-        """m(s) + a e for the operator's command ``y`` (deg)."""
-        flex = y[CURL]
-        self.last_closing = s = float(np.clip((flex.mean() - self._start[CURL].mean())
-                                              / (self._closed[CURL].mean() - self._start[CURL].mean()),
+    def synergy(self, y: np.ndarray, fingers=tuple(PARTNER_SLICE)) -> np.ndarray:
+        """m(s) + a e for the operator's command ``y`` (deg); s and the mean over ``fingers``."""
+        curl = [PARTNER_SLICE[f].start + k for f in fingers for k in (1, 2)]
+        self.last_closing = s = float(np.clip((y[curl].mean() - self._start[curl].mean())
+                                              / (self._closed[curl].mean() - self._start[curl].mean()),
                                               0.0, self._syn.s_max))
         own = np.zeros(16)
         for joint in (0, 1, 2):
-            values = y[[joint, joint + 4, joint + 8]]
-            own[[joint, joint + 4, joint + 8]] = (self._syn.finger_free * (values - values.mean()) if joint
-                                                  else self._syn.side_free * values)
+            at = [PARTNER_SLICE[f].start + joint for f in fingers]
+            if joint == 0:
+                own[at] = self._syn.side_free * y[at]
+                continue
+            e = y[at] - y[at].mean()
+            own[at] = self._syn.finger_free * np.sign(e) * np.maximum(np.abs(e) - self._syn.dead_deg, 0.0)
         per_joint = np.full(16, s)
         if self._syn.touch:
             for extra, joints in zip(self._digit_closing(s), LINK_JOINTS.values()):
