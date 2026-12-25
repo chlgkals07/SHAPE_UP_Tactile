@@ -64,9 +64,44 @@ def test_online_obs_matches_converted_episode(timed_rig, latency):
                 not_arrived += 1
                 frame = int(np.searchsorted(recv, t, side="right")) - 1
             offline = features.orient_image(episode.frame(camera, frame),
-                                            converted.rotations[camera])
+                                            converted.rotations[camera],
+                                            converted.crops.get(camera))
             assert np.array_equal(obs.images[camera], offline), (step, camera)
     assert (not_arrived > 0) == bool(latency)
+
+
+def test_online_obs_matches_converted_episode_with_crop(tmp_path, timed_rig, files):
+    from policy_runner.config import load as load_runner
+    from policy_runner.runner import synthetic_request
+
+    crop = {"x": 0, "y": 16, "width": 48, "height": 48}
+    rig = timed_rig(crop={"cam_wrist": crop})
+    episode, converted = record_and_convert(rig, seconds=1.5)
+    online = online_at_grid(rig, converted)
+    assert converted.image_shapes == {"cam_wrist": (48, 48, 3), "cam_ext": (48, 64, 3)}
+    assert len(online) == converted.steps > 20
+    for step, obs in enumerate(online):
+        assert obs.ok, (step, obs.problems)
+        assert obs.images["cam_wrist"].shape == (48, 48, 3)
+        assert obs.images["cam_ext"].shape == (48, 64, 3)
+        for camera in CAMERAS:
+            frame = int(converted.frames[camera][step])
+            offline = features.orient_image(
+                episode.frame(camera, frame),
+                converted.rotations[camera],
+                converted.crops.get(camera),
+            )
+            assert np.array_equal(obs.images[camera], offline), (step, camera)
+    # Stream-level crop in rig.yaml also propagates to Hub and synthetic_request.
+    raw = rig_dict(tmp_path)
+    raw["streams"]["cam_wrist"]["crop"] = crop
+    runner_cfg = load_runner(files(rig=raw))
+    hub = Hub(runner_cfg.rig)
+    assert hub.streams["cam_wrist"].spec.meta["crop"] == crop
+    req = synthetic_request(runner_cfg, hub)
+    assert req["images"]["cam_wrist"].shape == (48, 48, 3)
+    assert req["images"]["cam_ext"].shape == (48, 64, 3)
+    episode.close()
 
 
 def sample_hub(episode: Episode, clock: FakeClock) -> Hub:

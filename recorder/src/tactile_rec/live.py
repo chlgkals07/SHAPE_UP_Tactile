@@ -49,7 +49,10 @@ def preview_jpeg(hub: Hub, camera: str, width: int, quality: int = 70) -> tuple[
     cached = _preview_cache.get(key)
     if cached is not None and cached[0] == sample.seq:
         return cached
-    image = features.rotate_bgr(sample.data["image"], int(stream.spec.meta.get("rotation_deg", 0)))
+    crop = features.resolve_crop(camera, stream.spec.meta, hub.config.dataset.crop)
+    image = features.transform_bgr(
+        sample.data["image"], int(stream.spec.meta.get("rotation_deg", 0)), crop
+    )
     if width and image.shape[1] > width:
         height = max(1, round(image.shape[0] * width / image.shape[1]))
         image = cv2.resize(image, (width, height), interpolation=cv2.INTER_AREA)
@@ -88,8 +91,9 @@ def observe(hub: Hub) -> dict[str, Any] | None:
         sample = stream.latest()
         if sample is None:
             return None
+        crop = features.resolve_crop(camera, stream.spec.meta, cfg.crop)
         out[features.KEY_IMAGE + camera] = features.orient_image(
-            sample.data["image"], int(stream.spec.meta.get("rotation_deg", 0))
+            sample.data["image"], int(stream.spec.meta.get("rotation_deg", 0)), crop
         )
     return out
 

@@ -6,6 +6,7 @@ rather than in the middle of an episode. Unknown keys are errors.
 
 from __future__ import annotations
 
+import dataclasses
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -13,6 +14,7 @@ from typing import Any
 
 import yaml
 
+from tactile_rec import features
 from tactile_rec.convert.align import TIME_MODES
 from tactile_rec.tactile import DEFAULT_ORDER
 
@@ -29,10 +31,11 @@ STREAM_TYPES: dict[str, tuple[tuple[str, ...], dict[str, Any]]] = {
     "paxini": (("port", "hz", "places"), {"baudrate": 921600}),
     "realsense": (
         ("width", "height", "fps"),
-        {"serial": "", "rotation_deg": 0, "exposure_us": 0},
+        {"serial": "", "rotation_deg": 0, "crop": None, "exposure_us": 0},
     ),
     "fake": (("like", "hz"), {"places": None, "width": 320, "height": 240, "rotation_deg": 0,
-                              "joints": None, "tap_period_s": 4.0, "drop_after_s": 0.0}),
+                              "crop": None, "joints": None, "tap_period_s": 4.0,
+                              "drop_after_s": 0.0}),
 }
 FAKE_KINDS = ("arm_state", "arm_action", "hand", "glove", "tactile", "camera")
 ARM_MESSAGES = ("joint_state", "joint_trajectory")
@@ -73,6 +76,7 @@ class DatasetConfig:
     tactile_hr: int = 3  # high-rate tactile samples packed into each dataset step
     tactile_hr_distributed: bool = False
     cameras: tuple[str, ...] = ()
+    crop: dict[str, dict[str, int] | None] = field(default_factory=dict)
     max_staleness_ms: float = 150.0
     time: dict[str, str] = field(default_factory=dict)  # stream -> recv | src | respread
     latency_ms: dict[str, float] = field(default_factory=dict)
@@ -163,6 +167,17 @@ def _check_stream(name: str, raw: Any) -> dict[str, Any]:
             raise ConfigError(f"streams.{name}: a fake tactile stream needs 'places'")
     if kind in ("realsense", "fake") and out["rotation_deg"] not in (0, 90, 180, 270):
         raise ConfigError(f"streams.{name}: rotation_deg must be 0, 90, 180 or 270")
+    if kind == "realsense" or (kind == "fake" and out["like"] == "camera"):
+        if out["crop"] is not None:
+            upright_h, upright_w, _ = features.oriented_shape(
+                int(out["height"]), int(out["width"]), int(out["rotation_deg"])
+            )
+            try:
+                out["crop"] = features.normalize_crop(out["crop"], upright_h, upright_w)
+            except ValueError as error:
+                raise ConfigError(f"streams.{name}.crop: {error}") from error
+    elif kind == "fake" and out["crop"] is not None:
+        raise ConfigError(f"streams.{name}: crop is only valid for camera streams")
     if kind == "paxini" and (not isinstance(out["places"], dict) or not out["places"]):
         raise ConfigError(f"streams.{name}: places must map board module names to hand places")
     return out
@@ -223,12 +238,35 @@ def parse_config(raw: dict[str, Any], source: str = "") -> Config:
     produced = set(streams)
     if any(s["type"] == "hand_udp" and s["glove"] for s in streams.values()):
         produced.add("glove")
+    if not isinstance(dataset.crop, dict):
+        raise ConfigError(
+            "dataset.crop: must be a mapping from camera name to {x, y, width, height}"
+        )
     referenced = [dataset.arm_state, dataset.arm_action, dataset.hand]
     referenced += list(dataset.tactile) + list(dataset.cameras)
-    referenced += list(dataset.time) + list(dataset.latency_ms)
+    referenced += list(dataset.time) + list(dataset.latency_ms) + list(dataset.crop)
     for name in referenced:
         if name not in produced:
             raise ConfigError(f"dataset refers to stream {name!r}, which is not in streams")
+    validated_crops: dict[str, dict[str, int] | None] = {}
+    for name, crop in dataset.crop.items():
+        stream_cfg = streams.get(name, {})
+        is_camera = stream_cfg.get("type") == "realsense" or (
+            stream_cfg.get("type") == "fake" and stream_cfg.get("like") == "camera"
+        )
+        if not is_camera:
+            raise ConfigError(f"dataset.crop.{name}: not a camera stream")
+        if crop is None:
+            validated_crops[name] = None
+            continue
+        upright_h, upright_w, _ = features.oriented_shape(
+            int(stream_cfg["height"]), int(stream_cfg["width"]), int(stream_cfg["rotation_deg"])
+        )
+        try:
+            validated_crops[name] = features.normalize_crop(crop, upright_h, upright_w)
+        except ValueError as error:
+            raise ConfigError(f"dataset.crop.{name}: {error}") from error
+    dataset = dataclasses.replace(dataset, crop=validated_crops)
     return Config(
         rig_name=str(rig["name"]),
         mount=str(rig["mount"]),

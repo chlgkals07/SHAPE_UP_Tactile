@@ -652,6 +652,9 @@ function renderSensors() {
       ["필수", stream.required ? "예" : "아니오 (없어도 녹화 가능)"],
       ["원천 시각", spec.src_clock || "-"],
       ...(stream.kind === "video" ? [["회전", `${(spec.meta || {}).rotation_deg || 0}° (미리보기와 변환에 적용)`]] : []),
+      ...(stream.kind === "video" && (spec.meta || {}).crop
+        ? [["크롭", `x=${spec.meta.crop.x}, y=${spec.meta.crop.y}, ${spec.meta.crop.width}×${spec.meta.crop.height} (회전 후 적용)`]]
+        : []),
       ["항목", Object.entries(spec.fields).map(([key, field]) => `${key}[${field.shape.join("x")}] ${field.unit}`).join(", ") || "-"],
     ];
     // Readings that arrived but were thrown away, and rows a consumer failed to take.

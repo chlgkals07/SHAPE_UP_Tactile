@@ -57,6 +57,10 @@ class ObsAligner:
                            for name in self.streams}
         self.rotation = {name: int(hub.streams[name].spec.meta["rotation_deg"])
                          for name in self.cameras}
+        self.crop = {
+            name: features.resolve_crop(name, hub.streams[name].spec.meta, dataset.crop)
+            for name in self.cameras
+        }
         self.jpeg = [int(cv2.IMWRITE_JPEG_QUALITY), int(hub.config.record.jpeg_quality)]
         self._ids = itertools.count(1)
 
@@ -132,7 +136,7 @@ class ObsAligner:
         if not ok:
             raise RuntimeError(f"{name}: JPEG encode failed")
         decoded = cv2.imdecode(encoded, cv2.IMREAD_COLOR)
-        return features.orient_image(decoded, self.rotation[name])
+        return features.orient_image(decoded, self.rotation[name], self.crop[name])
 
 
 def to_request(obs: AlignedObs, prompt: str) -> dict:

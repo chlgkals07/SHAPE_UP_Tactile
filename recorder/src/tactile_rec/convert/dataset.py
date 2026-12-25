@@ -51,7 +51,9 @@ def iter_frames(converted: Converted, episode: Episode, text: str):
             frame_index = int(index[step])
             if camera not in last or last[camera][0] != frame_index:  # decode each frame once
                 image = features.orient_image(
-                    episode.frame(camera, frame_index), converted.rotations[camera]
+                    episode.frame(camera, frame_index),
+                    converted.rotations[camera],
+                    converted.crops.get(camera),
                 )
                 last[camera] = (frame_index, image)
             row[features.KEY_IMAGE + camera] = last[camera][1]
@@ -75,6 +77,7 @@ class NpzWriter:
         info = {
             "source": str(episode.path), "task": text, "names": converted.names,
             "image_shapes": converted.image_shapes, "rotations": converted.rotations,
+            "crops": converted.crops,
         }
         (self.out_dir / f"{name}.json").write_text(json.dumps(info, indent=2), encoding="utf-8")
         self.count += 1

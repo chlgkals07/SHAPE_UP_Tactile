@@ -49,7 +49,7 @@ streams:
     places: {Middle-Tip: thumb_tip, Middle-Middle: thumb_pad, Thumb-Tip: index_tip, Thumb-Middle: index_pad,
              Index-Tip: middle_tip, Index-Middle: middle_pad, Little-Tip: ring_tip, Little-Middle: ring_pad}
 
-  # 카메라: 원본은 회전 없이 저장하고 rotation_deg 는 변환·미리보기에서 적용한다
+  # 카메라: 원본은 회전·크롭 없이 저장하고 rotation_deg 와 crop 은 변환·미리보기·추론에서 적용한다
   cam_wrist:
     type: realsense
     serial: "335122272125"   # D405
@@ -57,6 +57,7 @@ streams:
     height: 240
     fps: 30
     rotation_deg: 90         # 손 옆에 달려 있어서. 방향이 반대면 270 (확인 필요)
+    crop: {x: 0, y: 184, width: 240, height: 240}  # 회전 후 정립 프레임(424x240) 기준 상단 가림 제거 → 240x240
     exposure_us: 0           # 0 = 자동 노출. 고정하려면 마이크로초 값
   # 외부 고정 카메라 (D435i 예정). 설치하면 시리얼을 채우고 주석을 푼다. 카메라가 둘 이상이면
   # serial 을 비울 수 없다 (비우면 먼저 잡히는 카메라, 곧 손목 카메라를 열 수 있다)

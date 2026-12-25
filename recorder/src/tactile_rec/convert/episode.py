@@ -30,9 +30,10 @@ class Converted:
     arrays: dict[str, np.ndarray]  # feature key -> (T, D) float32
     names: dict[str, list[str]]  # feature key -> D element names
     frames: dict[str, np.ndarray]  # camera -> (T,) index of the stored frame for each step
-    image_shapes: dict[str, tuple[int, int, int]]  # camera -> upright (H, W, 3)
+    image_shapes: dict[str, tuple[int, int, int]]  # camera -> upright (and cropped) (H, W, 3)
     rotations: dict[str, int]
     report: dict[str, Any] = field(default_factory=dict)
+    crops: dict[str, dict[str, int] | None] = field(default_factory=dict)
 
     @property
     def steps(self) -> int:
@@ -203,14 +204,17 @@ def _convert(episode: Episode, cfg: DatasetConfig) -> Converted:
     frames: dict[str, np.ndarray] = {}
     shapes: dict[str, tuple[int, int, int]] = {}
     rotations: dict[str, int] = {}
+    crops: dict[str, dict[str, int] | None] = {}
     reuse: dict[str, int] = {}
     for camera in cameras:
         rows = camera.pick(grid)
         frames[camera.name] = rows
         cam_meta = camera.spec["meta"]
         rotations[camera.name] = int(cam_meta["rotation_deg"])
+        crop = features.resolve_crop(camera.name, cam_meta, cfg.crop)
+        crops[camera.name] = crop
         shapes[camera.name] = features.oriented_shape(
-            int(cam_meta["height"]), int(cam_meta["width"]), rotations[camera.name]
+            int(cam_meta["height"]), int(cam_meta["width"]), rotations[camera.name], crop
         )
         reuse[camera.name] = int((np.diff(rows) == 0).sum())
 
@@ -253,4 +257,4 @@ def _convert(episode: Episode, cfg: DatasetConfig) -> Converted:
         "problems": problems,
         "ok": not problems,
     }
-    return Converted(grid, arrays, names, frames, shapes, rotations, report)
+    return Converted(grid, arrays, names, frames, shapes, rotations, report, crops)

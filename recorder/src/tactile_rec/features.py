@@ -6,6 +6,9 @@ units, joint order, image rotation and tactile ordering are decided here and now
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from typing import Any
+
 import cv2
 import numpy as np
 
@@ -72,9 +75,62 @@ def tactile_names(order: tuple[str, ...], points: dict[str, int]) -> tuple[list[
     return resultant, distributed
 
 
+_CROP_KEYS = frozenset(("x", "y", "width", "height"))
+
+
+def normalize_crop(
+    crop: Mapping[str, Any] | None,
+    height: int | None = None,
+    width: int | None = None,
+) -> dict[str, int] | None:
+    """Validate and copy a post-rotation crop `{x, y, width, height}` (pixels).
+
+    When `height` and `width` (the upright frame dimensions) are given, checks that the crop
+    fits inside the frame. Returns None when `crop` is None.
+    """
+    if crop is None:
+        return None
+    if not isinstance(crop, Mapping):
+        raise ValueError("crop must be a mapping {x, y, width, height}")
+    keys = set(crop)
+    if keys != _CROP_KEYS:
+        raise ValueError(
+            f"crop must have keys {sorted(_CROP_KEYS)}, got {sorted(keys)}"
+        )
+    out: dict[str, int] = {}
+    for key in ("x", "y", "width", "height"):
+        value = crop[key]
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise ValueError(f"crop.{key} must be an integer, got {value!r}")
+        out[key] = value
+    if out["x"] < 0 or out["y"] < 0:
+        raise ValueError(f"crop x and y must be >= 0, got x={out['x']}, y={out['y']}")
+    if out["width"] <= 0 or out["height"] <= 0:
+        raise ValueError(
+            f"crop width and height must be > 0, got {out['width']}x{out['height']}"
+        )
+    if height is not None and width is not None:
+        if out["x"] + out["width"] > width or out["y"] + out["height"] > height:
+            raise ValueError(
+                f"crop {out['x']}..{out['x'] + out['width']} x "
+                f"{out['y']}..{out['y'] + out['height']} exceeds upright frame {width}x{height}"
+            )
+    return out
+
+
+def resolve_crop(
+    camera: str,
+    meta: Mapping[str, Any],
+    overrides: Mapping[str, Mapping[str, Any] | None] | None = None,
+) -> dict[str, int] | None:
+    """Effective post-rotation crop for `camera`: dataset override if present, else stream meta."""
+    if overrides is not None and camera in overrides:
+        return normalize_crop(overrides[camera])
+    return normalize_crop(meta.get("crop"))
+
+
 def rotate_bgr(image_bgr: np.ndarray, rotation_deg: int) -> np.ndarray:
-    """Stored camera frame (BGR, as captured) -> upright BGR. The only place rotation happens:
-    the dataset, the live observation and the UI preview all go through here.
+    """Stored camera frame (BGR, as captured) -> upright BGR.
 
     rotation_deg is the clockwise rotation that makes the stored frame upright.
     """
@@ -85,10 +141,47 @@ def rotate_bgr(image_bgr: np.ndarray, rotation_deg: int) -> np.ndarray:
     return image_bgr
 
 
-def orient_image(image_bgr: np.ndarray, rotation_deg: int) -> np.ndarray:
-    """Stored camera frame (BGR, as captured) -> upright RGB."""
-    return cv2.cvtColor(rotate_bgr(image_bgr, rotation_deg), cv2.COLOR_BGR2RGB)
+def crop_image(image: np.ndarray, crop: Mapping[str, int] | None) -> np.ndarray:
+    """Crop an already-upright image `(H, W, ...)` using `{x, y, width, height}`."""
+    if crop is None:
+        return image
+    norm = normalize_crop(crop, int(image.shape[0]), int(image.shape[1]))
+    assert norm is not None
+    y, x, h, w = norm["y"], norm["x"], norm["height"], norm["width"]
+    return image[y : y + h, x : x + w]
 
 
-def oriented_shape(height: int, width: int, rotation_deg: int) -> tuple[int, int, int]:
-    return (width, height, 3) if rotation_deg in (90, 270) else (height, width, 3)
+def transform_bgr(
+    image_bgr: np.ndarray,
+    rotation_deg: int,
+    crop: Mapping[str, int] | None = None,
+) -> np.ndarray:
+    """Stored camera frame (BGR, as captured) -> upright (and optionally cropped) BGR.
+
+    The only place rotation and crop happen: the dataset, the live observation and the UI
+    preview all go through here.
+    """
+    return crop_image(rotate_bgr(image_bgr, rotation_deg), crop)
+
+
+def orient_image(
+    image_bgr: np.ndarray,
+    rotation_deg: int,
+    crop: Mapping[str, int] | None = None,
+) -> np.ndarray:
+    """Stored camera frame (BGR, as captured) -> upright (and optionally cropped) RGB."""
+    return cv2.cvtColor(transform_bgr(image_bgr, rotation_deg, crop), cv2.COLOR_BGR2RGB)
+
+
+def oriented_shape(
+    height: int,
+    width: int,
+    rotation_deg: int,
+    crop: Mapping[str, int] | None = None,
+) -> tuple[int, int, int]:
+    upright_h, upright_w = (width, height) if rotation_deg in (90, 270) else (height, width)
+    if crop is not None:
+        norm = normalize_crop(crop, upright_h, upright_w)
+        assert norm is not None
+        return (norm["height"], norm["width"], 3)
+    return (upright_h, upright_w, 3)

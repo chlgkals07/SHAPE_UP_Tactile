@@ -43,10 +43,12 @@ class NotReady(RuntimeError):
 
 def synthetic_request(cfg: RunnerConfig, hub: Hub) -> dict:
     images = {}
+    dataset_crop = hub.config.dataset.crop
     for name in cfg.cameras:
         meta = hub.streams[name].spec.meta
+        crop = features.resolve_crop(name, meta, dataset_crop)
         shape = features.oriented_shape(int(meta["height"]), int(meta["width"]),
-                                        int(meta["rotation_deg"]))
+                                        int(meta["rotation_deg"]), crop)
         images[name] = np.zeros(shape, dtype=np.uint8)
     return {"state": np.zeros(ACTION_DIM, dtype=np.float32), "images": images,
             "prompt": cfg.prompt}

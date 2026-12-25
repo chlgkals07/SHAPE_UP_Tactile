@@ -45,10 +45,11 @@ def log_episode(rr: Any, episode: Episode, image_stride: int = 1) -> dict[str, i
         count = 0
         if spec["kind"] == KIND_VIDEO:
             rotation = int(spec["meta"].get("rotation_deg", 0))
+            crop = features.resolve_crop(name, spec["meta"])
             for index in range(0, seconds.size, image_stride):
                 _set_time(rr, float(seconds[index]))
                 rr.log(f"camera/{name}", rr.Image(
-                    features.orient_image(episode.frame(name, index), rotation)
+                    features.orient_image(episode.frame(name, index), rotation, crop)
                 ))
                 count += 1
         elif "payload" in data:

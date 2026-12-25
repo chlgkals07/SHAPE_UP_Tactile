@@ -20,7 +20,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from tactile_rec import live
+from tactile_rec import features, live
 from tactile_rec.config import LABEL_PATTERN
 from tactile_rec.hub import Hub
 from tactile_rec.record import recover
@@ -116,12 +116,17 @@ def describe(hub: Hub) -> dict[str, Any]:
         if stream.spec.kind == KIND_VIDEO:
             meta = stream.spec.meta
             rotation = int(meta.get("rotation_deg", 0))
-            width, height = int(meta.get("width", 4)), int(meta.get("height", 3))
-            if rotation in (90, 270):
-                width, height = height, width
-            # width / height of the upright picture, so the page can size the tile to fit it
-            cameras.append({"name": name, "rotation_deg": rotation, "width": width,
-                            "height": height})
+            crop = features.resolve_crop(name, meta, hub.config.dataset.crop)
+            height, width, _ = features.oriented_shape(
+                int(meta.get("height", 3)), int(meta.get("width", 4)), rotation, crop
+            )
+            # width / height of the upright (and cropped) picture, so the page can size the tile
+            cam_info: dict[str, Any] = {
+                "name": name, "rotation_deg": rotation, "width": width, "height": height,
+            }
+            if crop is not None:
+                cam_info["crop"] = crop
+            cameras.append(cam_info)
     for stream in hub.tactile_streams().values():
         for module in (stream.spec.meta.get("layout") or {}).get("modules", []):
             tactile[module["place"]] = {

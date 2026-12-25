@@ -45,6 +45,7 @@ class RealSenseStream(ThreadedStream):
             specs.camera_spec(
                 name, self.width, self.height, float(self.fps),
                 int(cfg["rotation_deg"]), bool(cfg["required"]),
+                crop=cfg.get("crop"),
             ),
             clock,
         )
