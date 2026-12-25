@@ -44,10 +44,11 @@ def build_parser() -> argparse.ArgumentParser:
              "checked in simulation only)",
     )
     parser.add_argument(
-        "--grasp", choices=("free", "power", "synergy"), default="free",
+        "--grasp", choices=("free", "power", "synergy", "primitives"), default="free",
         help="guide a closing hand into an opposed whole-hand grasp (needs --thumb tactile; a tripod "
-             "pinch is lost in both). power: hand-made rules. synergy: finger ratios searched for the "
-             "tactile sensors. Checked in simulation only",
+             "pinch is lost in power and synergy). power: hand-made rules. synergy: finger ratios searched "
+             "for the tactile sensors. primitives: index and middle pinch, tripod and wrap, each "
+             "closed by one number. Checked in simulation only",
     )
     parser.add_argument("--glove-side", default="Right", help="Manus glove side to follow")
     parser.add_argument("--rate", type=float, default=50.0, help="control loop Hz (10-200)")
@@ -126,6 +127,10 @@ def build_retargeter(
             from leap_teleop.retarget.tactile_synergy import TactileSynergyRetargeter
 
             return TactileSynergyRetargeter(args.manus, calibration, fist_pose, chain)
+        if args.grasp == "primitives":
+            from leap_teleop.retarget.hand_primitives import HandPrimitivesRetargeter
+
+            return HandPrimitivesRetargeter(args.manus, calibration, fist_pose, chain)
         return ThumbTactileRetargeter(
             args.manus, calibration, fist_pose, chain, ThumbTactileConfig(unbend=True))
     return ManusLeapRetargeter(args.manus, calibration, fist_pose, chain, args.thumb)

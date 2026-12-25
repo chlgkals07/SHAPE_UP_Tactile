@@ -137,7 +137,7 @@ def make_retargeter(method: str, cfg, calibration, fist_pose, chain, hand_chain=
 
         pick = lambda prefix: [c.removeprefix(prefix) for c in changes if c.startswith(prefix)]  # noqa: E731
         return HandPrimitivesRetargeter(cfg, calibration, fist_pose, chain, with_changes(ThumbTactileConfig(unbend=True), thumb),
-                                        with_changes(SynergyConfig(), pick("syn.")), with_changes(PrimitivesConfig(), pick("prim.")))
+                                        with_changes(SynergyConfig(finger_free=0.0), pick("syn.")), with_changes(PrimitivesConfig(), pick("prim.")))
     if method == "vector":  # DexPilot-style vectors between the sensor faces, all 16 joints
         from leap_teleop.retarget.vector_pads import VectorPadsConfig, VectorPadsRetargeter
 

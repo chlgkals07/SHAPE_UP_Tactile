@@ -10,7 +10,7 @@ fingers that take part:
     M  middle pinch     R    ring pinch (thumb IK)    MR   the wrap with a free index finger
 
 A softmax over closing and thumb-finger distances gives one weight per motion (``modes``; fitted on labelled
-takes with 5 deg of glove error added, sim/hand_modes.py). The motions are blended with these weights, and a
+takes with 5 deg of glove error, also half closed, sim/hand_modes.py). The motions are blended with these weights, and a
 motion already under way gets a bonus, so a hand between two of them does not flicker.
 
   I, M, IM  a path found in simulation (sim/pinch_paths.py, sim/pinch_search.py) as a function of one number,
@@ -19,7 +19,7 @@ motion already under way gets a bonus, so a hand between two of them does not fl
 
 Freedom that stays: a finger that takes no part follows the operator, minus the part idle fingers move
 anyway (``idle``); in a wrap the side angles stay and each finger may keep ``finger_free`` of its own
-deviation. The gates fade everything out when the thumb is far (pinch) or the hand is open (wrap), and the
+deviation (0 by default: the fewer free joints, the more sensors in simulation). The gates fade everything out when the thumb is far (pinch) or the hand is open (wrap), and the
 operator's hand is followed as before. No solver of its own and nothing about the object.
 """
 
@@ -52,7 +52,8 @@ def mode_features(closing: np.ndarray, distance_mm: np.ndarray) -> np.ndarray:
 class PrimitivesConfig:
     file: str = str(DATA)
     sharp: float = 2.0  # exponent on the mode probabilities: the leading motion takes over
-    stay: float = 2.0  # logit bonus of the motion under way
+    stay: float = 2.0  # logit bonus of the motion under way ...
+    closed: float = 0.5  # ... once the most closed finger is closed this far (0 open, 1 fist)
     settle_s: float = 0.08  # the weights move with this time constant
     near_mm: tuple[float, float] = (45.0, 80.0)  # operator's thumb-finger distance: pinch path .. none
     idle: tuple[float, float] = (0.25, 0.6)  # closing of an idle finger: ignored .. followed fully
@@ -63,7 +64,7 @@ class PrimitivesConfig:
 class HandPrimitivesRetargeter(TactileSynergyRetargeter):
     def __init__(self, cfg, calibration, fist_pose, chain, options: ThumbTactileConfig | None = None,
                  synergy: SynergyConfig | None = None, primitives: PrimitivesConfig | None = None) -> None:
-        super().__init__(cfg, calibration, fist_pose, chain, options, synergy)
+        super().__init__(cfg, calibration, fist_pose, chain, options, synergy or SynergyConfig(finger_free=0.0))
         self._prim = c = primitives or PrimitivesConfig()
         with np.load(c.file) as f:
             self._opening = np.array(f["opening_mm"])
@@ -96,14 +97,15 @@ class HandPrimitivesRetargeter(TactileSynergyRetargeter):
         return np.clip(c, 0.0, 1.2), d
 
     def modes(self, closing: np.ndarray, distance: np.ndarray) -> np.ndarray:
-        """One weight per motion, sum 1. Remembers the motion under way while the hand is guided."""
-        started = self.last_guide_weight > 0.5
+        """One weight per motion, sum 1. Once a finger is well closed the motion under way is held on to;
+        before that the hand is still choosing."""
+        started = self.last_guide_weight > 0.5 and float(closing.max()) > self._prim.closed
         logit = self._prim.sharp * (mode_features(closing, distance) @ self._weights)
         if started:
             logit = logit + self._prim.stay * self._modes
         now = np.exp(logit - logit.max())
         now /= now.sum()
-        if started and self._prim.settle_s > 0.0:
+        if self.last_guide_weight > 0.0 and self._prim.settle_s > 0.0:
             now = self._modes + (1.0 - np.exp(-self._tick / self._prim.settle_s)) * (now - self._modes)
         self._modes = now
         return now
