@@ -59,15 +59,14 @@ streams:
     rotation_deg: 90         # 손 옆에 달려 있어서. 방향이 반대면 270 (확인 필요)
     crop: {x: 0, y: 184, width: 240, height: 240}  # 회전 후 정립 프레임(424x240) 기준 상단 가림 제거 → 240x240
     exposure_us: 0           # 0 = 자동 노출. 고정하려면 마이크로초 값
-  # 외부 고정 카메라 (D435i 예정). 설치하면 시리얼을 채우고 주석을 푼다. 카메라가 둘 이상이면
-  # serial 을 비울 수 없다 (비우면 먼저 잡히는 카메라, 곧 손목 카메라를 열 수 있다)
-  # cam_ext:
-  #   type: realsense
-  #   serial: "<시리얼>"
-  #   width: 640
-  #   height: 480
-  #   fps: 30
-  #   required: false        # 없어도 녹화가 시작된다
+  # 외부 고정 카메라 (D435i, 3인칭). 카메라가 둘 이상이면 serial 을 비울 수 없다 (비우면 먼저 잡히는
+  # 카메라, 곧 손목 카메라를 열 수 있다). 학습 데이터와 실행 때의 위치가 같아야 하니 단단히 고정한다
+  cam_ext:
+    type: realsense
+    serial: "<시리얼>"        # 확인 필요: rs-enumerate-devices -s
+    width: 640
+    height: 480
+    fps: 30
 
 dataset:
   fps: 30
@@ -78,7 +77,7 @@ dataset:
   tactile_order: [thumb_tip, thumb_pad, index_tip, index_pad, middle_tip, middle_pad, ring_tip, ring_pad]
   tactile_hr: 3              # 데이터셋 한 스텝에 묶어 넣는 고주파 촉각 샘플 수 (90 Hz / 30 fps)
   tactile_hr_distributed: false
-  cameras: [cam_wrist]       # 외부 카메라를 달면 cam_ext 추가
+  cameras: [cam_wrist, cam_ext]  # 모델 입력. 순서까지 정책 manifest 와 같아야 한다
   max_staleness_ms: 150
   time: {hand: src, tactile_a: respread}
   latency_ms: {}             # 톡 치기 실측 뒤에 채운다. 예: {cam_wrist: 35}

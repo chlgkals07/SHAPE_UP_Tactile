@@ -7,8 +7,10 @@ from dataclasses import dataclass, field
 import cv2
 import numpy as np
 from tactile_rec import features
+from tactile_rec.config import Config
 from tactile_rec.convert import align
 from tactile_rec.hub import Hub
+from tactile_rec.tactile import TactileLayout, decode_payload, to_newtons
 from tactile_rec.types import NO_TIME, SRC_NONE, Sample
 
 MS = 1_000_000
@@ -28,6 +30,7 @@ class AlignedObs:
     picks: dict[str, Pick]
     state: np.ndarray | None
     images: dict[str, np.ndarray]
+    tactile: dict[str, np.ndarray] = field(default_factory=dict)
     problems: list[str] = field(default_factory=list)
 
     @property
@@ -43,13 +46,21 @@ def any_sample(sample: Sample) -> bool:
     return True
 
 
+def tactile_boards(rig: Config, places: Iterable[str]) -> tuple[str, ...]:
+    wanted = set(places)
+    return tuple(name for name in rig.dataset.tactile
+                 if wanted & set(rig.streams[name]["places"].values()))
+
+
 class ObsAligner:
     def __init__(self, hub: Hub, cameras: Iterable[str], max_age_ms: dict[str, float],
-                 max_skew_ms: float):
+                 max_skew_ms: float, taxels: dict[str, int] | None = None):
         dataset = hub.config.dataset
         self.hub = hub
         self.arm, self.hand, self.arm_dof = dataset.arm_state, dataset.hand, dataset.arm_dof
         self.cameras = tuple(cameras)
+        self.taxels = dict(taxels or {})
+        self.boards = tactile_boards(hub.config, self.taxels)
         self.max_age_ns = {name: int(ms * MS) for name, ms in max_age_ms.items()}
         self.max_skew_ns = int(max_skew_ms * MS)
         self.mode = {name: dataset.time.get(name, align.TIME_RECV) for name in self.streams}
@@ -66,7 +77,7 @@ class ObsAligner:
 
     @property
     def streams(self) -> tuple[str, ...]:
-        return (self.arm, self.hand, *self.cameras)
+        return (self.arm, self.hand, *self.boards, *self.cameras)
 
     def align(self, t_obs_ns: int) -> AlignedObs:
         usable = {self.hand: has_hand_feedback}
@@ -82,6 +93,10 @@ class ObsAligner:
             if age_ns > limit_ns:
                 problems.append(f"{name}: {age_ns / MS:.0f} ms old (limit {limit_ns / MS:.0f})")
         problems += self.skew_problems([pick for _, pick in chosen.values()])
+        tactile = self.tactile(chosen)
+        problems += [f"tactile {place}: {forces.shape[0]} taxels, manifest {self.taxels[place]}"
+                     for place, forces in tactile.items()
+                     if forces.shape[0] != self.taxels[place]]
         return AlignedObs(
             obs_id=next(self._ids),
             t_obs_ns=t_obs_ns,
@@ -89,6 +104,7 @@ class ObsAligner:
             state=self.state(chosen),
             images={name: self.image(name, chosen[name][0]) for name in self.cameras
                     if name in chosen},
+            tactile=tactile,
             problems=problems,
         )
 
@@ -131,6 +147,17 @@ class ObsAligner:
         arm, hand = chosen[self.arm][0], chosen[self.hand][0]
         return features.joint_vector(arm.data["pos"], hand.data["pos"], self.arm_dof)
 
+    def tactile(self, chosen: dict[str, tuple[Sample, Pick]]) -> dict[str, np.ndarray]:
+        forces = {}
+        for name in self.boards:
+            if name not in chosen:
+                continue
+            layout = TactileLayout.from_json(self.hub.streams[name].spec.meta["layout"])
+            decoded = decode_payload(chosen[name][0].data["payload"], layout)
+            forces.update({place: to_newtons(module["distributed"][0])
+                           for place, module in decoded.items() if place in self.taxels})
+        return forces
+
     def image(self, name: str, sample: Sample) -> np.ndarray:
         ok, encoded = cv2.imencode(".jpg", sample.data["image"], self.jpeg)
         if not ok:
@@ -140,4 +167,7 @@ class ObsAligner:
 
 
 def to_request(obs: AlignedObs, prompt: str) -> dict:
-    return {"state": obs.state, "images": dict(obs.images), "prompt": prompt}
+    request = {"state": obs.state, "images": dict(obs.images), "prompt": prompt}
+    if obs.tactile:
+        request["tactile"] = dict(obs.tactile)
+    return request

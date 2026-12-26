@@ -1,5 +1,7 @@
 # GPU 서버 작업 인수인계: openpi-RLT 에 OMY + LEAP 정책 추가 (2026-11-21)
 
+> 2026-12-24: 모델 서버는 openpi-RLT 대신 원본 openpi 를 쓰는 [SHAPE_UP_Policy](https://github.com/sehwa118/SHAPE_UP_Policy) 로 옮겼다. 지금 규격은 [policy-contract.md](../policy-contract.md) 를 본다. 아래는 당시 기록이다.
+
 이 문서는 GPU 서버에서 openpi-RLT 작업을 시작할 때 읽는 배경이다. User PC 쪽(정책 실행기)은 끝났고, 서버 쪽에 우리 rig 용 정책 config 를 만드는 것이 남았다.
 
 ## 1. 배경

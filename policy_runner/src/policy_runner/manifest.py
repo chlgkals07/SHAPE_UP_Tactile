@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import dataclasses
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -21,6 +21,7 @@ class Manifest:
     hand_action: str
     checkpoint: str
     norm_stats_id: str
+    tactile: dict[str, int] = field(default_factory=dict)
 
     @classmethod
     def load(cls, path: str | Path) -> Manifest:
@@ -29,15 +30,19 @@ class Manifest:
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> Manifest:
         names = {f.name for f in dataclasses.fields(cls)}
-        missing = sorted(names - set(raw))
+        missing = sorted(names - {"tactile"} - set(raw))
         unknown = sorted(set(raw) - names)
         if missing or unknown:
             raise ValueError(f"manifest: missing {missing}, unknown {unknown}")
         return cls(**{**raw, "joint_names": list(raw["joint_names"]),
-                      "cameras": list(raw["cameras"])})
+                      "cameras": list(raw["cameras"]),
+                      "tactile": dict(raw.get("tactile") or {})})
 
     def to_dict(self) -> dict[str, Any]:
-        return dataclasses.asdict(self)
+        out = dataclasses.asdict(self)
+        if not self.tactile:
+            del out["tactile"]
+        return out
 
     def mismatches(self, hub: Hub) -> list[str]:
         dataset = hub.config.dataset

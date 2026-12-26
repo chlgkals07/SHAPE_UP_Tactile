@@ -9,6 +9,7 @@ Two outputs:
 
 from __future__ import annotations
 
+import copy
 import dataclasses
 import json
 import shutil
@@ -116,7 +117,10 @@ class LeRobotV21Writer:
         if self.dataset is None:
             self.features = wanted
             extra = {"image_writer_threads": 4} if converted.frames else {}
-            self.dataset = self._cls.create(features=wanted, **self._args, **extra)
+            # A copy: with videos, lerobot adds codec info to the dict it is given.
+            self.dataset = self._cls.create(
+                features=copy.deepcopy(wanted), **self._args, **extra
+            )
         elif wanted != self.features:
             changed = sorted(k for k in set(wanted) | set(self.features)
                              if wanted.get(k) != self.features.get(k))

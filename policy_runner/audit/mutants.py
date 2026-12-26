@@ -46,6 +46,13 @@ MUTANTS = {
         ("            if self.state not in (RUNNING, HOLD):\n",
          "            if self.state == FAULT:\n"),
     ]),
+    "M13": ("align_obs.py", [
+        ("to_newtons(module[\"distributed\"][0])", "module[\"distributed\"][0].astype(np.float32)"),
+    ]),
+    "M14": ("align_obs.py", [
+        ("return (self.arm, self.hand, *self.boards, *self.cameras)",
+         "return (*self.boards, self.arm, self.hand, *self.cameras)[len(self.boards):]"),
+    ]),
 }
 
 

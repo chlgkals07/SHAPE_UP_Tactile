@@ -132,7 +132,7 @@ def build_driver(args: argparse.Namespace) -> HandDriver:
     if args.dry_run:
         from leap_teleop.hand.dry_run import LogDriver
 
-        return LogDriver()
+        return LogDriver(echo_feedback=args.source == "policy")
     from leap_teleop.hand.leap_driver import LeapHandDriver
     from leap_teleop.hand.leap_v1 import LeapHandHardwareController
 
