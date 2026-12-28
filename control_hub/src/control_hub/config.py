@@ -42,6 +42,7 @@ class Flag:
     label: str
     arg: str
     default: bool = False
+    group: str = ""  # flags with the same group are either-or; the text is the menu's label
 
 
 @dataclass(frozen=True)
@@ -83,6 +84,7 @@ class Process:
     help: str = ""
     hints: tuple[Hint, ...] = ()
     page: str = ""  # also shown in the strip above this framed page
+    not_while_recording: bool = False  # moves the arm: refused while the recorder records
 
 
 @dataclass(frozen=True)
@@ -263,7 +265,7 @@ class _Sub:
 PROCESS_KEYS = {
     "title", "group", "kind", "host", "env", "cmd", "flags", "requires", "conflicts", "ready",
     "confirm_start", "confirm_stop", "input", "stop_grace_s", "help", "hints",
-    "page",
+    "page", "not_while_recording",
 }
 TOP_KEYS = {
     "repo", "hosts", "envs", "processes", "checks", "profiles", "devices", "hints", "ui", "tmux",
@@ -292,14 +294,17 @@ def _process(pid: str, raw: Any, hosts: dict[str, Host], envs: dict[str, Any]) -
     for i, item in enumerate(raw.get("flags") or []):
         fwhere = f"{where}.flags[{i}]"
         item = _mapping(item, fwhere)
-        _known_keys(item, {"id", "label", "arg", "default"}, fwhere)
+        _known_keys(item, {"id", "label", "arg", "default", "group"}, fwhere)
         for key in ("id", "arg"):
             if not isinstance(item.get(key), str):
                 raise _fail(fwhere, f"{key} 가 없습니다")
         _check_id(item["id"], fwhere)
         flags.append(Flag(item["id"], str(item.get("label", item["id"])), item["arg"],
-                          bool(item.get("default", False))))
+                          bool(item.get("default", False)), str(item.get("group", ""))))
     flag_ids = {f.id for f in flags}
+    for group in {f.group for f in flags if f.group}:
+        if sum(f.default for f in flags if f.group == group) != 1:
+            raise _fail(f"{where}.flags", f"'{group}' 묶음에는 default: true 가 하나 있어야 합니다")
 
     ready = None
     if raw.get("ready") is not None:
@@ -336,7 +341,7 @@ def _process(pid: str, raw: Any, hosts: dict[str, Host], envs: dict[str, Any]) -
         ready=ready, confirm_start=confirm_start, confirm_stop=confirm_stop,
         input=bool(raw.get("input", False)), stop_grace_s=grace,
         help=str(raw.get("help", "")).strip(), hints=_hints(raw.get("hints"), f"{where}.hints"),
-        page=page,
+        page=page, not_while_recording=bool(raw.get("not_while_recording", False)),
     )
 
 

@@ -70,7 +70,9 @@ processes:
       echo "[leap] feedback read failed: feedback sync read failed for ID None: no status packet";
       done #
     flags:
-      - {id: dry_run, label: "dry-run (LEAP 을 건드리지 않고 로그만)", arg: --dry-run, default: true}
+      - {id: dry_run, label: "dry-run (LEAP 을 건드리지 않고 로그만)", arg: --dry-run, default: false}
+      - {id: thumb_ik, group: 엄지 리타게팅, label: IK, arg: "--thumb ik", default: true}
+      - {id: affine, group: 엄지 리타게팅, label: affine, arg: "--thumb affine"}
     requires: [manus]
     ready: {log: "\\[teleop\\] live"}
     confirm_start:

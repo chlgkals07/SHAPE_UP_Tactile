@@ -220,3 +220,83 @@ def test_supervisor_kill_remote_process_triggers_refresh(remote_cfg, tmux):
     sup.start("far")
     sup.kill("far")
     assert watcher.refreshes == 1
+
+
+def left_over(remote_cfg, tmux, conflicts=False):
+    host = FakeHost()
+    host.running["far"] = [[4242, "ros2 launch x y"]]
+    watcher = RemoteWatcher(remote_cfg, runner=host)
+    sup = Supervisor(remote_cfg, tmux, remote=watcher)
+    watcher.check("robot_container")
+    return host, watcher, sup
+
+
+def test_a_look_that_failed_does_not_forget_what_is_still_running(remote_cfg, tmux):
+    host, watcher, sup = left_over(remote_cfg, tmux)
+    host.down = True
+    watcher.check("robot_container")
+    assert watcher.report("robot_container").error
+    assert sup.status()["far"]["remote_left"] and sup.status()["far"]["blockers"]
+    watcher._should_probe = lambda _host: False  # one lost ping
+    watcher.check("robot_container")
+    with pytest.raises(HubError, match="Robot PC"):
+        sup.start("far")
+
+
+def test_a_left_over_process_also_blocks_the_ones_it_conflicts_with(remote_cfg, config_path, tmux):
+    text = config_path.read_text(encoding="utf-8")
+    near = "    title: 가까이\n"
+    config_path.write_text(text.replace(near, near + "    conflicts: [far]\n"), encoding="utf-8")
+    _, _, sup = left_over(load_config(config_path), tmux)
+    with pytest.raises(HubError, match="멀리"):
+        sup.start("near")
+
+
+def test_after_a_cut_link_nothing_starts_until_the_host_answered(remote_cfg, tmux):
+    host = FakeHost()
+    watcher = RemoteWatcher(remote_cfg, runner=host)
+    sup = Supervisor(remote_cfg, tmux, remote=watcher)
+    sup.start("far")
+    sup.kill("far")
+    host.down = True
+    watcher.check("robot_container")
+    with pytest.raises(HubError, match="남았는지 확인"):
+        sup.start("far")
+    sup.clear("far")  # a person looked at the robot PC
+    assert not sup.status()["far"]["blockers"]
+    sup._unconfirmed.add("far")
+    host.down = False
+    time.sleep(1.1)
+    watcher.check("robot_container")
+    assert not sup.status()["far"]["blockers"]
+
+
+@pytest.mark.parametrize("answer", ["", "[]", "Welcome"])
+def test_a_strange_answer_is_an_error_and_the_watcher_lives_on(remote_cfg, answer):
+    with pytest.raises(ValueError):
+        run_probe(["echo", answer], ["x"])
+    watcher = RemoteWatcher(remote_cfg, interval_s=0.05,
+                            runner=lambda argv, *_: run_probe(["echo", answer], ["x"]))
+    watcher.start()
+    try:
+        wait_for(lambda: watcher.report("robot_container"), what="report")
+        time.sleep(0.2)
+        assert watcher._thread.is_alive() and watcher.report("robot_container").error
+    finally:
+        watcher.stop()
+
+
+def test_no_start_while_a_remote_stop_is_on_its_way(remote_cfg, tmux):
+    host, watcher, sup = left_over(remote_cfg, tmux)
+    refused = []
+    real = watcher.signal
+
+    def signal(*args):
+        with pytest.raises(HubError, match="끄는 중") as error:
+            sup.start("far")
+        refused.append(error)
+        return real(*args)
+
+    watcher.signal = signal
+    sup.remote_stop("far", confirmed=True)
+    assert refused and not sup._signalling

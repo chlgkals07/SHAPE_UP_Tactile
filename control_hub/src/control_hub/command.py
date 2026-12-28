@@ -25,7 +25,7 @@ def script_for(cfg: HubConfig, proc: Process, flags: Iterable[str] = ()) -> str:
     chosen = set(flags)
     command = proc.cmd
     for flag in proc.flags:  # config order, not click order
-        if flag.id in chosen:
+        if flag.id in chosen and flag.arg:
             command += " " + flag.arg
     lines = list(cfg.envs.get(proc.env, ())) if proc.env else []
     return " && ".join([*lines, command])

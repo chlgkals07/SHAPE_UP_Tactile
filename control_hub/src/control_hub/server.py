@@ -8,11 +8,15 @@ There is no login. Bind to 127.0.0.1 unless the lab network is trusted.
 
 from __future__ import annotations
 
+import http.client
+import json
 import time
+import urllib.error
+import urllib.request
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, urljoin, urlsplit
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
@@ -90,7 +94,8 @@ def describe(cfg: HubConfig, tmux: Tmux) -> dict[str, Any]:
             "cmd": proc.cmd,
             "ready_check": proc.ready.check if proc.ready is not None else None,
             "full_command": build_command(cfg, proc, [f.id for f in proc.flags if f.default]),
-            "flags": [{"id": f.id, "label": f.label, "arg": f.arg, "default": f.default}
+            "flags": [{"id": f.id, "label": f.label, "arg": f.arg, "default": f.default,
+                       "group": f.group}
                       for f in proc.flags],
             "requires": [{"id": r, "title": _title(cfg, r)} for r in proc.requires],
             "conflicts": [{"id": r, "title": _title(cfg, r)} for r in proc.conflicts],
@@ -123,6 +128,30 @@ def describe(cfg: HubConfig, tmux: Tmux) -> dict[str, Any]:
     }
 
 
+def recording_problem(cfg: HubConfig) -> str | None:
+    """Why the arm must stay still: the recorder is recording, or does not say. None: go ahead.
+
+    A recorder that is off refuses the connection, which is fine. One that is up but does not
+    answer may be in the middle of an episode, so that is a no.
+    """
+    for check in cfg.checks.values():
+        if check.kind != "http" or not check.link or check.page != "rec":
+            continue
+        try:
+            with urllib.request.urlopen(  # noqa: S310 - config URL
+                    urljoin(check.target, "/api/state"), timeout=2.0) as response:
+                state = json.load(response)["recorder"]["state"]
+        except urllib.error.URLError as exc:
+            if isinstance(exc.reason, ConnectionRefusedError):
+                continue
+            return "녹화 중인지 확인하지 못했습니다. 녹화기를 보고 다시 누릅니다"
+        except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError):
+            return "녹화 중인지 확인하지 못했습니다. 녹화기를 보고 다시 누릅니다"
+        if state == "recording":
+            return "녹화 중에는 팔을 움직이지 않습니다. 녹화를 먼저 정지합니다"
+    return None
+
+
 def create_app(config_path: Path | str, tmux: Tmux | None = None,
                background: bool = True) -> FastAPI:
     """``background=False`` (tests) starts neither the checks nor the watcher thread."""
@@ -147,7 +176,8 @@ def create_app(config_path: Path | str, tmux: Tmux | None = None,
         return True
 
     remote = RemoteWatcher(cfg, should_probe=_host_reachable)
-    supervisor = Supervisor(cfg, tmux, runner.results, remote)
+    supervisor = Supervisor(cfg, tmux, runner.results, remote,
+                            lambda: recording_problem(hub["cfg"]))
     session = SessionLog(cfg.session_dir, cfg.keep_sessions)
     incidents = Incidents(session, supervisor.log_path)
     watcher = Watcher(cfg, supervisor, runner, session, incidents)

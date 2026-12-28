@@ -193,8 +193,10 @@ class CheckRunner:
 
     def reload(self, cfg: HubConfig) -> None:
         with self._lock:
+            # a check that now looks at something else must not keep its old answer
+            self._results = {k: v for k, v in self._results.items()
+                             if k in cfg.checks and cfg.checks[k] == self._cfg.checks.get(k)}
             self._cfg = cfg
-            self._results = {k: v for k, v in self._results.items() if k in cfg.checks}
             self._ssh_next_at.clear()
             self._ssh_failures.clear()
 
@@ -217,7 +219,8 @@ class CheckRunner:
                     strict=True,
                 ))
             with self._lock:
-                self._results.update({k: v for k, v in done.items() if k in self._cfg.checks})
+                self._results.update({k: v for k, v in done.items()
+                                      if self._cfg.checks.get(k) == cfg.checks[k]})
         if not ssh_checks:
             return
         with self._lock:
@@ -263,7 +266,7 @@ class CheckRunner:
         finished = self._now()
         with self._lock:
             for cid, res in done_ssh.items():
-                if cid not in self._cfg.checks:
+                if self._cfg.checks.get(cid) != cfg.checks[cid]:
                     continue
                 self._results[cid] = res
                 if res.ok:
@@ -284,7 +287,10 @@ class CheckRunner:
 
         def loop() -> None:
             while not self._stop.is_set():
-                self.run_once()
+                try:
+                    self.run_once()
+                except Exception as exc:  # noqa: BLE001 - keep checking; say what broke
+                    print(f"[control-hub] checks: {type(exc).__name__}: {exc}", flush=True)
                 self._stop.wait(self._cfg.check_interval_s)
 
         self._thread = threading.Thread(target=loop, name="checks", daemon=True)

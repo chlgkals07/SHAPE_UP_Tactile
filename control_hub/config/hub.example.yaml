@@ -189,6 +189,8 @@ processes:
     host: robot_container
     env: robot_ros
     cmd: ros2 run omy_pose_bringup return_to_pose3
+    page: rec
+    not_while_recording: true
     requires: [zenoh_port]
     conflicts: [pack, unpack]
     ready: {log: "\\[omy_pose_bringup\\] READY: .*returned to pose_3"}
@@ -218,6 +220,7 @@ processes:
     host: robot_container
     env: robot_ros
     cmd: ros2 launch open_manipulator_bringup omy_3m_pack.launch.py
+    not_while_recording: true
     conflicts: [unpack]
     help: |
       home → pack ([0, 0, −150°, −30°, 0, 0], 각 10초). 끝나면 "끄기"로 닫는다.
@@ -234,6 +237,7 @@ processes:
     host: robot_container
     env: robot_ros
     cmd: ros2 launch open_manipulator_bringup omy_3m_unpack.launch.py
+    not_while_recording: true
     help: 접힌 자세에서 home(전부 0)으로 편다. 끝나면 "끄기"로 닫는다.
     confirm_start:
       - 팔 bringup 을 껐다 (동시에 실행하면 안 된다)
@@ -278,15 +282,20 @@ processes:
     env: teleop
     cmd: leap_manus --record-udp
     flags:
-      - {id: dry_run, label: "dry-run (LEAP 을 건드리지 않고 로그만)", arg: --dry-run, default: true}
+      - {id: dry_run, label: "dry-run (LEAP 을 건드리지 않고 로그만)", arg: --dry-run, default: false}
       - {id: publish, label: "ROS 토픽 발행 (/leap/*, rosbag 녹화용)", arg: --publish, default: true}
-      - {id: affine, label: "엄지 affine (진단용)", arg: "--thumb affine", default: false}
+      # 리타게팅 방식 (하나만 고른다). 방식이 늘면 leap_teleop --thumb 에 넣고 여기 한 줄을 더한다
+      - {id: thumb_ik, group: 엄지 리타게팅, label: IK, arg: "--thumb ik", default: true}
+      - {id: affine, group: 엄지 리타게팅, label: affine, arg: "--thumb affine"}
+      # feat/glove-sim-replay 가 합쳐진 뒤에 켠다 (12/24, 시뮬레이션에서만 확인됨)
+      # - {id: thumb_tactile, group: 엄지 리타게팅, label: 촉각 IK, arg: "--thumb tactile"}
     requires: [manus]
     conflicts: [leap_leader, leap_zero]
     ready: {log: "\\[teleop\\] live"}
     help: |
       글러브 → 리타게팅 → LEAP. 엄지 IK 가 기본이고 주먹이 safe-pose 다.
-      처음에는 dry-run 으로 "[teleop] live" 와 값 변화를 본 뒤, dry-run 을 끄고 다시 켠다.
+      켜면 바로 실제 손이 움직인다. 손 없이 값만 보려면 dry-run 을 켠다.
+      리타게팅 방식은 옵션에서 고른다. 바꾸려면 껐다 켠다. 실행 중인 방식은 이름 옆에 나온다.
       --record-udp 로 녹화기에 손 값을 보낸다 (받는 쪽이 없어도 영향 없음).
       manus_leap.yaml 은 시작할 때만 읽는다. 값을 바꾸면 껐다 켠다.
     confirm_start:
@@ -307,7 +316,7 @@ processes:
     env: teleop_zenoh
     cmd: leap_leader
     flags:
-      - {id: dry_run, label: "dry-run (LEAP 을 건드리지 않고 로그만)", arg: --dry-run, default: true}
+      - {id: dry_run, label: "dry-run (LEAP 을 건드리지 않고 로그만)", arg: --dry-run, default: false}
     requires: [zenoh_port]
     conflicts: [leap_zero]
     ready: {log: "\\[teleop\\] live"}
@@ -515,7 +524,7 @@ processes:
     flags:
       - {id: allow_hand, label: "손 UDP 허용 (runner.yaml 이 mode: hand 일 때)", arg: --allow-hand, default: false}
     conflicts: [recorder, recorder_fake, camera_ros, check_hand, check_glove, check_tactile_a,
-                check_tactile_b, check_cam_wrist, check_cam_ext]
+                check_tactile_b, check_cam_wrist, check_cam_ext, tactile_values, tactile_zero]
     ready: {check: policy_ui}
     help: |
       rig 의 팔·손·카메라를 녹화기와 같은 규칙으로 정렬해 정책 서버에 보내고, 받은 chunk 를 30 Hz 로 실행한다.
@@ -543,8 +552,8 @@ processes:
     page: policy
     cmd: python3 -m leap_teleop.cli --source policy --safe-pose fist --release-timeout 5 --record-udp
     flags:
-      - {id: dry_run, label: "dry-run (LEAP 을 건드리지 않고 로그만)", arg: --dry-run, default: true}
-    conflicts: [leap_manus, leap_leader, leap_zero]
+      - {id: dry_run, label: "dry-run (LEAP 을 건드리지 않고 로그만)", arg: --dry-run, default: false}
+    conflicts: [leap_manus, leap_leader, leap_zero, leap_check, leap_torque_test, leap_joint_sweep, leap_fist]
     ready: {log: "\\[teleop\\] waiting"}
     help: |
       정책 실행기가 127.0.0.1:47810 으로 보내는 손 목표(deg)를 그대로 LEAP 에 보낸다. USB 는 이 프로세스만 연다.
@@ -610,6 +619,7 @@ processes:
     kind: tool
     env: recorder
     cmd: tactile-rec tactile tactile_a --config config/rig.yaml
+    conflicts: [tactile_zero, check_tactile_a]     # 같은 직렬 포트
     requires: [paxini_port]
     help: |
       보드가 보고하는 모듈과 rig.yaml places 를 맞춰 보고, 5초간 무부하 값을 낸다. 영점은 건드리지 않는다.
@@ -635,6 +645,7 @@ processes:
     kind: tool
     env: recorder
     cmd: tactile-rec check tactile_a --config config/rig.yaml
+    conflicts: [tactile_zero]
     help: missed 0, meta.layout 의 모듈이 실제 배선과 같아야 한다.
   check_tactile_b:
     title: "스트림 확인: tactile_b"
@@ -744,7 +755,7 @@ profiles:
 
   - id: policy
     title: 모델 실행
-    help: 처음에는 runner.yaml 을 mode dry_run 으로, leap_policy 는 dry-run 으로 켠다.
+    help: 처음에는 runner.yaml 을 mode dry_run 으로, leap_policy 는 dry-run 옵션을 켜고 시작한다.
     steps:
       - {section: 준비}
       - {note: "로봇 전원 ON, LED 흰색, 이더넷 연결"}

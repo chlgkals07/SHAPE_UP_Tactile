@@ -84,6 +84,18 @@ function infoValue(key, value) {
   if (key === "ms") return `${value} ms`;
   return Array.isArray(value) ? value.join(", ") : String(value);
 }
+// What a process runs with: the flags of the live run, otherwise what a start would use.
+function activeFlags(pid) {
+  const st = stateOf(pid);
+  return ALIVE.includes(st.state) && st.flags ? st.flags : chosenFlags(pid);
+}
+function optionTags(pid) {
+  const proc = D.processes[pid];
+  if (!proc) return "";
+  const on = proc.flags.filter((f) => activeFlags(pid).includes(f.id));
+  return on.filter((f) => f.group || f.id === "dry_run").map((f) =>
+    `<span class="tag ${f.group ? "" : "warn"}" title="${esc(f.group || f.label)}">${esc(f.group ? f.label : "dry-run")}</span>`).join("");
+}
 // Explanations stay folded; which ones a person opened is remembered, so the 1 s redraw keeps them.
 const openKeys = (() => { try { return new Set(JSON.parse(localStorage.getItem("hub.open") || "[]")); } catch { return new Set(); } })();
 const openAttr = (key) => (openKeys.has(key) ? "open" : "");
@@ -128,6 +140,7 @@ async function act(fn) {
   tick();
 }
 async function startProcess(pid) {
+  if (pid === "arm_return_pose3") { await triggerReturnPose3(); return; }
   const proc = D.processes[pid];
   const flags = chosenFlags(pid);
   const items = proc.confirm_start
@@ -166,7 +179,7 @@ async function remoteStop(pid, force) {
   toast(`Robot PC 로 보냈습니다 (${res.signalled}개)`);
 }
 const needsStop = (pid) => ALIVE.includes(stateOf(pid).state) || Boolean(stateOf(pid).remote_left);
-const stillUp = (pid) => (stateOf(pid).remote_left ? true : ALIVE.includes(stateOf(pid).state));
+const stillUp = (pid) => (stateOf(pid).remote_left || stateOf(pid).remote_checking ? true : ALIVE.includes(stateOf(pid).state));
 function stopOrder(pids, profile) {
   const ordered = profile ? profile.steps.flatMap((s) => s.choices || (s.process ? [s.process] : [])) : [];
   const rank = (pid) => {
@@ -218,10 +231,18 @@ async function stopAll() {
   if (!items.length) items.push("전부 꺼도 된다");
   if (!await confirmDialog("전체 끄기", `이 순서로 하나씩 끕니다: ${running.map(titleOf).join(" → ")}`, items, "전체 끄기", true)) return;
   for (const pid of running) {
+    if (!needsStop(pid)) continue;  // it ended by itself in the meantime
     const left = Boolean(stateOf(pid).remote_left);
     const path = left ? `/api/process/${pid}/remote-stop` : `/api/process/${pid}/stop`;
-    try { await api(path, { confirmed: true }); } catch (error) { toast(error.message, true); continue; }
-    const grace = (D.processes[pid]?.stop_grace_s || 10) * 1000 + (left ? 7000 : 2000);
+    try { await api(path, { confirmed: true }); } catch (error) {
+      await tick();
+      if (!stillUp(pid)) continue;
+      toast(`${titleOf(pid)} 을(를) 끄지 못해 여기서 멈춥니다. 나머지는 아직 켜져 있습니다.\n${error.message}`, true);
+      select(pid);
+      return;
+    }
+    // a remote process counts as off only once its host says so
+    const grace = (D.processes[pid]?.stop_grace_s || 10) * 1000 + (D.processes[pid]?.remote ? 12000 : 2000);
     const until = Date.now() + grace;
     while (Date.now() < until) {
       await new Promise((r) => setTimeout(r, 400));
@@ -229,7 +250,9 @@ async function stopAll() {
       if (!stillUp(pid)) break;
     }
     if (stillUp(pid)) {
-      toast(`${titleOf(pid)} 이(가) 꺼지지 않아 여기서 멈춥니다. 확인 후 강제 종료하거나 다시 누릅니다.`, true);
+      toast(stateOf(pid).remote_checking
+        ? `${titleOf(pid)} 이(가) Robot PC 에서 꺼졌는지 확인하지 못해 여기서 멈춥니다. 나머지는 아직 켜져 있습니다.`
+        : `${titleOf(pid)} 이(가) 꺼지지 않아 여기서 멈춥니다. 확인 후 강제 종료하거나 다시 누릅니다.`, true);
       select(pid);
       return;
     }
@@ -276,6 +299,7 @@ function rowButton(pid, proc, st) {
   }
   if (ALIVE.includes(st.state)) return `<button class="btn small danger" data-action="stop" data-id="${esc(pid)}">끄기</button>`;
   const blocked = st.blockers && st.blockers.length;
+  if (st.remote_unseen && st.remote_unknown) return `<button class="btn small" data-action="clear" data-id="${esc(pid)}" title="Robot PC 에 남은 것이 없음을 직접 확인했을 때">닫기</button>`;
   const verb = proc.kind === "tool" ? "실행" : "켜기";
   return `<button class="btn small primary" data-action="start" data-id="${esc(pid)}" ${blocked ? "disabled" : ""}>${verb}</button>`;
 }
@@ -288,7 +312,7 @@ function processRow(pid, num, extra, below) {
   return `<li class="${classes}" data-action="select" data-id="${esc(pid)}" tabindex="0">
     <span class="num">${num ?? ""}</span>
     <span class="title"><span class="dot ${st.remote_left ? "failed" : st.state}"></span><span class="name" title="${esc(proc ? proc.title : pid)}">${esc(proc ? proc.title : pid)}</span>
-      ${st.state === "off" ? "" : `<span class="tag ${st.state}">${LABEL[st.state]}</span>`}</span>
+      ${st.state === "off" ? "" : `<span class="tag ${st.state}">${LABEL[st.state]}</span>`}${optionTags(pid)}</span>
     ${rowButton(pid, proc, st)}
     ${below || ""}${sub ? `<span class="sub ${subClass}">${esc(sub)}</span>` : ""}
   </li>`;
@@ -392,7 +416,7 @@ function renderDetail() {
   const proc = D.processes[pid];
   const st = stateOf(pid);
   const alive = ALIVE.includes(st.state);
-  const flags = chosenFlags(pid);
+  const flags = activeFlags(pid);
   const meta = [];
   if (proc) meta.push(proc.where);
   if (st.started_at && st.state !== "off") meta.push(alive ? `켜진 지 ${elapsed(st.started_at)}` : `시작 ${new Date(st.started_at * 1000).toLocaleTimeString("ko-KR")}`);
@@ -416,7 +440,11 @@ function renderDetail() {
   if (st.stale_config) html += '<div class="notice warn">설정 파일의 명령이 켤 때와 달라졌습니다. 껐다 켜야 적용됩니다.</div>';
   if (st.state === "stopping" && st.stop_overdue) html += '<div class="notice bad">Ctrl+C 를 보냈지만 끝나지 않았습니다. 로그를 보고, 필요하면 강제 종료합니다.</div>';
   if (proc && proc.flags.length) {
-    html += `<div class="flags">${proc.flags.map((f) =>
+    const groups = [...new Set(proc.flags.map((f) => f.group).filter(Boolean))];
+    html += `<div class="flags">${groups.map((group) => `<label>${esc(group)}
+      <select data-flag-group="${esc(group)}" ${alive ? "disabled" : ""}>${proc.flags.filter((f) => f.group === group).map((f) =>
+        `<option value="${esc(f.id)}" ${flags.includes(f.id) ? "selected" : ""}>${esc(f.label)}</option>`).join("")}</select></label>`).join("")}${
+      proc.flags.filter((f) => !f.group).map((f) =>
       `<label><input type="checkbox" data-flag="${f.id}" ${flags.includes(f.id) ? "checked" : ""} ${alive ? "disabled" : ""}>${esc(f.label)} <code class="muted">${esc(f.arg)}</code></label>`).join("")}</div>`;
   }
   const buttons = [];
@@ -436,7 +464,7 @@ function renderDetail() {
       `<li><div class="line">${esc(issue.line)}${issue.count > 1 ? ` <b>×${issue.count}</b>` : ""}</div>${issue.hint ? `<div class="hint">${esc(issue.hint)}</div>` : ""}</li>`).join("")}</ul></div>`;
   }
   if (proc) {
-    const flagArgs = proc.flags.filter((f) => flags.includes(f.id)).map((f) => f.arg).join(" ");
+    const flagArgs = proc.flags.filter((f) => flags.includes(f.id) && f.arg).map((f) => f.arg).join(" ");
     const lines = [...proc.env_lines, proc.cmd + (flagArgs ? " " + flagArgs : "")];
     const related = [];
     if (proc.requires.length) related.push(`먼저 필요: ${proc.requires.map((r) => r.title).join(", ")}`);
@@ -761,6 +789,7 @@ function renderStrip(name) {  // the processes this page needs, with their own o
     return `<li><span class="dot ${st.remote_left ? "failed" : st.state}"></span>
       <a href="#all" data-action="select" data-id="${esc(pid)}" title="로그 보기">${esc(titleOf(pid))}</a>
       <span class="tag ${st.state}">${LABEL[st.state]}</span>${rowButton(pid, D.processes[pid], st)}
+      ${pid === "arm_return_pose3" && st.state === "ready" ? '<span class="sub warn">leader 를 잡고 약 2° 움직이면 텔레옵이 다시 시작됩니다</span>' : ""}
       ${["warn", "bad"].includes(subClass) ? `<span class="sub ${subClass}">${esc(sub)}</span>` : ""}</li>`;
   }).join(""));
 }
@@ -873,7 +902,11 @@ document.addEventListener("click", (event) => {
   event.preventDefault();
   setPage(link.dataset.page, link.dataset.arg);
 });
+const RETURN_STEPS = "① leader 연결을 잠시 끊고 ② 팔이 지금 자세에서 pose_3 로 움직입니다 (약 4~10초). "
+  + "③ \"준비됨\"이 뜨면 leader 를 잡고 약 2° 움직여 텔레옵을 다시 시작합니다.";
+let returnAsking = false;
 async function triggerReturnPose3() {
+  if (returnAsking || $("confirm").open) return;
   if (!D || !D.processes || !D.processes.arm_return_pose3) {
     toast("pose_3 복귀 기능(arm_return_pose3) 설정이 없습니다. '설정 다시 읽기'를 눌러 주세요.", true);
     return;
@@ -883,12 +916,21 @@ async function triggerReturnPose3() {
     toast("이미 pose_3로 복귀 중입니다");
     return;
   }
+  const proc = D.processes.arm_return_pose3;
+  const items = proc.confirm_start.map((c) => c.text);
+  if (!items.length) items.push("작업 공간과 물체 주변이 비어 있다");
+  returnAsking = true;
   try {
-    await api("/api/process/arm_return_pose3/start", { flags: [], confirmed: true });
-    toast("pose_3로 복귀 시작 (도착 후 리더 ~2° 움직여 텔레옵 재개)");
+    if (!await confirmDialog("팔을 pose_3 로 복귀 (R)", RETURN_STEPS, items, "복귀 시작")) return;
+    // the hub refuses this while the recorder records
+    await api("/api/process/arm_return_pose3/start", { confirmed: true });
+    toast("pose_3 로 복귀합니다. 진행 상태는 화면 위에 나옵니다");
     tick();
   } catch (error) {
     toast(error.message, true);
+  } finally {
+    returnAsking = false;
+    if (page === "rec" && !$("rec-frame").hidden) $("rec-frame").contentWindow.focus();  // keys go on working
   }
 }
 window.addEventListener("message", (event) => {
@@ -906,7 +948,7 @@ document.addEventListener("keydown", (event) => {
   else if (page === "rec" && !event.target.matches("input, select, textarea")
            && !event.ctrlKey && !event.metaKey && !event.altKey && event.code === "KeyR") {
     event.preventDefault();
-    triggerReturnPose3();
+    if (!event.repeat) triggerReturnPose3();
   }
 });
 document.addEventListener("change", (event) => {
@@ -919,6 +961,10 @@ document.addEventListener("change", (event) => {
     const done = notesDone();
     if (el.checked) done[el.dataset.note] = true; else delete done[el.dataset.note];
     localStorage.setItem("hub.notes", JSON.stringify(done));
+    render();
+  } else if (el.dataset.flagGroup && selected) {
+    const others = D.processes[selected].flags.filter((f) => f.group === el.dataset.flagGroup).map((f) => f.id);
+    flagChoice[selected] = [...chosenFlags(selected).filter((id) => !others.includes(id)), el.value];
     render();
   } else if (el.dataset.flag && selected) {
     const set = new Set(chosenFlags(selected));

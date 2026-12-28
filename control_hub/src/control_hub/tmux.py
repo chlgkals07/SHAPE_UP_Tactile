@@ -154,8 +154,11 @@ class Tmux:
         ).stdout.strip()
         try:
             self._run("pipe-pane", "-t", wid, "-o", f"cat >> {shlex.quote(str(log_path))}")
-        finally:
-            gate.touch()
+        except TmuxError:
+            # reported as not started, so it must not start: the gate stays shut
+            self._run("kill-window", "-t", wid, check=False)
+            raise
+        gate.touch()
 
     def interrupt(self, name: str) -> None:
         self._run("send-keys", "-t", self._window(name).id, "C-c")

@@ -54,11 +54,15 @@ class Run:
 class Supervisor:
     def __init__(self, cfg: HubConfig, tmux: Tmux,
                  checks: Callable[[], dict[str, CheckResult]] = dict,
-                 remote: RemoteWatcher | None = None) -> None:
+                 remote: RemoteWatcher | None = None,
+                 recording: Callable[[], str | None] | None = None) -> None:
         self.cfg = cfg
         self.tmux = tmux
         self._checks = checks
         self.remote = remote
+        self._recording = recording  # why the arm must stay still now, or None
+        self._unconfirmed: set[str] = set()  # its link broke: may still run on its host
+        self._signalling: set[str] = set()  # a remote stop is on its way
         self._last_alive: dict[str, float] = {}    # when the hub last saw it running here
         self._remote_stop_at: dict[str, float] = {}  # a stop was sent to its host
         self._refresh_sent: dict[str, float] = {}
@@ -195,29 +199,39 @@ class Supervisor:
             self._last_alive[proc.id] = now
             self._remote_stop_at.pop(proc.id, None)
             self._refresh_sent.pop(proc.id, None)
+            self._unconfirmed.discard(proc.id)
             return
         report = self.remote.report(proc.host)
         last_alive = self._last_alive.get(proc.id, 0.0)
-        if info["state"] == "failed" and last_alive > 0.0:
-            if (report is None or report.checked_at <= last_alive + 1.0) \
-                    and self._refresh_sent.get(proc.id) != last_alive:
+        # a report from before the window ended may still list it: wait for a newer one
+        fresh = report is not None and report.found_at > last_alive + 1.0
+        if fresh:
+            self._unconfirmed.discard(proc.id)
+        elif last_alive > 0.0:
+            info["remote_checking"] = True
+            if info["state"] == "failed" and self._refresh_sent.get(proc.id) != last_alive:
+                self._unconfirmed.add(proc.id)
+            if self._refresh_sent.get(proc.id) != last_alive:
                 self._refresh_sent[proc.id] = last_alive
                 self.remote.refresh()
+        elif report is None and self.remote.watching:
+            info["remote_checking"] = True  # the hub just started and has not looked yet
+            info["remote_unseen"] = True
+        if proc.id in self._unconfirmed:
+            info["remote_unseen"] = True
         if report is None:
             return
-        # a report from before the window ended may still list it: wait for a newer one
-        fresh = report.checked_at > last_alive + 1.0
         left = report.found.get(proc.id) if fresh else None
         if left:
             info["remote_left"] = {"count": len(left), "procs": [cmd for _, cmd in left[:4]],
-                                   "checked_at": report.checked_at}
+                                   "checked_at": report.found_at}
             asked = self._remote_stop_at.get(proc.id)
             if asked is not None:
                 info["remote_left"]["stop_sent_at"] = asked
                 info["remote_left"]["stop_overdue"] = now - asked > proc.stop_grace_s
         elif fresh:
             self._remote_stop_at.pop(proc.id, None)
-        if report.error and info["state"] == "failed":
+        if report.error and (info["state"] == "failed" or proc.id in self._unconfirmed):
             info["remote_unknown"] = report.error
 
     def _blockers(self, proc: Process, states: dict[str, dict[str, Any]],
@@ -225,6 +239,10 @@ class Supervisor:
         out = []
         if states.get(proc.id, {}).get("remote_left"):
             out.append("Robot PC 에 이전 실행이 아직 돌고 있음: 먼저 끕니다")
+        elif states.get(proc.id, {}).get("remote_unseen"):
+            why = states[proc.id].get("remote_unknown")
+            out.append("Robot PC 에 이전 실행이 남았는지 확인 중"
+                       + (f" ({why}). 직접 확인했으면 '닫기'를 누릅니다" if why else ""))
         for ref in proc.requires:
             if ref in self.cfg.processes:
                 state = states.get(ref, {}).get("state", "off")
@@ -239,6 +257,12 @@ class Supervisor:
         for ref in proc.conflicts:
             if states.get(ref, {}).get("state") in ("starting", "ready", "stopping"):
                 out.append(f"같이 켤 수 없음: {self._title(ref)} 이(가) 켜져 있음")
+            elif states.get(ref, {}).get("remote_left"):
+                out.append(f"같이 켤 수 없음: {self._title(ref)} 이(가) "
+                           "Robot PC 에서 아직 돌고 있음")
+            elif states.get(ref, {}).get("remote_unseen"):
+                out.append(f"같이 켤 수 없음: {self._title(ref)} 이(가) "
+                           "Robot PC 에 남았는지 확인 중")
         return out
 
     def status(self) -> dict[str, dict[str, Any]]:
@@ -277,15 +301,34 @@ class Supervisor:
             raise KeyError(pid)
         return proc
 
+    def _pick(self, proc: Process, flags: Iterable[str]) -> list[str]:
+        """The chosen flags in config order, with exactly one of every either-or group."""
+        picked = set(flags)
+        for group in {f.group for f in proc.flags if f.group}:
+            members = [f for f in proc.flags if f.group == group]
+            count = sum(f.id in picked for f in members)
+            if count > 1:
+                raise HubError(f"{proc.title}: {group} 은(는) 하나만 고릅니다")
+            if count == 0:
+                picked.update(f.id for f in members if f.default)
+        return [f.id for f in proc.flags if f.id in picked]
+
     def start(self, pid: str, flags: Iterable[str] | None = None, confirmed: bool = False) -> None:
+        proc = self._proc(pid)
+        if proc.not_while_recording and self._recording is not None:
+            problem = self._recording()  # asks the recorder over http: not under the lock
+            if problem:
+                raise HubError(f"{proc.title}: {problem}")
         with self._lock:
             proc = self._proc(pid)
+            if pid in self._signalling:
+                raise HubError(f"{proc.title}: Robot PC 에서 이전 실행을 끄는 중입니다")
             known = {f.id for f in proc.flags}
             chosen = [f.id for f in proc.flags if f.default] if flags is None else list(flags)
             unknown = sorted(set(chosen) - known)
             if unknown:
                 raise HubError(f"없는 옵션입니다: {', '.join(unknown)}")
-            chosen = [f.id for f in proc.flags if f.id in set(chosen)]
+            chosen = self._pick(proc, chosen)
             states = self.status()
             state = states[pid]["state"]
             if state in ("starting", "ready", "stopping"):
@@ -357,8 +400,14 @@ class Supervisor:
             if pid not in self.tmux.windows():
                 raise HubError(f"{self._title(pid)}: 켜져 있지 않습니다")
             proc = self.cfg.processes.get(pid)
-            self._close(pid)
+            try:
+                self.tmux.kill(pid)
+            except TmuxError as exc:
+                raise HubError(f"{self._title(pid)}: 강제 종료하지 못했습니다 ({exc})") from exc
+            self._forget(pid)
             if proc is not None and proc.host != LOCAL and self.remote is not None:
+                self._last_alive[pid] = time.time()
+                self._unconfirmed.add(pid)  # only the link was cut, the far side may live on
                 self.remote.refresh()
 
     def remote_stop(self, pid: str, force: bool = False, confirmed: bool = False) -> int:
@@ -372,12 +421,16 @@ class Supervisor:
                 raise HubError(f"{proc.title}: 허브 창에서 돌고 있습니다. 끄기를 씁니다")
             if proc.confirm_stop and not confirmed:
                 raise HubError(f"{proc.title}: 끄기 전 확인이 필요합니다")
+            self._signalling.add(pid)  # a run started now would get the signal too
         try:  # ssh takes a moment: not under the lock
             count = self.remote.signal(proc.host, pid, "KILL" if force else "INT")
         except (OSError, ValueError) as exc:
             raise HubError(f"{proc.title}: Robot PC 에 닿지 않습니다 ({exc})") from exc
         except Exception as exc:  # subprocess timeout and the like
             raise HubError(f"{proc.title}: Robot PC 에 보내지 못했습니다 ({exc})") from exc
+        finally:
+            with self._lock:
+                self._signalling.discard(pid)
         if count == 0:
             raise HubError(f"{proc.title}: Robot PC 에 남은 프로세스가 없습니다")
         with self._lock:
@@ -388,6 +441,8 @@ class Supervisor:
         with self._lock:
             self._known(pid)
             window = self.tmux.windows().get(pid)
+            if window is None or window.dead:
+                self._unconfirmed.discard(pid)  # a person looked and says it is fine
             if window is None:
                 return
             if not window.dead:
