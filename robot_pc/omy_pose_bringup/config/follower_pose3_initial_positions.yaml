@@ -1,0 +1,20 @@
+joint_trajectory_executor:
+  ros__parameters:
+    joint_names:
+      - joint1
+      - joint2
+      - joint3
+      - joint4
+      - joint5
+      - joint6
+      - rh_r1_joint
+
+    step_names: [home, pose_3]
+
+    home: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    pose_3: [0.002529, -0.541555, 1.943925, -0.533358, 1.561089, 0.03346, 0.0]
+
+    duration: 8.0
+    epsilon: 0.015
+    action_topic: '/arm_controller/follow_joint_trajectory'
+    joint_states_topic: '/joint_states'

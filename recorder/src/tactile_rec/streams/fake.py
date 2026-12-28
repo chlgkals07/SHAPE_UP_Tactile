@@ -52,7 +52,8 @@ def _spec(name: str, cfg: dict[str, Any]) -> StreamSpec:
     if like == "tactile":
         return specs.tactile_spec(name, hz, required, fake_layout(cfg["places"]))
     spec = specs.camera_spec(
-        name, int(cfg["width"]), int(cfg["height"]), hz, int(cfg["rotation_deg"]), required
+        name, int(cfg["width"]), int(cfg["height"]), hz, int(cfg["rotation_deg"]), required,
+        crop=cfg.get("crop"),
     )
     spec.src_clock = SRC_NONE
     return spec

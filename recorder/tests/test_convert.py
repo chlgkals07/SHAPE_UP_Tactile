@@ -116,6 +116,66 @@ def test_images_are_rotated_upright_and_frames_reused_only_when_needed(rig):
     assert converted.report["streams"]["cam_ext"]["frames_reused"] <= 1
 
 
+def test_camera_crop_keeps_raw_mjpeg_and_crops_converted_and_live_outputs(tmp_path):
+    import cv2
+    from conftest import fake_config_dict
+
+    from tactile_rec import live
+    from tactile_rec.ui.server import describe
+
+    crop = {"x": 0, "y": 16, "width": 48, "height": 48}
+    streams = fake_config_dict(tmp_path)["streams"]
+    streams["cam_wrist"]["crop"] = crop
+    rig = ManualRig(tmp_path, streams=streams)
+    path = record(rig, seconds=1.0)
+    episode = Episode(path)
+    # Raw MJPEG remains unrotated and uncropped on disk.
+    raw_frame = episode.frame("cam_wrist", 0)
+    assert raw_frame.shape == (48, 64, 3)
+    assert episode.spec("cam_wrist")["meta"]["crop"] == crop
+
+    converted = convert_episode(episode, rig.config.dataset)
+    assert converted.image_shapes == {"cam_wrist": (48, 48, 3), "cam_ext": (48, 64, 3)}
+    assert converted.crops == {"cam_wrist": crop, "cam_ext": None}
+    row = next(iter_frames(converted, episode, "crop test"))
+    wrist_img = row[features.KEY_IMAGE + "cam_wrist"]
+    assert wrist_img.shape == (48, 48, 3)
+    assert row[features.KEY_IMAGE + "cam_ext"].shape == (48, 64, 3)
+    frame_idx = int(converted.frames["cam_wrist"][0])
+    expected = features.orient_image(episode.frame("cam_wrist", frame_idx), 90)[16:64, 0:48]
+    np.testing.assert_array_equal(wrist_img, expected)
+
+    # Live observe, UI preview JPEG and describe() all see the same cropped upright shape.
+    obs = live.observe(rig.hub)
+    assert obs is not None
+    assert obs[features.KEY_IMAGE + "cam_wrist"].shape == (48, 48, 3)
+    assert obs[features.KEY_IMAGE + "cam_ext"].shape == (48, 64, 3)
+    preview = live.preview_jpeg(rig.hub, "cam_wrist", width=800)
+    assert preview is not None
+    decoded_preview = cv2.imdecode(np.frombuffer(preview[1], dtype=np.uint8), cv2.IMREAD_COLOR)
+    assert decoded_preview.shape == (48, 48, 3)
+    cams = {c["name"]: c for c in describe(rig.hub)["cameras"]}
+    assert cams["cam_wrist"] == {
+        "name": "cam_wrist", "rotation_deg": 90, "width": 48, "height": 48, "crop": crop
+    }
+    assert cams["cam_ext"] == {"name": "cam_ext", "rotation_deg": 0, "width": 64, "height": 48}
+    episode.close()
+
+
+def test_dataset_crop_overrides_recorded_episode_metadata(rig):
+    path = record(rig, seconds=1.0)
+    episode = Episode(path)
+    assert "crop" not in episode.spec("cam_wrist")["meta"]
+    crop = {"x": 4, "y": 16, "width": 40, "height": 44}
+    cfg = dataclasses.replace(rig.config.dataset, crop={"cam_wrist": crop})
+    converted = convert_episode(episode, cfg)
+    assert converted.image_shapes == {"cam_wrist": (44, 40, 3), "cam_ext": (48, 64, 3)}
+    row = next(iter_frames(converted, episode, "override"))
+    assert row[features.KEY_IMAGE + "cam_wrist"].shape == (44, 40, 3)
+    assert row[features.KEY_IMAGE + "cam_ext"].shape == (48, 64, 3)
+    episode.close()
+
+
 def test_a_stalled_stream_is_reported_and_the_episode_is_excluded(rig):
     path = record(rig, seconds=3.0, skip=("tactile_b",))  # board B silent while recording
     converted = convert_episode(Episode(path), rig.config.dataset)

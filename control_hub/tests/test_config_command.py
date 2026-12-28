@@ -175,8 +175,16 @@ def test_hub_example_banner_hint_and_arm_ready_patterns():
 
     remap_line = "-r /arm_controller/joint_trajectory:=/leader/joint_trajectory"
     ready_line = "[spawner]: Configured and activated gravity_compensation_controller"
-    for pid in ("arm", "arm_stock"):
-        pattern = cfg.processes[pid].ready.log
-        assert pattern is not None
-        assert pattern.search(remap_line) is None
-        assert pattern.search(ready_line) is not None
+    assert "arm" not in cfg.processes
+    stock_pattern = cfg.processes["arm_stock"].ready.log
+    assert stock_pattern is not None
+    assert stock_pattern.search(remap_line) is None
+    assert stock_pattern.search(ready_line) is not None
+
+    pose3_pattern = cfg.processes["arm_pose3"].ready.log
+    assert pose3_pattern is not None
+    assert pose3_pattern.search(remap_line) is None
+    assert (
+        pose3_pattern.search("[omy_pose_bringup] READY: follower and leader synced at pose_3")
+        is not None
+    )

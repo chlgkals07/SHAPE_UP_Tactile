@@ -5,7 +5,8 @@
 const $ = (id) => document.getElementById(id);
 const LABEL = { off: "꺼짐", starting: "켜는 중", ready: "준비됨", stopping: "끄는 중", done: "끝남", failed: "오류" };
 const ALIVE = ["starting", "ready", "stopping"];
-const PAGES = ["home", "device", "scan", "run", "rec", "logs", "all"];
+const PAGES = ["home", "device", "scan", "run", "rec", "policy", "logs", "all"];
+const FRAME_PAGES = { rec: "녹화기", policy: "모델 실행기" };
 const WORK_PAGES = ["run", "all"];  // pages with the process detail column
 const LEVEL_LABEL = { ok: "정상", warn: "주의", bad: "문제", idle: "꺼짐" };
 const FINGERS = [["검지", 0], ["중지", 4], ["약지", 8], ["엄지", 12]];
@@ -751,18 +752,35 @@ function recorderUrl(target) {
   if (["127.0.0.1", "localhost"].includes(url.hostname)) url.hostname = location.hostname;
   return url.href;
 }
-function renderRec() {
-  const check = Object.values(D.checks).find((c) => c.link && c.kind === "http");
+function renderStrip(name) {  // the processes this page needs, with their own on/off button
+  const pids = Object.values(D.processes).filter((p) => p.page === name).map((p) => p.id);
+  $(`${name}-strip`).hidden = !pids.length;
+  setHTML($(`${name}-strip`), pids.map((pid) => {
+    const st = stateOf(pid);
+    const [subClass, sub] = rowSub(pid, D.processes[pid], st);
+    return `<li><span class="dot ${st.remote_left ? "failed" : st.state}"></span>
+      <a href="#all" data-action="select" data-id="${esc(pid)}" title="로그 보기">${esc(titleOf(pid))}</a>
+      <span class="tag ${st.state}">${LABEL[st.state]}</span>${rowButton(pid, D.processes[pid], st)}
+      ${["warn", "bad"].includes(subClass) ? `<span class="sub ${subClass}">${esc(sub)}</span>` : ""}</li>`;
+  }).join(""));
+}
+function renderFramePage(name) {
+  renderStrip(name);
+  const check = Object.values(D.checks).find((c) => c.link && c.kind === "http" && (c.page || "rec") === name);
   const up = Boolean(check && (S.checks[check.id] || {}).ok);
-  const frame = $("rec-frame");
-  if (up && frame.hidden) frame.src = recorderUrl(check.target);
+  const frame = $(`${name}-frame`);
+  if (up && frame.hidden) {
+    const url = new URL(recorderUrl(check.target));
+    url.searchParams.set("_t", String(Date.now()));
+    frame.src = url.href;
+  }
   if (!up && !frame.hidden) frame.removeAttribute("src");
   frame.hidden = !up;
-  $("rec-off").hidden = up;
+  $(`${name}-off`).hidden = up;
   if (up) return;
   const starters = Object.values(D.processes).filter((p) => p.ready_check === (check || {}).id);
-  setHTML($("rec-off"), `<div class="panel"><h2>녹화기가 꺼져 있습니다</h2>
-    ${check ? (check.help ? more("rec:help", "설명", `<p class="help">${esc(check.help)}</p>`) : "") : '<p class="muted">hub.yaml 의 checks 에 link 가 있는 http 점검이 없습니다.</p>'}
+  setHTML($(`${name}-off`), `<div class="panel"><h2>${FRAME_PAGES[name]}가 꺼져 있습니다</h2>
+    ${check ? (check.help ? more(`${name}:help`, "설명", `<p class="help">${esc(check.help)}</p>`) : "") : `<p class="muted">hub.yaml 의 checks 에 page: ${name} 이고 link 가 있는 http 점검이 없습니다.</p>`}
     <p>${starters.map((p) => `<button class="btn" data-action="select" data-id="${esc(p.id)}">${esc(p.title)} ▸</button>`).join(" ")}</p></div>`);
 }
 
@@ -771,7 +789,7 @@ function render() {
   if (!D || !S) return;
   PAGES.forEach((p) => { $(`page-${p}`).hidden = page !== p; });
   $("work").hidden = !WORK_PAGES.includes(page);
-  document.querySelector(".app").classList.toggle("wide", page === "rec");
+  document.querySelector(".app").classList.toggle("wide", page in FRAME_PAGES);
   renderNav();
   renderRail();
   if (page === "home") renderHome();
@@ -779,7 +797,7 @@ function render() {
   else if (page === "scan") renderScan();
   else if (page === "logs") renderLogs();
   else if (page === "run") renderRun();
-  else if (page === "rec") renderRec();
+  else if (page in FRAME_PAGES) renderFramePage(page);
   else if (page === "all") renderAll();
   if (WORK_PAGES.includes(page)) renderDetail();
 }
@@ -855,8 +873,41 @@ document.addEventListener("click", (event) => {
   event.preventDefault();
   setPage(link.dataset.page, link.dataset.arg);
 });
+async function triggerReturnPose3() {
+  if (!D || !D.processes || !D.processes.arm_return_pose3) {
+    toast("pose_3 복귀 기능(arm_return_pose3) 설정이 없습니다. '설정 다시 읽기'를 눌러 주세요.", true);
+    return;
+  }
+  const cur = stateOf("arm_return_pose3").state;
+  if (cur === "starting" || cur === "ready") {
+    toast("이미 pose_3로 복귀 중입니다");
+    return;
+  }
+  try {
+    await api("/api/process/arm_return_pose3/start", { flags: [], confirmed: true });
+    toast("pose_3로 복귀 시작 (도착 후 리더 ~2° 움직여 텔레옵 재개)");
+    tick();
+  } catch (error) {
+    toast(error.message, true);
+  }
+}
+window.addEventListener("message", (event) => {
+  if (!event.data || event.data.type !== "control_hub:return_pose3") return;
+  if (page !== "rec") return;
+  const frame = $("rec-frame");
+  if (!frame || !frame.src) return;
+  let expectedOrigin = "";
+  try { expectedOrigin = new URL(frame.src).origin; } catch { return; }
+  if (event.origin !== expectedOrigin) return;
+  triggerReturnPose3();
+});
 document.addEventListener("keydown", (event) => {
   if (event.key === "Enter" && event.target.classList?.contains("row") && event.target.dataset.id) { select(event.target.dataset.id); render(); }
+  else if (page === "rec" && !event.target.matches("input, select, textarea")
+           && !event.ctrlKey && !event.metaKey && !event.altKey && event.code === "KeyR") {
+    event.preventDefault();
+    triggerReturnPose3();
+  }
 });
 document.addEventListener("change", (event) => {
   const el = event.target;

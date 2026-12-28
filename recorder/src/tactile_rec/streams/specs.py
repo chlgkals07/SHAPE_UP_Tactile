@@ -91,8 +91,11 @@ def tactile_spec(
 
 def camera_spec(
     name: str, width: int, height: int, fps: float, rotation_deg: int, required: bool,
-    host_clock: bool = True,
+    host_clock: bool = True, crop: dict[str, int] | None = None,
 ) -> StreamSpec:
+    meta: dict[str, object] = {"rotation_deg": rotation_deg, "width": width, "height": height}
+    if crop is not None:
+        meta["crop"] = dict(crop)
     return StreamSpec(
         name, kind=KIND_VIDEO,
         fields={
@@ -101,5 +104,5 @@ def camera_spec(
         },
         nominal_hz=fps, required=required,
         src_clock=SRC_HOST_WALL if host_clock else SRC_NONE,
-        meta={"rotation_deg": rotation_deg, "width": width, "height": height},
+        meta=meta,
     )

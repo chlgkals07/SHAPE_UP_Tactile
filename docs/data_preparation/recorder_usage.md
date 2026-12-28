@@ -72,7 +72,7 @@ cd ../user_pc && env -u PYTHONPATH python -m pytest -q   # 텔레옵 시험 (싱
 
 | 항목 | 뜻 |
 |---|---|
-| `rig.mount` | 장착 모드. `wrist_flip` 과 순정 장착 데이터는 한 데이터셋으로 변환되지 않는다 |
+| `rig.mount` | 장착 모드. 지금은 순정 장착인 `stock`. `wrist_flip` 과 순정 장착 데이터는 한 데이터셋으로 변환되지 않는다 |
 | `data_root` | 에피소드가 쌓이는 곳. `--root` 로 덮어쓸 수 있다 |
 | `session` | 태스크 이름(폴더 이름), 태스크 문장, 수집자. `--task`, `--text`, `--operator` 또는 UI 설정 페이지에서 바꾼다 |
 | `streams.*.hz` | 기대 Hz. 이 값의 80% 아래면 "느림", 3주기 이상 조용하면 "끊김" |
@@ -91,7 +91,7 @@ cd ../user_pc && env -u PYTHONPATH python -m pytest -q   # 텔레옵 시험 (싱
 
 ### 실행 순서
 
-1. Robot PC: 지금처럼 `zenohd` 와 `omy_ai_wrist_flip` 을 띄운다.
+1. Robot PC: `zenohd` 와 순정 기준 팔 bringup(`omy_ai_pose3`)을 띄운다.
 2. User PC: Manus 노드를 띄운다.
 3. User PC: 텔레옵에 옵션 하나를 추가한다.
 

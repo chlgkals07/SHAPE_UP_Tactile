@@ -207,6 +207,7 @@ def test_only_host_clock_camera_timestamps_are_kept_as_source_time():
 def test_example_configs_are_valid():
     from pathlib import Path
 
+    from tactile_rec import features
     from tactile_rec.config import load_config
 
     folder = Path(__file__).parents[1] / "config"
@@ -216,6 +217,12 @@ def test_example_configs_are_valid():
     for name in names:
         config = load_config(folder / name)
         assert set(config.dataset.tactile) <= set(config.streams)
+    example = load_config(folder / "rig.example.yaml")
+    wrist = example.streams["cam_wrist"]
+    assert wrist["crop"] == {"x": 0, "y": 184, "width": 240, "height": 240}
+    assert features.oriented_shape(
+        wrist["height"], wrist["width"], wrist["rotation_deg"], wrist["crop"]
+    ) == (240, 240, 3)
 
 
 @pytest.mark.parametrize(
@@ -224,6 +231,46 @@ def test_example_configs_are_valid():
         (lambda raw: raw["streams"]["hand"].update(hzz=50), "unknown keys"),
         (lambda raw: raw["streams"].update(cam={"type": "webcam"}), "unknown type"),
         (lambda raw: raw["streams"]["cam_wrist"].update(rotation_deg=45), "rotation_deg"),
+        (
+            lambda raw: raw["streams"]["cam_wrist"].update(
+                crop={"x": 0, "y": 20, "width": 48, "height": 48}
+            ),
+            "exceeds upright frame",
+        ),
+        (
+            lambda raw: raw["streams"]["cam_wrist"].update(
+                crop={"x": 0, "y": 0, "width": 0, "height": 10}
+            ),
+            "must be > 0",
+        ),
+        (
+            lambda raw: raw["streams"]["cam_wrist"].update(crop={"x": 0, "y": 0, "w": 10, "h": 10}),
+            "must have keys",
+        ),
+        (
+            lambda raw: raw["streams"]["cam_wrist"].update(
+                crop={"x": True, "y": 0, "width": 10, "height": 10}
+            ),
+            "must be an integer",
+        ),
+        (
+            lambda raw: raw["streams"]["hand"].update(
+                crop={"x": 0, "y": 0, "width": 10, "height": 10}
+            ),
+            "only valid for camera",
+        ),
+        (
+            lambda raw: raw["dataset"].update(
+                crop={"hand": {"x": 0, "y": 0, "width": 10, "height": 10}}
+            ),
+            "not a camera stream",
+        ),
+        (
+            lambda raw: raw["dataset"].update(
+                crop={"cam_ext": {"x": 10, "y": 0, "width": 60, "height": 48}}
+            ),
+            "exceeds upright frame",
+        ),
         (lambda raw: raw["dataset"].update(cameras=["cam_missing"]), "cam_missing"),
         (lambda raw: raw["streams"].update(
             cam_a={"type": "realsense", "width": 64, "height": 48, "fps": 30, "serial": "123"},
