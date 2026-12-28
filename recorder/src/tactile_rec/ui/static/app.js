@@ -5,6 +5,7 @@
 const $ = (id) => document.getElementById(id);
 const FINGERS = [["thumb", "엄지"], ["index", "검지"], ["middle", "중지"], ["ring", "약지"]];
 const SEGMENTS = [["tip", "끝"], ["pad", "마디"]];
+const MISSED_LIMIT = 0.01;  // more frames missing than this share: look at the episode before saving
 const STATE_LABEL = { idle: "대기", recording: "녹화 중", review: "검토" };
 const STATUS_LABEL = { ok: "정상", slow: "느림", stale: "끊김", error: "오류", off: "없음" };
 const HAND_MODES = ["live", "hold", "release"];
@@ -451,31 +452,70 @@ function renderActions(recorder, problems) {
   }
 }
 
-function renderReview(summary) {
-  const box = $("review");
-  if (!summary) { box.replaceChildren(); return; }
-  const rows = [["길이", `${summary.duration_s.toFixed(1)} s`]];
-  for (const [name, stream] of Object.entries(summary.streams)) {
-    const stats = stream.stats;
-    rows.push([name, `${stats.hz.toFixed(0)} Hz · 공백 ${stats.max_gap_ms.toFixed(0)} ms${stats.missed ? ` · 빠짐 ${stats.missed}` : ""}`]);
-  }
-  const table = el("table", {}, rows.map(([key, value]) => el("tr", {}, [el("td", { text: key }), el("td", { text: value })])));
-  const flags = [];
-  for (const [name, count] of Object.entries(summary.flags.dropouts)) flags.push(`${name} 끊김 ${count}회`);
-  if (summary.flags.forced_start) flags.push("점검 실패 상태에서 강제 시작");
-  for (const [name, error] of Object.entries(summary.flags.write_errors || {})) flags.push(`${name} 쓰기 실패 (${error})`);
-  if (summary.flags.disk_low) flags.push("디스크 여유가 부족해 자동으로 멈춤");
+// What went wrong with an episode (check it before saving), and what is only worth knowing.
+function judge(summary) {
+  const bad = [], notes = [];
+  for (const [name, count] of Object.entries(summary.flags.dropouts)) bad.push(`${name} 끊김 ${count}회`);
+  for (const [name, error] of Object.entries(summary.flags.write_errors || {})) bad.push(`${name} 쓰기 실패 (${error})`);
+  if (summary.flags.disk_low) bad.push("디스크 여유가 부족해 자동으로 멈춤");
+  if (summary.flags.forced_start) bad.push("점검 실패 상태에서 강제 시작");
   for (const [name, spec] of Object.entries(summary.streams)) {
-    const lost = (spec.stats.dropped_write || 0) + (spec.stats.failed_write || 0);
-    if (lost) flags.push(`${name}: 저장하지 못한 프레임 ${lost}`);
-    const wrong = Object.entries(spec.counters || {}).filter(([, count]) => count > 0);
-    if (wrong.length) flags.push(`${name}: ${wrong.map(([key, count]) => `${COUNTER_LABEL[key] || key} ${count}`).join(", ")}`);
+    const { missed = 0, count = 0, dropped_write: dropped = 0, failed_write: failed = 0 } = spec.stats;
+    if (!count) bad.push(`${name}: 기록된 값이 없음`);
+    if (dropped + failed) bad.push(`${name}: 저장하지 못한 프레임 ${dropped + failed}`);
+    if (missed) (missed > MISSED_LIMIT * (count + missed) ? bad : notes).push(`${name}: 빠짐 ${missed} / ${count + missed}`);
+    const wrong = Object.entries(spec.counters || {}).filter(([, n]) => n > 0);
+    if (wrong.length) {
+      const lost = wrong.some(([key]) => key === "subscriber_errors");
+      (lost ? bad : notes).push(`${name}: ${wrong.map(([key, n]) => `${COUNTER_LABEL[key] || key} ${n}`).join(", ")}`);
+    }
   }
   for (const [name, zero] of Object.entries(summary.tactile_zero || {})) {
-    if (zero === null) flags.push(`${name}: 영점 보정 없이 녹화`);
-    else if (!zero.ok) flags.push(`${name}: 마지막 영점 보정 실패`);
+    if (zero === null) notes.push(`${name}: 영점 보정 없이 녹화`);
+    else if (!zero.ok) bad.push(`${name}: 마지막 영점 보정 실패`);
   }
-  box.replaceChildren(table, flags.length ? el("p", { class: "flag", text: `주의: ${flags.join(", ")}` }) : null);
+  return { bad, notes };
+}
+
+function renderReview(summary) {
+  const box = $("review");
+  const signature = JSON.stringify(summary || null);
+  if (box.dataset.signature === signature) return;   // keep the details open while the person reads
+  box.dataset.signature = signature;
+  if (!summary) { box.replaceChildren(); return; }
+  const { bad, notes } = judge(summary);
+  const rows = Object.entries(summary.streams).map(([name, { stats }]) =>
+    [name, `${stats.hz.toFixed(0)} Hz · 공백 ${stats.max_gap_ms.toFixed(0)} ms${stats.missed ? ` · 빠짐 ${stats.missed}` : ""}`]);
+  const line = (text) => el("li", { text });
+  box.replaceChildren(
+    el("p", { class: `verdict ${bad.length ? "check" : "good"}`, text: bad.length ? "확인 필요" : "정상 · 모든 스트림이 기록됐습니다" }),
+    ...(bad.length ? [el("ul", { class: "flag" }, bad.map(line))] : []),
+    ...(notes.length ? [el("ul", { class: "muted" }, notes.map(line))] : []),
+    el("details", {}, [el("summary", { text: `스트림별 값 (${summary.duration_s.toFixed(1)} s)` }),
+      el("table", {}, rows.map(([key, value]) => el("tr", {}, [el("td", { text: key }), el("td", { text: value })])))]));
+}
+
+// The target is a note to the person at this screen, so it lives in this browser, per task.
+const goalKey = (task) => `goal:${task}`;
+function readGoal(task) {
+  try { return Number(localStorage.getItem(goalKey(task))) || 0; } catch (error) { return 0; }
+}
+
+// Fine streams fold into one line; the table opens by itself when a required one has trouble.
+let streamTrouble = null;
+function renderStreamSummary(streams) {
+  const all = Object.values(streams);
+  const fault = all.filter((s) => s.required && !["ok", "slow"].includes(s.status)).length;
+  const slow = all.filter((s) => s.status === "slow").length;
+  const absent = all.filter((s) => !s.required && !["ok", "slow"].includes(s.status)).length;
+  const parts = [`정상 ${all.length - fault - slow - absent}`];
+  if (fault) parts.push(`문제 ${fault}`);
+  if (slow) parts.push(`느림 ${slow}`);
+  if (absent) parts.push(`선택 장치 없음 ${absent}`);
+  $("stream-sum").textContent = parts.length === 1 ? `스트림 ${all.length}개 정상` : `스트림 ${parts.join(" · ")}`;
+  $("stream-dot").className = `dot ${fault ? "bad" : slow ? "warn" : "ok"}`;
+  const trouble = fault + slow > 0;
+  if (trouble !== streamTrouble) { streamTrouble = trouble; $("stream-box").open = trouble; }
 }
 
 function onState(message) {
@@ -487,7 +527,8 @@ function onState(message) {
   $("operator-name").textContent = recorder.operator;
   $("count-ok").textContent = recorder.counts.success;
   $("count-fail").textContent = recorder.counts.failure;
-  $("count-total").textContent = recorder.counts.success + recorder.counts.failure;
+  const goal = readGoal(recorder.task);
+  $("count-goal").textContent = goal ? ` / ${goal}` : "";
   $("disk-text").textContent = message.disk_free_gb === null ? "" : `디스크 ${message.disk_free_gb} GB 남음`;
 
   const ready = recorder.state === "idle" && message.problems.length === 0;
@@ -520,6 +561,7 @@ function onState(message) {
     if (camHz) camHz.textContent = `${stream.hz.toFixed(0)} Hz`;
   }
   $("stream-rows").replaceChildren(...rows);
+  renderStreamSummary(message.streams);
   // Rebuilding the cards on every update makes text impossible to select; once a second is enough.
   if (page === "sensors" && Date.now() - lastSensorRender > 1000) renderSensors();
 }
@@ -707,6 +749,7 @@ function renderSettings() {
     form.operator.value = state.recorder.operator;
     form.text.value = state.recorder.text;
     form.time_limit_s.value = state.recorder.time_limit_s;
+    form.goal.value = readGoal(state.recorder.task);
     form.dataset.filled = "1";
   }
 }
@@ -718,6 +761,9 @@ $("session-form").addEventListener("submit", async (event) => {
     task: form.task.value.trim(), operator: form.operator.value.trim(), text: form.text.value.trim(),
     time_limit_s: Number(form.time_limit_s.value) || 0,
   }, "세션을 바꿨습니다");
+  if (result) {
+    try { localStorage.setItem(goalKey(form.task.value.trim()), String(Number(form.goal.value) || 0)); } catch (error) { /* storage blocked */ }
+  }
   $("session-msg").textContent = result ? `다음 녹화부터 ${result.task_dir} 아래에 저장됩니다.` : "";
 });
 
@@ -736,6 +782,12 @@ window.addEventListener("hashchange", () => show(location.hash.slice(1)));
 $("episodes-refresh").addEventListener("click", loadEpisodes);
 $("zero-btn").addEventListener("click", actZero);
 $("return-box").hidden = !embedded;
+document.body.classList.toggle("embedded", Boolean(embedded));  // the hub has its own side menu: ours goes on top
+for (const fold of document.querySelectorAll("[data-fold]")) {
+  const key = `fold:${fold.dataset.fold}`;
+  try { fold.open = localStorage.getItem(key) === "open"; } catch (error) { /* closed */ }
+  fold.addEventListener("toggle", () => { try { localStorage.setItem(key, fold.open ? "open" : ""); } catch (error) { /* ignore */ } });
+}
 $("return-btn").addEventListener("click", actReturn);
 setupArrowToggle();
 show(location.hash.slice(1));
