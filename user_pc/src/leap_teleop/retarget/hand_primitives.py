@@ -31,7 +31,7 @@ operator's hand is followed as before. No solver of its own and nothing about th
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
@@ -67,15 +67,17 @@ class PrimitivesConfig:
     wrap_thumb: bool = True  # False: the thumb closes in one ratio with the fingers (the version of 12/25)
     top: bool = False  # every closing is the top grasp
     top_gate: tuple[float, float] = (0.02, 0.25)  # closing (0 open, 1 fist): the operator's hand .. the top grasp
-    top_closing: tuple[float, float] = (0.25, 0.65)  # closing at which the hand is ready (a wide claw) .. closed
-    touch_mm: float = 10.0  # operator's distance at which the faces touch (as ThumbTactileConfig.eps_mm)
+    top_closing: tuple[float, float] = (0.2, 0.42)  # closing at which the hand is ready (a wide claw) .. closed
+    touch_mm: float = 20.0  # operator's distance at which the faces touch; the rest of the closing presses
+    press_n: float = 2.0  # ... with this force (thumb_tactile.pressed), about what 350 mA give at a fingertip
 
 
 class HandPrimitivesRetargeter(TactileSynergyRetargeter):
     def __init__(self, cfg, calibration, fist_pose, chain, options: ThumbTactileConfig | None = None,
                  synergy: SynergyConfig | None = None, primitives: PrimitivesConfig | None = None) -> None:
-        super().__init__(cfg, calibration, fist_pose, chain, options, synergy or SynergyConfig(finger_free=0.0))
         self._prim = c = primitives or PrimitivesConfig()
+        options = replace(options or ThumbTactileConfig(unbend=True), press_n=c.press_n)
+        super().__init__(cfg, calibration, fist_pose, chain, options, synergy or SynergyConfig(finger_free=0.0))
         with np.load(c.file) as f:
             self._opening = np.array(f["opening_mm"])
             self._paths = {mode: np.array(f[name]) for name, mode in PINCHES.items()}  # (openings, 16) deg
@@ -83,6 +85,7 @@ class HandPrimitivesRetargeter(TactileSynergyRetargeter):
             self._wrap_s, self._wrap_thumb = np.array(f["wrap_s"]), np.array(f["wrap_thumb"])  # (closings, 4) deg
             self._top_s, self._top = np.array(f["top_s"]), np.array(f["top"])  # (closings, 16) deg
             self._top_ready = float(f["top_ready_s"])
+        self._presses = False  # the thumb IK does not press: thumb_ik here does, on the way that was chosen
         self._modes = np.zeros(len(MODES))
         self._time: float | None = None
         self._tick = 0.0
@@ -177,5 +180,7 @@ class HandPrimitivesRetargeter(TactileSynergyRetargeter):
             q += w * (goal - y)
             total += w
         self.last_guide_weight = total
+        if c.press_n > 0.0:  # not in a wrap, and not in the ring pinch: its faces do not look at each other
+            q = self.pressed(human, q, 1.0 - wrap * (weights["IMR"] + weights["MR"]) - (1.0 - wrap) * weights["R"])
         command[:12] = q[:12]
         return q[THUMB]

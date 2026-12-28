@@ -14,6 +14,7 @@ SWAY of its weight. Where the hand should be over the object is searched along w
 
     score = carried share + 1.5 x mean over the sensors of sqrt(share of objects that load it), tips x 3
             + 0.5 x thumb sensor and at least two finger sensors loaded - 0.02 per N beside the sensors
+            - 0.5 x how far index and ring turn their sensors away from the object's axis (1 = 60 deg), 0.2 x the others
             - share of objects the ready hand cannot come down over, and by how many cm
 """
 
@@ -30,26 +31,30 @@ import numpy as np
 
 from leap_teleop.config import load_manus_leap
 from leap_teleop.sim import grasp_bench as gb
+from leap_teleop.kinematics import LEAP_URDF, load_chain
 from leap_teleop.sim.closing_synergy import START
+from leap_teleop.sim.pinch_paths import faces
 from leap_teleop.sim.scene import build_scene, use_real_motors
 from leap_teleop.sim.session import USER_PC
 
-READY_S, S_MAX = 0.5, 1.3
+READY_S, S_MAX = 0.5, 1.3  # closed further, the fingertips of an empty hand pass each other and hit the thumb
 GRID = np.linspace(0.0, S_MAX, 27)
+SIDE_MAX = 20.0  # deg: further, index and ring only push against the middle finger (and each other when empty)
 CLOSE_S, HOLD_S, CARRY_S, SWAY = 0.9, 0.4, 0.4, 0.4
-FORCES_N, HELD_MM, HELD_DEG = (4.0, 9.0), 15.0, 25.0
+FORCES_N, HELD_MM, HELD_DEG = (7.0, 12.0), 15.0, 25.0
 TIP_WEIGHT = np.array([1.5] * 4 + [0.5] * 4)  # mean 1; the side of a cup meets the fingertips first
 TRAIN, TEST, OBJECTS = 70_000, 71_000, 60  # object seeds
 SHAPES = ("cylinder", "cone", "cone_down", "box", "hexagon")
 # Numbers searched: ready = spread of index, middle, ring, then MCP, PIP, DIP of all three, thumb x 4; closed = the
 # 16 joints; the object's rim off the palm (mm), its axis along and across the hand (mm). Each finger is on its
 # own because the thumb does not stand opposite the middle finger: the circle is not symmetric about it.
-# The fingers stand 45 mm apart, wider than most cups: index and ring come in from the sides.
-FIRST = np.array([0, 0, 0, 20, 35, 20, 90, 0, -10, 10,  25, 60, 50, 30, 0, 45, 45, 25, -25, 60, 50, 30, 95, 5, 25, 25,
-                  75, 110, 3], dtype=float)
+# The fingers stand 45 mm apart: index and ring turn in, nearly straight in the middle joint, so that their sensors
+# look at the object's axis (inverse kinematics on a 76 mm cup asks for 35-40 deg; the middle finger stops them before).
+FIRST = np.array([0, 0, 0, 3, 27, 31, 91, 7, -22, 3,  22, 57, 25, 20, 0, 43, 23, 50, -25, 63, 7, 26, 109, 5, -15, 32,
+                  86, 108, 3], dtype=float)
 SPREAD = np.array([8, 6, 8, 10, 12, 12, 12, 10, 12, 12,  *[10, 12, 14, 14] * 3, 10, 12, 14, 14,  7, 8, 8], dtype=float)
-LOW = np.array([-40, -25, -40, 0, 0, 0, 20, -20, -40, -30,  *[-40, 0, 0, 0] * 3, 20, -20, -40, -30,  60, 90, -15], dtype=float)
-HIGH = np.array([40, 25, 40, 95, 95, 85, 110, 80, 60, 80,  *[40, 100, 95, 85] * 3, 110, 80, 80, 80,  100, 150, 40], dtype=float)
+LOW = np.array([-40, -25, -40, 0, 0, 0, 20, -20, -40, -30,  *[-55, 0, 0, 0] * 3, 20, -20, -40, -30,  60, 90, -15], dtype=float)
+HIGH = np.array([40, 25, 40, 95, 95, 85, 110, 80, 60, 80,  *[55, 100, 95, 85] * 3, 110, 80, 80, 80,  100, 150, 40], dtype=float)
 
 
 RING = np.zeros(29)  # second stage: the ring finger, which comes last, and the hand's place
@@ -108,7 +113,9 @@ def way(ready: np.ndarray, closed: np.ndarray, s: float) -> np.ndarray:
     if s <= READY_S:
         start = np.concatenate((START[:12], ready[12:]))  # the thumb is turned from the beginning: less to do on the way
         return start + s / READY_S * (ready - start)
-    return ready + (s - READY_S) / (1.0 - READY_S) * (closed - ready)
+    q = ready + (s - READY_S) / (1.0 - READY_S) * (closed - ready)
+    q[[0, 8]] = np.clip(q[[0, 8]], -SIDE_MAX, SIDE_MAX)
+    return q
 
 
 class TopCloser:
@@ -116,7 +123,8 @@ class TopCloser:
         import mujoco
 
         self.mj, self.o = mujoco, o
-        self.offset = load_manus_leap(USER_PC / "config/manus_leap.yaml").urdf_offset_deg
+        self.cfg, self.chain = load_manus_leap(USER_PC / "config/manus_leap.yaml"), load_chain(LEAP_URDF)
+        self.offset = self.cfg.urdf_offset_deg
         self.m, self.info = build_scene(hand="v7", extra=adder(o))
         use_real_motors(self.m, self.info)
         m, self.d = self.m, mujoco.MjData(self.m)
@@ -146,11 +154,21 @@ class TopCloser:
         mj.mj_forward(m, d)
         return min(mj.mj_geomDistance(m, d, self.geom, g, 0.05, None) for g in self.hand)
 
+    def turned_away(self) -> np.ndarray:
+        """Angle (deg) between each fingertip sensor and the way to the object's axis, seen along the axis."""
+        q = np.degrees(self.d.qpos[self.info.leap_qadr]) - self.offset
+        axis, out = self.d.geom_xpos[self.geom][1:], []
+        for centre, normal in faces(self.cfg, self.chain, q, gb.DIGITS).values():
+            a, b = axis - centre[1:], normal[1:]
+            out.append(np.degrees(np.arccos(np.clip(a @ b / max(np.linalg.norm(a) * np.linalg.norm(b), 1e-9), -1, 1))))
+        return np.array(out)
+
     def trial(self, command, place_mm, s0: float = READY_S, frames: list | None = None) -> dict:
         """``command(s)``: the hand (deg) at closing ``s``."""
         mj, m, d = self.mj, self.m, self.d
         room = self.put(command(s0), place_mm)
-        out = {"room_mm": 1000 * room, "carried": 0.0, "loaded": np.zeros(8, bool), "beside_n": 0.0, "on_n": 0.0, "s": s0}
+        out = {"room_mm": 1000 * room, "carried": 0.0, "loaded": np.zeros(8, bool), "beside_n": 0.0, "on_n": 0.0, "s": s0,
+               "away": np.full(4, 90.0)}
         if room < 0.0:
             return out
         m.opt.gravity[:], m.body_gravcomp[:] = 0.0, self.gravcomp
@@ -174,7 +192,7 @@ class TopCloser:
                     since = 0.0
             else:
                 since += 0.02
-        last = np.array(on[-10:])
+        last, out["away"] = np.array(on[-10:]), self.turned_away()
         self._table(False)
         m.body_gravcomp[1:] = 1.0
         m.body_gravcomp[m.body("object").id] = 0.0
@@ -205,19 +223,20 @@ def _trials(job) -> list:
     for p in candidates:
         ready, closed, place = postures(p)
         r = _CLOSERS[seed].trial(lambda s: way(ready, closed, s), place)  # noqa: B023
-        out.append(np.concatenate(([r["carried"], min(max(-r["room_mm"], 0.0) / 10.0, 2.0) + (r["room_mm"] < 0), r["beside_n"], r["on_n"], r["s"]], r["loaded"])))
+        out.append(np.concatenate(([r["carried"], min(max(-r["room_mm"], 0.0) / 10.0, 2.0) + (r["room_mm"] < 0), r["beside_n"], r["on_n"], r["s"]], r["loaded"], r["away"])))
     return out
 
 
 def evaluate(pool, candidates, seeds) -> np.ndarray:
-    """(objects, candidates, [carried, does not fit (0; 1 + cm too tight), N beside, N on, s, 8 x loaded])."""
+    """(objects, candidates, [carried, does not fit (0; 1 + cm too tight), N beside, N on, s, 8 x loaded, 4 x deg turned away])."""
     return np.array(list(pool.map(_trials, [(int(s), np.asarray(candidates)) for s in seeds])))
 
 
 def score(result: np.ndarray) -> np.ndarray:
-    mean, on = result.mean(0), result[:, :, 5:].reshape(*result.shape[:2], 2, 4).any(2)  # digits, thumb first
-    return (mean[:, 0] + 1.5 * (np.sqrt(mean[:, 5:]) * TIP_WEIGHT).mean(1)
-            + 0.5 * (on[:, :, 0] & (on[:, :, 1:].sum(2) >= 2)).mean(0) - 0.02 * mean[:, 2] - mean[:, 1])
+    mean, on = result.mean(0), result[:, :, 5:13].reshape(*result.shape[:2], 2, 4).any(2)  # digits, thumb first
+    return (mean[:, 0] + 1.5 * (np.sqrt(mean[:, 5:13]) * TIP_WEIGHT).mean(1)
+            + 0.5 * (on[:, :, 0] & (on[:, :, 1:].sum(2) >= 2)).mean(0) - 0.02 * mean[:, 2] - mean[:, 1]
+            - (mean[:, 13:] @ np.array([0.1, 0.25, 0.1, 0.25])) / 60.0)
 
 
 def search(pool, minutes: float, seed: int = 0, population: int = 24, objects: int = 20, first=FIRST, spread=SPREAD,
@@ -237,10 +256,11 @@ def search(pool, minutes: float, seed: int = 0, population: int = 24, objects: i
 
 
 def summary(result: np.ndarray) -> str:
-    v, on = result[:, 0].mean(0), result[:, 0, 5:].reshape(-1, 2, 4).any(1)
-    return (f"carried {v[0]:.0%}, does not fit {(result[:, 0, 1] > 0).mean():.0%}, sensors {v[5:].sum():.2f}, thumb + 2 fingers "
+    v, on = result[:, 0].mean(0), result[:, 0, 5:13].reshape(-1, 2, 4).any(1)
+    return (f"carried {v[0]:.0%}, does not fit {(result[:, 0, 1] > 0).mean():.0%}, sensors {v[5:13].sum():.2f}, thumb + 2 fingers "
             f"{(on[:, 0] & (on[:, 1:].sum(1) >= 2)).mean():.0%}, on {v[3]:.1f} N, beside {v[2]:.1f} N, s {v[4]:.2f} | "
-            + " ".join(f"{n} {x:.2f}" for n, x in zip(gb.SENSORS, v[5:])))
+            + " ".join(f"{n} {x:.2f}" for n, x in zip(gb.SENSORS, v[5:13]))
+            + f" | turned away {v[13:].round().astype(int).tolist()} deg")
 
 
 def main() -> int:
