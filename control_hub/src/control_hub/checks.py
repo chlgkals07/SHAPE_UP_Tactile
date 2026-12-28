@@ -55,7 +55,8 @@ def _sh(args: list[str] | str, timeout: float, shell: bool = False) -> tuple[int
 def _ping(target: str) -> tuple[bool, str, dict]:
     code, out = _sh(["ping", "-c", "1", "-W", "1", target], 3)
     if code != 0:
-        return False, out or "응답 없음", {}
+        # the summary line ("1 packets transmitted, ...") says no more than this
+        return False, "응답 없음" if "transmitted" in out else out or "응답 없음", {}
     match = PING_RTT.search(out)
     if match is None:
         return True, "응답 있음", {}

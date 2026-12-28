@@ -17,6 +17,7 @@ ID_PATTERN = re.compile(r"^[a-z0-9_]+$")
 LOCAL = "local"
 PROCESS_KINDS = ("service", "tool")
 LINK_PAGES = ("rec", "policy")
+PROFILE_PAGES = ("run", "policy")
 CHECK_KINDS = (
     "ping", "tcp", "file", "http", "ssh", "usb", "serial", "process", "no_process", "command",
 )
@@ -85,6 +86,8 @@ class Process:
     hints: tuple[Hint, ...] = ()
     page: str = ""  # also shown in the strip above this framed page
     not_while_recording: bool = False  # moves the arm: refused while the recorder records
+    short: str = ""      # the name on the main pages; `title` stays the full one
+    trial: bool = False  # a stand-in without hardware: listed under the trial runs
 
 
 @dataclass(frozen=True)
@@ -106,6 +109,11 @@ class Step:
     process: str | None = None        # the default; with `choices`, the first of them
     choices: tuple[str, ...] = ()     # either-or: one row, the person picks which one runs
     section: str | None = None        # a heading that groups the steps below it
+    title: str = ""                   # the row's own name and small text
+    sub: str = ""
+    first: tuple[str, ...] = ()       # tools run (and passed) before the process starts
+    prepare: bool = False             # started by the one "prepare" button: moves nothing
+    optional: bool = False            # not part of the order
 
 
 @dataclass(frozen=True)
@@ -114,6 +122,7 @@ class Profile:
     title: str
     steps: tuple[Step, ...]
     help: str = ""
+    page: str = ""  # "run" or "policy": this list is that main page
 
 
 @dataclass(frozen=True)
@@ -265,7 +274,7 @@ class _Sub:
 PROCESS_KEYS = {
     "title", "group", "kind", "host", "env", "cmd", "flags", "requires", "conflicts", "ready",
     "confirm_start", "confirm_stop", "input", "stop_grace_s", "help", "hints",
-    "page", "not_while_recording",
+    "page", "not_while_recording", "short", "trial",
 }
 TOP_KEYS = {
     "repo", "hosts", "envs", "processes", "checks", "profiles", "devices", "hints", "ui", "tmux",
@@ -342,6 +351,7 @@ def _process(pid: str, raw: Any, hosts: dict[str, Host], envs: dict[str, Any]) -
         input=bool(raw.get("input", False)), stop_grace_s=grace,
         help=str(raw.get("help", "")).strip(), hints=_hints(raw.get("hints"), f"{where}.hints"),
         page=page, not_while_recording=bool(raw.get("not_while_recording", False)),
+        short=str(raw.get("short", "")), trial=bool(raw.get("trial", False)),
     )
 
 
@@ -415,6 +425,28 @@ def _device(did: str, raw: Any, processes: dict[str, Process],
     )
 
 
+def _process_step(raw: dict[str, Any], where: str, processes: dict[str, Process]) -> Step:
+    """The long form: ``{process: id | [id, id], title, sub, first, prepare, optional}``."""
+    _known_keys(raw, {"process", "title", "sub", "first", "prepare", "optional"}, where)
+    pids = _strings(raw["process"], f"{where}.process")
+    first = _strings(raw.get("first"), f"{where}.first")
+    if not pids:
+        raise _fail(f"{where}.process", "프로세스 id 가 없습니다")
+    for ref in (*pids, *first):
+        if ref not in processes:
+            raise _fail(where, f"'{ref}' 는 프로세스가 아닙니다")
+    for ref in first:
+        if processes[ref].kind != "tool":
+            raise _fail(f"{where}.first", f"'{ref}' 는 kind: tool 이 아닙니다")
+    prepare = bool(raw.get("prepare", False))
+    if prepare and any(processes[ref].confirm_start for ref in (*pids, *first)):
+        raise _fail(f"{where}.prepare",
+                    "켜기 전 확인(confirm_start)이 있는 것은 한 번에 켤 수 없습니다")
+    return Step(process=pids[0], choices=pids if len(pids) > 1 else (),
+                title=str(raw.get("title", "")), sub=str(raw.get("sub", "")), first=first,
+                prepare=prepare, optional=bool(raw.get("optional", False)))
+
+
 def load_config(path: Path | str) -> HubConfig:
     path = Path(path).expanduser()
     try:
@@ -482,7 +514,7 @@ def load_config(path: Path | str) -> HubConfig:
     for i, praw in enumerate(raw.get("profiles") or []):
         where = f"profiles[{i}]"
         praw = _mapping(praw, where)
-        _known_keys(praw, {"id", "title", "steps", "help"}, where)
+        _known_keys(praw, {"id", "title", "steps", "help", "page"}, where)
         _check_id(praw.get("id", ""), where)
         steps = []
         for j, sraw in enumerate(praw.get("steps") or []):
@@ -500,11 +532,19 @@ def load_config(path: Path | str) -> HubConfig:
                                   detail=str(sraw.get("detail", "")).strip()))
             elif isinstance(sraw, dict) and set(sraw) == {"section"}:
                 steps.append(Step(section=str(sraw["section"])))
+            elif isinstance(sraw, dict) and "process" in sraw:
+                steps.append(_process_step(sraw, f"{where}.steps[{j}]", processes))
             else:
                 raise _fail(f"{where}.steps[{j}]",
-                            "프로세스 id, [id, id] (택일), {note: 문장, detail: 설명}, {section: 제목} 중 하나여야 합니다")
+                            "프로세스 id, [id, id] (택일), {process: id, ...}, "
+                            "{note: 문장, detail: 설명}, {section: 제목} 중 하나여야 합니다")
+        page = str(praw.get("page", ""))
+        if page and page not in PROFILE_PAGES:
+            raise _fail(f"{where}.page", f"{', '.join(PROFILE_PAGES)} 중 하나여야 합니다")
+        if page and page in {p.page for p in profiles}:
+            raise _fail(f"{where}.page", f"'{page}' 페이지를 쓰는 실행표가 이미 있습니다")
         profiles.append(Profile(praw["id"], str(praw.get("title", praw["id"])), tuple(steps),
-                                str(praw.get("help", "")).strip()))
+                                str(praw.get("help", "")).strip(), page))
 
     devices = {
         did: _device(did, draw, processes, checks)

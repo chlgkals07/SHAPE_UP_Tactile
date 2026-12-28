@@ -75,9 +75,15 @@ def _step(step: Step) -> dict[str, Any]:
         return {"section": step.section}
     if step.note is not None:
         return {"note": step.note, "detail": step.detail}
+    out: dict[str, Any] = {"process": step.process}
     if step.choices:
-        return {"process": step.process, "choices": list(step.choices)}
-    return {"process": step.process}
+        out["choices"] = list(step.choices)
+    if step.first:
+        out["first"] = list(step.first)
+    for key in ("title", "sub", "prepare", "optional"):
+        if getattr(step, key):
+            out[key] = getattr(step, key)
+    return out
 
 
 def describe(cfg: HubConfig, tmux: Tmux) -> dict[str, Any]:
@@ -103,7 +109,7 @@ def describe(cfg: HubConfig, tmux: Tmux) -> dict[str, Any]:
                               for c in proc.confirm_start],
             "confirm_stop": [c.text for c in proc.confirm_stop],
             "input": proc.input, "ready": ready, "stop_grace_s": proc.stop_grace_s,
-            "page": proc.page,
+            "page": proc.page, "short": proc.short or proc.title, "trial": proc.trial,
         }
     return {
         "config_path": str(cfg.path),
@@ -114,7 +120,7 @@ def describe(cfg: HubConfig, tmux: Tmux) -> dict[str, Any]:
                           "help": c.help, "link": c.link, "page": c.page}
                    for c in cfg.checks.values()},
         "profiles": [
-            {"id": p.id, "title": p.title, "help": p.help,
+            {"id": p.id, "title": p.title, "help": p.help, "page": p.page,
              "steps": [_step(s) for s in p.steps]}
             for p in cfg.profiles
         ],
