@@ -166,6 +166,30 @@ processes:
     hints:
       - {match: "BULK_READ_FAIL", ignore: true}
 
+  leader_pose3:
+    title: 리더 단독 정렬 (pose_3)
+    short: 리더 정렬
+    group: Robot PC
+    host: robot_container
+    env: robot_ros
+    cmd: ros2 launch omy_pose_bringup omy_l100_leader_pose3.launch.py
+    requires: [zenoh_port]
+    conflicts: [arm_pose3, arm_stock, pack, unpack]
+    ready: {log: "LeaderSyncGravityCompensationController activated"}
+    stop_grace_s: 10
+    help: |
+      follower 없이 leader(OMY-L100)만 단독으로 띄워 pose_3 자세로 정렬·홀드한다.
+      리더 관절 정렬이나 모터 오류(Overload 등)를 확인할 때 사용한다.
+      팔 텔레옵(arm_pose3, arm_stock)과는 동시에 켤 수 없다.
+    confirm_start:
+      - leader 주변 공간이 비어 있다. 누르는 즉시 leader 가 pose_3 로 움직인다
+    confirm_stop:
+      - leader 를 손으로 받치고 있다 (끄면 leader 가 처질 수 있다)
+    hints:
+      - {match: "Overload Error|Hardware error occurred", hint: "해당 ID 모터에 과부하/하드웨어 오류가 발생했다. 케이블 끼임·기구 걸림·발열을 확인한다"}
+      - {match: "Failed to open the port \\[/dev/ttyUSB0\\]", hint: "Robot PC 에 leader USB(/dev/ttyUSB0)가 연결되지 않았거나 다른 프로세스가 점유 중이다"}
+      - {match: "package 'omy_pose_bringup' not found|omy_leader_sync_controller", hint: "컨테이너에 pose_3 패키지가 빌드되지 않았다. ./robot_pc/deploy_to_robot.sh 실행"}
+
   robot_precheck:
     title: 로봇 중복 실행 확인
     group: Robot PC
@@ -786,6 +810,15 @@ profiles:
     title: 팔 접기 · 펴기
     steps: [pack, unpack, arm_controllers, leader_echo]
 
+  - id: leader_align
+    title: 리더 단독 정렬
+    help: follower 없이 leader 만 pose_3 로 이동·정렬해 관절과 모터 오류를 확인한다.
+    steps:
+      - {note: 로봇 ON · leader USB 확인, detail: "Robot PC 에 leader USB(/dev/ttyUSB0)가 연결되어 있어야 한다. 팔 텔레옵(arm_pose3)은 끈 상태에서 실행한다."}
+      - robot_precheck
+      - zenohd
+      - leader_pose3
+
   - id: setup
     title: 장비 세팅
     help: 12/01 plan 0~4번 순서. 손이 움직이는 단계는 LEAP 앞에서만 한다.
@@ -897,7 +930,7 @@ devices:
     title: 팔
     recorder_stream: [arm_state, arm_action]
     checks: [zenoh_port]
-    processes: [arm_pose3, arm_inference_pose3, arm_stock, rosbag_arm]
+    processes: [arm_pose3, arm_inference_pose3, arm_stock, leader_pose3, rosbag_arm]
     tools: [arm_controllers, arm_return_pose3, leader_echo, check_arm_state, check_arm_action, pack, unpack]
     events:
       - {match: "Multi-turn|0xc", level: bad, text: "팔 모터 Multi-turn 오류"}
