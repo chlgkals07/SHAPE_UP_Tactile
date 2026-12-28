@@ -29,7 +29,12 @@ joint_map:
   thumb_ip_flex: ThumbIPStretch
 
 # 손가락 *_side 관절 배율 (생략 = 1). 방향이 반대면 -1, 끄려면 0.
-side_gain: {}
+# 글러브 *Spread는 +가 검지(엄지) 쪽, LEAP *_side는 +가 약지 쪽이라 -1이다. 12/22 녹화 40개의 골격과
+# LEAP FK로 확인했고, 12/24 실물에서 +1일 때 세 손가락이 모두 반대로 벌어졌다.
+side_gain:
+  index_mcp_side: -1.0
+  middle_mcp_side: -1.0
+  ring_mcp_side: -1.0
 
 # Manus용 주먹 목표 (도). postures.yaml fist(키보드·leader와 공유, 10/09 검증)는 건드리지 않고 덮어쓴다.
 # thumb_cmc_side(12번) 주먹 목표는 실측 전이라 0(= 주먹에서도 돌리지 않음). 실물에서 정한다.

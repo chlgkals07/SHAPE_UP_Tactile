@@ -84,10 +84,27 @@ def test_barely_moving_joint_borrows_its_finger_median():
 
 def test_side_spread_is_free_when_open_and_limited_in_a_fist():
     spread = glove(IndexSpread=18.0)
-    assert make().affine(HumanHand(spread))[J("index_mcp_side")] == pytest.approx(18.0)
+    assert make().affine(HumanHand(spread))[J("index_mcp_side")] == pytest.approx(-18.0)
     fist_spread = CAL.closed_angles + spread
     limited = make().affine(HumanHand(fist_spread))[J("index_mcp_side")]
-    assert limited == pytest.approx(CFG.side_floor_deg)
+    assert limited == pytest.approx(-CFG.side_floor_deg)
+
+
+@pytest.mark.parametrize("flex_deg", [0.0, 60.0])
+@pytest.mark.parametrize("finger, first", [("Index", 0), ("Middle", 4), ("Ring", 8)])
+def test_a_finger_moves_sideways_the_way_the_operator_does(finger, first, flex_deg):
+    """12/24 on hardware: all three fingers went outward when the operator's went inward.
+    Real glove: + *Spread is toward the index side (skeletons of the 40 takes of 12/22)."""
+    head = f"{finger.lower()}_tip_head"
+    across = CHAIN.link_position("mcp_joint", {}) - CHAIN.link_position("mcp_joint_3", {})
+
+    def tip(spread):
+        command = make().affine(HumanHand(glove(**{f"{finger}Spread": spread})))
+        command[first + 1] = flex_deg
+        joints = {str(j): np.radians(command[j]) for j in range(first, first + 4)}
+        return CHAIN.link_position(head, joints)
+
+    assert (tip(10.0) - tip(0.0)) @ across > 0.0 > (tip(-10.0) - tip(0.0)) @ across
 
 
 def test_ik_mode_without_keypoints_falls_back_to_affine():
