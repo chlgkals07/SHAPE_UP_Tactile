@@ -25,6 +25,13 @@ processes:
     ready: {check: zenoh_port}
     help: 가짜 라우터. 켜지면 /tmp/hub_fake_zenoh 파일이 생기고 "zenoh :7447" 점검이 통과한다.
 
+  precheck:
+    title: 로봇 중복 실행 확인 (가짜)
+    group: Robot PC
+    kind: tool
+    cmd: 'echo "--- ros2 node list ---"; sleep 1'
+    requires: [robot_power]
+
   arm:
     title: 팔 bringup (가짜)
     group: Robot PC
@@ -70,7 +77,12 @@ processes:
       echo "[leap] feedback read failed: feedback sync read failed for ID None: no status packet";
       done #
     flags:
-      - {id: dry_run, label: "dry-run (LEAP 을 건드리지 않고 로그만)", arg: --dry-run, default: true}
+      - {id: dry_run, label: "dry-run (LEAP 을 건드리지 않고 로그만)", arg: --dry-run, default: false}
+      - {id: thumb_ik, group: 리타게팅 방식, label: "기존 IK", arg: "--thumb ik", default: true}
+      - {id: thumb_tactile, group: 리타게팅 방식, label: "새 IK (12/24 실물에서 사용)", arg: "--thumb tactile"}
+      - {id: guide, group: 리타게팅 방식, label: "가이드: 핀치·감싸쥐기", arg: "--thumb tactile --grasp primitives"}
+      - {id: guide_top, group: 리타게팅 방식, label: "가이드: 위에서 컵 잡기 (이 동작만)", arg: "--thumb tactile --grasp top"}
+      - {id: affine, group: 리타게팅 방식, label: "affine (진단용)", arg: "--thumb affine"}
     requires: [manus]
     ready: {log: "\\[teleop\\] live"}
     confirm_start:
@@ -160,7 +172,7 @@ checks:
   zenoh_port:
     title: "zenoh :7447 (가짜)"
     file: /tmp/hub_fake_zenoh
-    help: 실행 페이지에서 "zenoh 라우터"를 켠다.
+    help: 수집 화면에서 "로봇 연결"을 켠다.
   leap_port:
     title: LEAP USB (가짜, 항상 있음)
     file: /tmp
@@ -183,17 +195,23 @@ checks:
 
 profiles:
   - id: collect
-    title: 수집 (팔 + 손 + 녹화)
-    help: 위에서부터 하나씩 켠다. 끌 때는 "전체 끄기"가 역순으로 끈다.
+    title: 수집
+    page: run
     steps:
-      - {note: "로봇 전원을 켠다 (도구 → 가짜 로봇 전원 켜기)"}
-      - {note: "LEAP 을 편 손으로 두고 5V 를 켠다"}
-      - manus
-      - zenohd
-      - {note: "LEAP 을 주먹으로 둔다. leader 를 손으로 잡는다"}
-      - arm
-      - leap_manus
-      - recorder
+      - {section: 시작 전}
+      - {note: 로봇 전원, detail: "세부 도구 → 전체 목록 → 가짜 로봇 전원 켜기"}
+      - {note: LEAP 5V (편 손)}
+      - {section: 켜기}
+      - {process: zenohd, title: 로봇 연결, sub: 중복 실행 확인 + zenoh 라우터, first: precheck, prepare: true}
+      - {process: manus, title: 글러브, sub: Manus 노드, prepare: true}
+      - {process: leap_check, title: LEAP 모터 확인}
+      - {process: arm, title: 팔 텔레옵}
+      - {process: leap_manus, title: 손 텔레옵, sub: Manus → LEAP}
+      - {process: recorder, title: 녹화기, prepare: true}
+  - id: policy
+    title: 모델 실행
+    page: policy
+    steps: [{section: 켜기}, {process: policy, title: 모델 실행기}]
   - id: hand_only
     title: 손만
     steps: [{note: "LEAP 을 편 손으로 두고 5V 를 켠다"}, manus, glovecal, leap_manus]

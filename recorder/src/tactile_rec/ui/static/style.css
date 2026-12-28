@@ -47,7 +47,7 @@ pre {
 #nav a.on { background: var(--ink); color: #fff; }
 .side-foot { margin-top: auto; padding: 0 10px; font-size: 14px; display: grid; gap: 4px; }
 .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--muted); margin-right: 7px; }
-.dot.ok { background: var(--ok); } .dot.bad { background: var(--bad); }
+.dot.ok { background: var(--ok); } .dot.bad { background: var(--bad); } .dot.warn { background: var(--warn); }
 
 main { padding: 22px 28px 48px; min-width: 0; max-width: 1760px; }
 .bar { display: flex; align-items: baseline; justify-content: space-between; gap: 18px; flex-wrap: wrap; margin-bottom: 16px; }
@@ -66,9 +66,9 @@ select { padding: 4px 8px; font-size: 14px; }
 input:focus, select:focus, button:focus-visible, a:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 
 /* ---- record page: content left, controls right ---- */
-.record-grid { display: grid; grid-template-columns: minmax(0, 1fr) 430px; gap: 16px; align-items: start; }
+.record-grid { display: grid; grid-template-columns: minmax(0, 1fr) clamp(320px, 32vw, 430px); gap: 16px; align-items: start; }
 .col-side { position: sticky; top: 16px; }
-@media (max-width: 1180px) {
+@media (max-width: 900px) {
   .record-grid { grid-template-columns: 1fr; }
   .col-side { order: -1; position: static; display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
   .col-side .panel { margin: 0; } .col-side .keys { display: none; }
@@ -155,7 +155,7 @@ input:focus, select:focus, button:focus-visible, a:focus-visible { outline: 2px 
 .btn.primary:hover { background: #2b2e36; }
 .btn.stop { background: var(--rec); border-color: var(--rec); color: #fff; }
 .btn.ok { background: var(--ok); border-color: var(--ok); color: #fff; }
-.btn.big { font-size: 20px; padding: 18px; min-height: 66px; }
+.btn.big { font-size: clamp(17px, 1.6vw, 20px); padding: 18px 10px; min-height: 66px; }
 .btn.small { font-size: 14px; padding: 8px 12px; min-height: 0; }
 .btn.danger { color: var(--bad); }
 .btn:disabled { opacity: 0.45; cursor: not-allowed; }
@@ -165,7 +165,31 @@ input:focus, select:focus, button:focus-visible, a:focus-visible { outline: 2px 
 .review { margin-top: 14px; font-size: 14px; }
 .review:empty { display: none; }
 .review td { padding: 3px 0; border: 0; font-size: 14px; } .review td:last-child { text-align: right; font-family: var(--mono); }
-.review .flag { color: var(--bad); font-weight: 600; margin: 8px 0 0; }
+.review ul { margin: 4px 0 8px; padding-left: 18px; }
+.review .flag { color: var(--bad); }
+.review .verdict { margin: 0 0 4px; font-size: 16px; font-weight: 600; }
+.verdict.good { color: var(--ok); } .verdict.check { color: var(--bad); }
+.review summary { cursor: pointer; color: var(--ink-2); }
+
+/* folded panels */
+.fold > summary { display: flex; align-items: center; gap: 12px; cursor: pointer; list-style: none; }
+.fold > summary::-webkit-details-marker { display: none; }
+.fold > summary::after { content: "▾"; margin-left: auto; color: var(--muted); }
+.fold[open] > summary::after { content: "▴"; } .fold[open] > summary { margin-bottom: 12px; }
+.fold > summary .dot { margin: 0; } .fold:not([open]) > summary .legend { display: none; }
+.view { position: relative; display: block !important; } .view summary { cursor: pointer; }
+.view-body { position: absolute; right: 0; top: 28px; z-index: 5; width: 340px; background: #fff; border: 1px solid var(--line);
+             border-radius: 8px; padding: 12px 14px; display: grid; gap: 10px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12); }
+.view-body p { margin: 0; }
+#return-box p { margin: 10px 0 0; font-size: 14px; }
+
+/* inside the Control Hub: its menu is on the left, so this one becomes a row of tabs */
+.embedded .app { display: block; }
+.embedded .side { position: static; height: auto; flex-direction: row; align-items: center; gap: 12px; padding: 8px 20px;
+                  border-right: 0; border-bottom: 1px solid var(--line); }
+.embedded .brand { display: none; } .embedded #nav { flex-direction: row; } .embedded #nav a { padding: 6px 12px; font-size: 15px; }
+.embedded .side-foot { margin: 0 0 0 auto; padding: 0; display: flex; gap: 16px; white-space: nowrap; }
+.embedded main { padding: 16px 20px 40px; }
 
 /* tables */
 table { border-collapse: collapse; width: 100%; }

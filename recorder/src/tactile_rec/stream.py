@@ -182,25 +182,44 @@ class Zeroable:
         self._zero_requested = threading.Event()
         self._zero_done = threading.Event()
         self._zero_result: dict[str, object] | None = None
+        self._zero_lock = threading.Lock()  # a request is either taken or called off
+        self._zero_running = False
 
     def zero(self) -> None:
-        self._zero_done.clear()
-        self._zero_requested.set()
+        with self._zero_lock:
+            self._zero_done.clear()
+            self._zero_requested.set()
+
+    @property
+    def zeroing(self) -> bool:
+        """The reader thread took a request and the board has not finished it."""
+        return self._zero_running
 
     def _take_zero_request(self) -> bool:
-        if not self._zero_requested.is_set():
-            return False
-        self._zero_requested.clear()
-        return True
+        with self._zero_lock:
+            if not self._zero_requested.is_set():
+                return False
+            self._zero_requested.clear()
+            self._zero_running = True
+            return True
 
     def _zero_finished(self, error: str = "") -> None:
-        self._zero_result = {"ok": not error, "error": error, "t_ns": self.clock.now_ns()}
-        self._zero_done.set()
+        with self._zero_lock:
+            self._zero_result = {"ok": not error, "error": error, "t_ns": self.clock.now_ns()}
+            self._zero_running = False
+            self._zero_done.set()
 
     def wait_zero(self, timeout_s: float) -> dict[str, object]:
         """{"ok", "error", "t_ns"} of the zero asked for last. t_ns is when it finished:
-        samples received after it are on the new baseline."""
+        samples received after it are on the new baseline.
+
+        A request the board has not taken up in time is called off. Otherwise it would run
+        whenever the board comes back, possibly in the middle of an episode."""
         if not self._zero_done.wait(timeout_s):
+            with self._zero_lock:
+                if self._zero_done.is_set():  # it finished in this very moment
+                    return dict(self._zero_result or {})
+                self._zero_requested.clear()
             return {
                 "ok": False, "t_ns": NO_TIME,
                 "error": f"no answer within {timeout_s:g} s (is the board connected?)",

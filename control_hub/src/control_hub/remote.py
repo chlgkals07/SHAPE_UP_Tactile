@@ -85,7 +85,12 @@ def run_probe(argv: list[str], ids: list[str], signal: str | None = None,
     if done.returncode != 0:
         detail = (done.stderr or done.stdout).strip().splitlines()
         raise OSError(detail[-1] if detail else f"exit {done.returncode}")
-    found = json.loads(done.stdout.strip().splitlines()[-1])
+    lines = done.stdout.strip().splitlines()
+    if not lines:
+        raise ValueError("응답이 비어 있음")
+    found = json.loads(lines[-1])
+    if not isinstance(found, dict):
+        raise ValueError(f"알 수 없는 응답: {lines[-1][:80]}")
     return {k: v for k, v in found.items() if isinstance(v, list)}
 
 
@@ -93,6 +98,9 @@ def run_probe(argv: list[str], ids: list[str], signal: str | None = None,
 class HostReport:
     checked_at: float = 0.0
     error: str | None = None
+    # `found` is what the host said at `found_at`. A look that failed keeps both: not being
+    # able to ask does not mean that nothing is running there.
+    found_at: float = 0.0
     found: dict[str, list[list[Any]]] = field(default_factory=dict)
 
 
@@ -126,6 +134,12 @@ class RemoteWatcher:
         self._wake = threading.Event()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
+        self._started = False
+
+    @property
+    def watching(self) -> bool:
+        """The background thread runs, so a host without a report yet will get one soon."""
+        return self._thread is not None
 
     def _ids(self, host: str) -> list[str]:
         return [p.id for p in self.cfg.processes.values() if p.host == host]
@@ -137,6 +151,8 @@ class RemoteWatcher:
         self.cfg = cfg
         with self._lock:
             self._errors.clear()
+        if self._started:
+            self.start()  # the first remote host may have come with this config
         self._wake.set()
 
     def refresh(self) -> None:
@@ -156,22 +172,26 @@ class RemoteWatcher:
             return min(self.interval_s, self._fast_interval_s)
         return self.interval_s
 
+    def _failed(self, host: str, error: str) -> HostReport:
+        with self._lock:
+            last = self._reports.get(host) or HostReport()
+            report = HostReport(time.time(), error, last.found_at, last.found)
+            self._reports[host] = report
+        return report
+
     def check(self, host: str) -> HostReport:
         if self._should_probe is not None and not self._should_probe(host):
-            report = HostReport(checked_at=time.time(), error="ping 없음")
             with self._lock:
-                self._reports[host] = report
                 self._errors.pop(host, None)
-            return report
-        report = HostReport(checked_at=time.time())
+            return self._failed(host, "ping 없음")
+        asked_at = time.time()
         try:
-            report.found = self._run(probe_command(self.cfg.hosts[host]), self._ids(host))
-        except (OSError, ValueError, subprocess.SubprocessError) as exc:
-            report.error = str(exc) or type(exc).__name__
+            found = self._run(probe_command(self.cfg.hosts[host]), self._ids(host))
+        except Exception as exc:  # noqa: BLE001 - whatever went wrong, the watching must go on
             with self._lock:
-                self._reports[host] = report
                 self._errors[host] = self._errors.get(host, 0) + 1
-            return report
+            return self._failed(host, str(exc) or type(exc).__name__)
+        report = HostReport(checked_at=asked_at, found_at=asked_at, found=found)
         with self._lock:
             self._reports[host] = report
             self._errors[host] = 0
@@ -183,7 +203,8 @@ class RemoteWatcher:
             raise ValueError(signal)
         found = self._run(probe_command(self.cfg.hosts[host]), self._ids(host), signal, pid)
         with self._lock:
-            self._reports[host] = HostReport(checked_at=time.time(), found=found)
+            now = time.time()
+            self._reports[host] = HostReport(checked_at=now, found_at=now, found=found)
             self._errors.pop(host, None)
             self._fast_until = self._now() + self._fast_window_s
         self._wake.set()
@@ -195,6 +216,7 @@ class RemoteWatcher:
 
     # ---- thread ----
     def start(self) -> None:
+        self._started = True
         if self._thread is None and self.hosts():
             self._thread = threading.Thread(target=self._loop, name="remote-watch", daemon=True)
             self._thread.start()

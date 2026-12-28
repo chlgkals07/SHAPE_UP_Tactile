@@ -174,7 +174,7 @@ class Recorder:
 
     def preflight(self) -> list[str]:
         """Reasons not to start recording, in words for the operator. Empty means ready."""
-        problems = []
+        problems = [f"{name}: zeroing has not finished yet" for name in self.hub.zeroing()]
         for name, health in self.hub.health().items():
             stream = self.hub.streams[name]
             if stream.spec.required and health.status != STATUS_OK:
@@ -210,6 +210,10 @@ class Recorder:
         with self._lock:
             if self.state != IDLE:
                 raise RecorderError(f"cannot start while {self.state}")
+            busy = self.hub.zeroing()
+            if busy:  # not even with force: the baseline would change inside the episode
+                raise RecorderError("not ready to record", [
+                    f"{name}: zeroing has not finished yet" for name in busy])
             problems = self.preflight()
             if problems and not force:
                 raise RecorderError("not ready to record", problems)
@@ -278,12 +282,13 @@ class Recorder:
             else:
                 failure = None
                 self._writer = None
+                # In the same locked section: a second stop must never see "recording"
+                # without a writer.
+                self.state = REVIEW
+                summary = self._summary
         if failure is not None:
             self._notify("failed", episode=self._episode)
             raise failure
-        with self._lock:
-            self.state = REVIEW
-            summary = self._summary
         self._notify("stop", episode=self._episode)
         return summary
 

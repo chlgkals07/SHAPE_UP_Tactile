@@ -66,7 +66,7 @@ hints:
   - {match: "pal_statistics.*context cannot be slept", ignore: true}
   - {match: "zenohd: command not found", hint: "컨테이너 .bashrc 가 안 읽힌 셸이다. envs.robot_ros 의 source 줄을 확인한다"}
   - {match: "banner exchange", hint: "ping 과 TCP 22 가 되어도 이 오류면 USB 랜 허브 문제다 (10/09: 허브 교체로 해결)"}
-  - {match: "Could not resolve hostname|No route to host|Connection timed out|Network is unreachable", hint: "Robot PC 에 닿지 않는다. 오른쪽 띠의 로봇 ping 부터 본다 (이더넷, 공유 모드)"}
+  - {match: "Could not resolve hostname|No route to host|Connection timed out|Network is unreachable", hint: "Robot PC 에 닿지 않는다. 장비 화면의 로봇 ping 부터 본다 (이더넷, 공유 모드)"}
   - {match: "Permission denied \\(publickey", hint: "ssh 키가 등록되지 않았다. 터미널에서 ssh root@10.42.0.241 이 비밀번호 없이 되는지 확인한다"}
   - {match: "No such container|is not running", hint: "Robot PC 에서 cd /data/docker/open_manipulator && ./docker/container.sh start (인터넷 필요)"}
   - {match: "No module named 'manus_ros2_msgs'", hint: "LEAP_MANUS_WS 가 맞는지, Manus 워크스페이스를 colcon build 했는지 확인한다"}
@@ -82,6 +82,7 @@ processes:
     host: robot_container
     env: robot_ros
     cmd: ros2 run rmw_zenoh_cpp rmw_zenohd
+    requires: [robot_ping]
     ready: {check: zenoh_port}
     help: |
       Robot PC 컨테이너의 zenoh 라우터(:7447). 팔을 쓰는 동안 끄지 않는다.
@@ -91,6 +92,7 @@ processes:
 
   arm_pose3:
     title: 팔 텔레옵 기본 자세 (pose_3)
+    short: pose_3
     group: Robot PC
     host: robot_container
     env: robot_ros
@@ -119,6 +121,7 @@ processes:
 
   arm_inference_pose3:
     title: 팔 추론용 bringup (pose_3, follower 단독)
+    short: pose_3
     group: Robot PC
     host: robot_container
     env: robot_ros
@@ -142,6 +145,7 @@ processes:
 
   arm_stock:
     title: 팔 bringup 순정 (omy_ai)
+    short: 순정 omy_ai
     group: Robot PC
     host: robot_container
     env: robot_ros
@@ -162,13 +166,42 @@ processes:
     hints:
       - {match: "BULK_READ_FAIL", ignore: true}
 
+  leader_pose3:
+    title: 리더 단독 정렬 (pose_3)
+    short: 리더 정렬
+    group: Robot PC
+    host: robot_container
+    env: robot_ros
+    cmd: ros2 launch omy_pose_bringup omy_l100_leader_pose3.launch.py
+    requires: [zenoh_port]
+    conflicts: [arm_pose3, arm_stock, pack, unpack]
+    ready: {log: "LeaderSyncGravityCompensationController activated"}
+    stop_grace_s: 10
+    help: |
+      follower 없이 leader(OMY-L100)만 단독으로 띄워 pose_3 자세로 정렬·홀드한다.
+      리더 관절 정렬이나 모터 오류(Overload 등)를 확인할 때 사용한다.
+      팔 텔레옵(arm_pose3, arm_stock)과는 동시에 켤 수 없다.
+    confirm_start:
+      - leader 주변 공간이 비어 있다. 누르는 즉시 leader 가 pose_3 로 움직인다
+    confirm_stop:
+      - leader 를 손으로 받치고 있다 (끄면 leader 가 처질 수 있다)
+    hints:
+      - {match: "Overload Error|Hardware error occurred", hint: "해당 ID 모터에 과부하/하드웨어 오류가 발생했다. 케이블 끼임·기구 걸림·발열을 확인한다"}
+      - {match: "Failed to open the port \\[/dev/ttyUSB0\\]", hint: "Robot PC 에 leader USB(/dev/ttyUSB0)가 연결되지 않았거나 다른 프로세스가 점유 중이다"}
+      - {match: "package 'omy_pose_bringup' not found|omy_leader_sync_controller", hint: "컨테이너에 pose_3 패키지가 빌드되지 않았다. ./robot_pc/deploy_to_robot.sh 실행"}
+
   robot_precheck:
     title: 로봇 중복 실행 확인
     group: Robot PC
     kind: tool
     host: robot_container
     env: robot_ros
-    cmd: 'echo "--- zenohd ---"; pgrep -a zenohd; echo "--- ros2 node list ---"; ros2 node list'
+    requires: [robot_ping]
+    cmd: >-
+      echo "--- zenohd ---"; pgrep -a zenohd; echo "--- ros2 node list ---"; N=$(ros2 node list); S=$?; echo "$N";
+      if echo "$N" | grep -qE "follower|leader|controller_manager"; then echo "[precheck] arm nodes are already up"; fi; exit $S
+    hints:
+      - {match: "\\[precheck\\] arm nodes are already up", hint: "팔 노드가 이미 떠 있다. 이 화면에서 켠 팔이 아니면, 팔을 다시 켜지 말고 로봇 쪽을 먼저 확인한다"}
     help: |
       컨테이너의 자동 실행 서비스가 follower/leader 를 이미 띄웠는지 본다.
       둘 다 비어 있으면 zenoh 라우터와 팔 bringup 을 켠다. 떠 있으면 그대로 쓰고 다시 켜지 않는다.
@@ -189,6 +222,8 @@ processes:
     host: robot_container
     env: robot_ros
     cmd: ros2 run omy_pose_bringup return_to_pose3
+    page: rec
+    not_while_recording: true
     requires: [zenoh_port]
     conflicts: [pack, unpack]
     ready: {log: "\\[omy_pose_bringup\\] READY: .*returned to pose_3"}
@@ -218,6 +253,7 @@ processes:
     host: robot_container
     env: robot_ros
     cmd: ros2 launch open_manipulator_bringup omy_3m_pack.launch.py
+    not_while_recording: true
     conflicts: [unpack]
     help: |
       home → pack ([0, 0, −150°, −30°, 0, 0], 각 10초). 끝나면 "끄기"로 닫는다.
@@ -234,6 +270,7 @@ processes:
     host: robot_container
     env: robot_ros
     cmd: ros2 launch open_manipulator_bringup omy_3m_unpack.launch.py
+    not_while_recording: true
     help: 접힌 자세에서 home(전부 0)으로 편다. 끝나면 "끄기"로 닫는다.
     confirm_start:
       - 팔 bringup 을 껐다 (동시에 실행하면 안 된다)
@@ -278,22 +315,22 @@ processes:
     env: teleop
     cmd: leap_manus --record-udp
     flags:
-      - {id: dry_run, label: "dry-run (LEAP 을 건드리지 않고 로그만)", arg: --dry-run, default: true}
-      # 여러 개 켜면 뒤에 오는 것이 이긴다
-      - {id: tactile, label: "4단계: 엄지 새 IK (tactile, 12/24 실물 사용)", arg: "--thumb tactile", default: false}
-      - {id: power, label: "power grasp 모드 (엄지 새 IK 포함, 시뮬만 확인, 정밀 핀치는 끄고)", arg: "--thumb tactile --grasp power", default: false}
-      - {id: synergy, label: "tactile synergy 모드 (엄지 새 IK 포함, 시뮬만 확인, 검지 핀치 외 정밀 작업은 끄고)", arg: "--thumb tactile --grasp synergy", default: false}
-      - {id: primitives, label: "7단계: 동작 가이드 (핀치, tripod, 감싸쥐기는 엄지가 먼저 돌아 나옴. 4단계 포함, 시뮬만 확인)", arg: "--thumb tactile --grasp primitives", default: false}
-      - {id: top, label: "위에서 컵 잡기 (손바닥 아래, 손가락과 엄지가 원형으로. 이 동작만 됨. 4단계 포함, 시뮬만 확인)", arg: "--thumb tactile --grasp top", default: false}
-      - {id: primitives_v1, label: "7단계 이전 버전 (감싸쥐기 엄지가 손가락과 같은 비율, 비교용, 시뮬만 확인)", arg: "--thumb tactile --grasp primitives_v1", default: false}
+      - {id: dry_run, label: "dry-run (LEAP 을 건드리지 않고 로그만)", arg: --dry-run, default: false}
       - {id: publish, label: "ROS 토픽 발행 (/leap/*, rosbag 녹화용)", arg: --publish, default: true}
-      - {id: affine, label: "엄지 affine (진단용)", arg: "--thumb affine", default: false}
+      # 리타게팅 방식 (하나만 고른다). 방식이 늘면 leap_teleop --thumb / --grasp 에 넣고 여기 한 줄을 더한다
+      - {id: thumb_ik, group: 리타게팅 방식, label: "기존 IK", arg: "--thumb ik", default: true}
+      - {id: thumb_tactile, group: 리타게팅 방식, label: "새 IK (12/24 실물에서 사용)", arg: "--thumb tactile"}
+      # 가이드: 새 IK 위에서 정해진 동작으로 이끈다. 12/28 현재 시뮬레이션에서만 확인
+      - {id: guide, group: 리타게팅 방식, label: "가이드: 핀치·감싸쥐기", arg: "--thumb tactile --grasp primitives"}
+      - {id: guide_top, group: 리타게팅 방식, label: "가이드: 위에서 컵 잡기 (이 동작만)", arg: "--thumb tactile --grasp top"}
+      - {id: affine, group: 리타게팅 방식, label: "affine (진단용)", arg: "--thumb affine"}
     requires: [manus]
     conflicts: [leap_leader, leap_zero]
     ready: {log: "\\[teleop\\] live"}
     help: |
       글러브 → 리타게팅 → LEAP. 엄지 IK 가 기본이고 주먹이 safe-pose 다.
-      처음에는 dry-run 으로 "[teleop] live" 와 값 변화를 본 뒤, dry-run 을 끄고 다시 켠다.
+      켜면 바로 실제 손이 움직인다. 손 없이 값만 보려면 세부 도구의 "시험 실행"을 쓴다.
+      리타게팅 방식은 옵션에서 고른다. 바꾸려면 껐다 켠다. 실행 중인 방식은 이름 옆에 나온다.
       --record-udp 로 녹화기에 손 값을 보낸다 (받는 쪽이 없어도 영향 없음).
       manus_leap.yaml 은 시작할 때만 읽는다. 값을 바꾸면 껐다 켠다.
     confirm_start:
@@ -314,7 +351,7 @@ processes:
     env: teleop_zenoh
     cmd: leap_leader
     flags:
-      - {id: dry_run, label: "dry-run (LEAP 을 건드리지 않고 로그만)", arg: --dry-run, default: true}
+      - {id: dry_run, label: "dry-run (LEAP 을 건드리지 않고 로그만)", arg: --dry-run, default: false}
     requires: [zenoh_port]
     conflicts: [leap_zero]
     ready: {log: "\\[teleop\\] live"}
@@ -432,7 +469,7 @@ processes:
                 check_tactile_b, check_cam_wrist, check_cam_ext, tactile_values, tactile_zero]
     ready: {check: recorder_ui}
     help: |
-      팔·손·촉각·카메라를 한 시간축으로 기록한다. 켜지면 오른쪽 띠의 "녹화기 열기"(:8800)로 간다.
+      팔·손·촉각·카메라를 한 시간축으로 기록한다. 켜지면 "녹화" 화면에서 쓴다 (:8800).
       녹화기가 카메라를 직접 연다. ROS 카메라 노드와 같이 켤 수 없다.
       태스크·수집자는 녹화기 화면의 설정 페이지에서 바꾼다.
     hints:
@@ -442,6 +479,7 @@ processes:
 
   recorder_fake:
     title: 녹화기 (가짜 신호)
+    trial: true
     group: User PC
     env: recorder
     cmd: tactile-rec record --config config/rig.fake.yaml
@@ -450,6 +488,7 @@ processes:
 
   rosbag_all:
     title: rosbag 녹화 (팔 + 손 동시)
+    short: 팔 + 손
     group: User PC
     env: teleop
     cmd: python3 "{repo}/control_hub/scripts/rosbag_record.py" --mode all
@@ -464,6 +503,7 @@ processes:
 
   rosbag_hand:
     title: rosbag 녹화 (Manus + LEAP 손)
+    short: 손
     group: User PC
     env: teleop
     cmd: python3 "{repo}/control_hub/scripts/rosbag_record.py" --mode hand
@@ -476,6 +516,7 @@ processes:
 
   rosbag_arm:
     title: rosbag 녹화 (OMY 팔)
+    short: 팔
     group: User PC
     env: teleop
     cmd: python3 "{repo}/control_hub/scripts/rosbag_record.py" --mode arm
@@ -522,7 +563,7 @@ processes:
     flags:
       - {id: allow_hand, label: "손 UDP 허용 (runner.yaml 이 mode: hand 일 때)", arg: --allow-hand, default: false}
     conflicts: [recorder, recorder_fake, camera_ros, check_hand, check_glove, check_tactile_a,
-                check_tactile_b, check_cam_wrist, check_cam_ext]
+                check_tactile_b, check_cam_wrist, check_cam_ext, tactile_values, tactile_zero]
     ready: {check: policy_ui}
     help: |
       rig 의 팔·손·카메라를 녹화기와 같은 규칙으로 정렬해 정책 서버에 보내고, 받은 chunk 를 30 Hz 로 실행한다.
@@ -535,6 +576,7 @@ processes:
 
   policy_fake_server:
     title: 가짜 모델 서버 (hold)
+    trial: true
     group: User PC
     env: policy
     page: policy
@@ -550,8 +592,8 @@ processes:
     page: policy
     cmd: python3 -m leap_teleop.cli --source policy --safe-pose fist --release-timeout 5 --record-udp
     flags:
-      - {id: dry_run, label: "dry-run (LEAP 을 건드리지 않고 로그만)", arg: --dry-run, default: true}
-    conflicts: [leap_manus, leap_leader, leap_zero]
+      - {id: dry_run, label: "dry-run (LEAP 을 건드리지 않고 로그만)", arg: --dry-run, default: false}
+    conflicts: [leap_manus, leap_leader, leap_zero, leap_check, leap_torque_test, leap_joint_sweep, leap_fist]
     ready: {log: "\\[teleop\\] waiting"}
     help: |
       정책 실행기가 127.0.0.1:47810 으로 보내는 손 목표(deg)를 그대로 LEAP 에 보낸다. USB 는 이 프로세스만 연다.
@@ -617,6 +659,7 @@ processes:
     kind: tool
     env: recorder
     cmd: tactile-rec tactile tactile_a --config config/rig.yaml
+    conflicts: [tactile_zero, check_tactile_a]     # 같은 직렬 포트
     requires: [paxini_port]
     help: |
       보드가 보고하는 모듈과 rig.yaml places 를 맞춰 보고, 5초간 무부하 값을 낸다. 영점은 건드리지 않는다.
@@ -642,6 +685,7 @@ processes:
     kind: tool
     env: recorder
     cmd: tactile-rec check tactile_a --config config/rig.yaml
+    conflicts: [tactile_zero]
     help: missed 0, meta.layout 의 모듈이 실제 배선과 같아야 한다.
   check_tactile_b:
     title: "스트림 확인: tactile_b"
@@ -682,7 +726,7 @@ checks:
   zenoh_port:
     title: "zenoh :7447"
     tcp: "10.42.0.241:7447"
-    help: Robot PC 의 zenoh 라우터가 안 떠 있다. 실행 페이지에서 "zenoh 라우터"를 켠다.
+    help: Robot PC 의 zenoh 라우터가 안 떠 있다. 수집 화면에서 "로봇 연결"을 켠다.
   manus_core_off:
     title: MANUS Dashboard 꺼짐
     no_process: MANUS_Core
@@ -713,7 +757,7 @@ checks:
     title: 녹화기 UI (:8800)
     http: "http://127.0.0.1:8800/"
     link: 녹화기 열기
-    help: 녹화기가 꺼져 있다. 실행 페이지에서 켠다.
+    help: 녹화기가 꺼져 있다. 수집 화면에서 켠다.
   policy_server_up:
     title: 모델 서버 (:8000)
     http: "http://127.0.0.1:8000/healthz"
@@ -723,49 +767,59 @@ checks:
     http: "http://127.0.0.1:8810/"
     link: 모델 실행기 열기
     page: policy
-    help: 모델 실행기가 꺼져 있다. 실행 페이지에서 켠다.
+    help: 모델 실행기가 꺼져 있다. 모델 실행 화면에서 켠다.
 
 # 실행표. 가이드의 "켜는 순서": LEAP 5V(편 손) → Manus 노드 → zenohd → omy_ai_pose3 → leap_* → 녹화
 profiles:
+  # page: run / policy 는 왼쪽 메뉴의 "수집", "모델 실행" 화면이 된다. 나머지는 "세부 도구"에 나온다.
+  #   {process: id 또는 [id, id], title: 줄 이름, sub: 작은 글씨, first: 먼저 돌릴 도구,
+  #    prepare: true ("준비 시작"이 한 번에 켬. 움직이는 것은 넣을 수 없다), optional: true (순서에 없는 것)}
   - id: collect
     title: 수집
-    help: 위에서부터 하나씩. 끌 때는 "전체 끄기" (역순).
+    page: run
     steps:
-      - {section: 준비}
-      - {note: 로봇 전원 ON, detail: "LED 흰색, 이더넷 연결을 확인한다."}
-      - {note: LEAP 5V ON (편 손), detail: "손을 편 상태에서 켠다 (multi-turn 누적 초기화). 5V 차단 수단을 손 닿는 곳에 둔다."}
+      - {section: 시작 전}
+      - {note: 로봇 전원, detail: "LED 흰색, 이더넷 연결을 확인한다."}
+      - {note: LEAP 5V (편 손), detail: "손을 편 상태에서 켠다 (multi-turn 누적 초기화). 5V 차단 수단을 손 닿는 곳에 둔다."}
       - {note: 글러브 착용, detail: "MANUS Core Dashboard 는 끈다. 켜져 있으면 노드가 동글을 못 연다."}
-      - {section: 점검}
-      - manus
-      - leap_check
-      - robot_precheck
-      - zenohd
-      - {section: 팔}
-      - {note: LEAP 주먹 · pose_3 자동 정렬, detail: "팔이 움직이는 동안 LEAP 은 주먹. pose_3 텔레옵은 follower 이동 후 leader 도 자동 이동·동기화된다 (주변 비움)."}
-      - [arm_pose3, arm_stock]
-      - {section: 손 + 녹화}
-      - leap_manus
-      - recorder
-      - {section: 에피소드 사이 복귀}
-      - arm_return_pose3
+      - {section: 켜기}
+      - {process: zenohd, title: 로봇 연결, sub: 중복 실행 확인 + zenoh 라우터, first: robot_precheck, prepare: true}
+      - {process: manus, title: 글러브, sub: Manus 노드, prepare: true}
+      - {process: leap_check, title: LEAP 모터 확인}
+      - {process: [arm_pose3, arm_stock], title: 팔 텔레옵}
+      - {process: leap_manus, title: 손 텔레옵, sub: Manus → LEAP}
+      - {process: recorder, title: 녹화기, prepare: true}
+      - {section: 수집 중}
+      - {process: arm_return_pose3, title: 팔 pose_3 복귀, sub: 에피소드 사이 (녹화 화면에서는 R), optional: true}
+      - {process: [rosbag_all, rosbag_hand, rosbag_arm], title: rosbag 같이 녹화, optional: true}
 
   - id: policy
     title: 모델 실행
-    help: 처음에는 runner.yaml 을 mode dry_run 으로, leap_policy 는 dry-run 으로 켠다.
+    page: policy
     steps:
-      - {section: 준비}
-      - {note: "로봇 전원 ON, LED 흰색, 이더넷 연결"}
-      - {note: "LEAP 편 손, 5V ON (차단 수단은 손 닿는 곳)"}
-      - {section: 점검}
-      - leap_check
+      - {section: 시작 전}
+      - {note: 로봇 전원, detail: "LED 흰색, 이더넷 연결을 확인한다."}
+      - {note: LEAP 5V (편 손), detail: "손을 편 상태에서 켠다. 5V 차단 수단을 손 닿는 곳에 둔다."}
+      - {section: 켜기}
+      - {process: zenohd, title: 로봇 연결, sub: 중복 실행 확인 + zenoh 라우터, first: robot_precheck}
+      - {process: leap_check, title: LEAP 모터 확인}
+      - {process: [arm_inference_pose3, arm_stock], title: 팔 (추론용)}
+      - {process: leap_policy, title: 모델 → LEAP}
+      - {process: policy_server, title: 모델 서버, sub: π0.5}
+      - {process: policy, title: 모델 실행기}
+
+  - id: arm_tools
+    title: 팔 접기 · 펴기
+    steps: [pack, unpack, arm_controllers, leader_echo]
+
+  - id: leader_align
+    title: 리더 단독 정렬
+    help: follower 없이 leader 만 pose_3 로 이동·정렬해 관절과 모터 오류를 확인한다.
+    steps:
+      - {note: 로봇 ON · leader USB 확인, detail: "Robot PC 에 leader USB(/dev/ttyUSB0)가 연결되어 있어야 한다. 팔 텔레옵(arm_pose3)은 끈 상태에서 실행한다."}
       - robot_precheck
       - zenohd
-      - {section: 팔}
-      - [arm_inference_pose3, arm_stock]
-      - {section: 손 + 모델}
-      - leap_policy
-      - [policy_server, policy_fake_server]
-      - policy
+      - leader_pose3
 
   - id: setup
     title: 장비 세팅
@@ -775,7 +829,7 @@ profiles:
       - note: USB · 랜 연결
         detail: |
           U2D2(LEAP)와 Paxini 는 서로 다른 USB 컨트롤러에. 로봇 랜은 허브 없이 노트북에 직접.
-          D405 는 USB3 포트 (장치 탐색에서 5000 Mbps). 상태 띠의 로봇 ping 이 빨가면:
+          D405 는 USB3 포트 (장비 화면에서 5000 Mbps). 장비 화면의 로봇 ping 이 빨가면:
           nmcli connection modify "<그 어댑터의 연결>" ipv4.method shared 후 nmcli connection up.
       - {section: LEAP}
       - {note: LEAP 5V ON (편 손), detail: "손을 편 상태에서 켠다 (multi-turn 누적 초기화). 5V 차단 수단을 손 닿는 곳에 둔다."}
@@ -878,7 +932,7 @@ devices:
     title: 팔
     recorder_stream: [arm_state, arm_action]
     checks: [zenoh_port]
-    processes: [arm_pose3, arm_inference_pose3, arm_stock, rosbag_arm]
+    processes: [arm_pose3, arm_inference_pose3, arm_stock, leader_pose3, rosbag_arm]
     tools: [arm_controllers, arm_return_pose3, leader_echo, check_arm_state, check_arm_action, pack, unpack]
     events:
       - {match: "Multi-turn|0xc", level: bad, text: "팔 모터 Multi-turn 오류"}

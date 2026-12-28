@@ -465,7 +465,7 @@ MUJOCO_GL=egl PYTHONPATH=src python3 -m leap_teleop.sim.glove_grasp ~/shapeup_ma
 
 ## 엄지만 IK + 촉각 센서 (`ik_tactile`, 12/24)
 
-손가락은 affine, 엄지만 IK (WHIRL 2609.06009와 같은 구조). 코드: `retarget/thumb_tactile.py`. 기본값은 그대로 `ik`이고, 실물에서는 `leap_manus --thumb tactile`(= `ik_tactile_unbend`) 또는 Control Hub의 "엄지 새 IK"로 켠다. 실물은 아직 시험하지 않았다.
+손가락은 affine, 엄지만 IK (WHIRL 2609.06009와 같은 구조). 코드: `retarget/thumb_tactile.py`. 기본값은 그대로 `ik`이고, 실물에서는 `leap_manus --thumb tactile`(= `ik_tactile_unbend`) 또는 Control Hub의 "새 IK"로 켠다. 실물은 아직 시험하지 않았다.
 
 12/22 녹화 40개로 본 `ik` 엄지의 문제:
 
@@ -513,7 +513,7 @@ MUJOCO_GL=egl PYTHONPATH=src python3 -m leap_teleop.sim.glove_grasp ~/shapeup_ma
 
 ## Power grasp 모드 (`power_guide`, `power_touch`, 12/24)
 
-`leap_manus --thumb tactile --grasp power` (Control Hub: "power grasp 모드"). 기본값은 꺼짐이다. **시뮬레이션에서만 확인했다.**
+`leap_manus --thumb tactile --grasp power` (명령줄 전용). 기본값은 꺼짐이다. **시뮬레이션에서만 확인했다.**
 
 12/24 텔레옵 녹화의 실물 grasp 15개에서 엄지는 검지 앞에 서 있었고, 중지와 약지 센서면은 엄지 방향에서 61°, 84° 벗어나 있었다 (실측 관절의 중앙값). 저장된 grasp 자세나 물체 정보 없이, 손이 닫힐 때만 명령의 자유도를 줄인다 (`retarget/power_guide.py`).
 
@@ -536,7 +536,7 @@ MUJOCO_GL=egl PYTHONPATH=src python3 -m leap_teleop.sim.glove_grasp ~/shapeup_ma
 
 ## Tactile closing synergy (`synergy`, `synergy_touch`, 12/24 밤)
 
-`leap_manus --thumb tactile --grasp synergy` (Control Hub: "tactile synergy 모드"). 기본값은 꺼짐이다. **시뮬레이션에서만 확인했다.**
+`leap_manus --thumb tactile --grasp synergy` (명령줄 전용). 기본값은 꺼짐이다. **시뮬레이션에서만 확인했다.**
 
 power grasp 때 손가락 관절의 *비율*만 미리 정하고, 닫는 정도와 손가락별 차이는 운영자에게 남긴다. 물체 모양이나 grasp 목록은 온라인에서 쓰지 않는다.
 
@@ -566,7 +566,7 @@ power grasp 때 손가락 관절의 *비율*만 미리 정하고, 닫는 정도�
 
 ## Hand primitives (`primitives`, 12/25)
 
-`leap_manus --thumb tactile --grasp primitives` (Control Hub: "동작 가이드 모드"). 기본값은 꺼짐이다. **시뮬레이션에서만 확인했다.**
+`leap_manus --thumb tactile --grasp primitives` (Control Hub: "가이드: 핀치·감싸쥐기"). 기본값은 꺼짐이다. **시뮬레이션에서만 확인했다.**
 
 자주 쓰는 동작 몇 개로 손을 이끌고, 각 동작은 숫자 하나로 움직인다. 물체 모양이나 크기는 쓰지 않는다.
 
@@ -635,7 +635,7 @@ power grasp 때 손가락 관절의 *비율*만 미리 정하고, 닫는 정도�
 
 ### 위에서 컵 잡기 (`--grasp top`, 12/28)
 
-`leap_manus --thumb tactile --grasp top` (Control Hub: "위에서 컵 잡기"). 기본값은 꺼짐이다. **시뮬레이션에서만 확인했다.**
+`leap_manus --thumb tactile --grasp top` (Control Hub: "가이드: 위에서 컵 잡기"). 기본값은 꺼짐이다. **시뮬레이션에서만 확인했다.**
 
 손바닥이 서 있는 컵을 내려다보고, 손가락과 엄지가 원형으로 둘러 함께 닫힌다. 숫자는 운영자 손가락의 평균 굽힘 하나다. 물체 정보와 운영자의 엄지 방향은 쓰지 않는다.
 

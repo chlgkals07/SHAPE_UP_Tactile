@@ -216,18 +216,25 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     signal.signal(signal.SIGINT, _on_signal)
     signal.signal(signal.SIGTERM, _on_signal)
+    signal.signal(signal.SIGHUP, _on_signal)  # a closed terminal: the children would live on
 
     children: list[dict] = []
     for spec in specs:
         cmd = build_record_cmd(spec["bag_dir"], spec["topics"], storage=args.storage)
-        log_fp = spec["log_path"].open("wb")
-        proc = subprocess.Popen(
-            cmd,
-            env=spec["env"],
-            stdout=log_fp,
-            stderr=subprocess.STDOUT,
-            start_new_session=True,
-        )
+        try:
+            log_fp = spec["log_path"].open("wb")
+            proc = subprocess.Popen(
+                cmd,
+                env=spec["env"],
+                stdout=log_fp,
+                stderr=subprocess.STDOUT,
+                start_new_session=True,
+            )
+        except OSError as exc:
+            _stop_all(children)  # the first recorder must not go on alone
+            print(f"[rosbag] ERROR: {spec['name']} recorder did not start: {exc}",
+                  file=sys.stderr, flush=True)
+            return 1
         children.append({**spec, "cmd": cmd, "proc": proc, "log_fp": log_fp})
 
     # Wait up to 12 s for each child's sqlite3 .db3 file to appear.

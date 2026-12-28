@@ -25,7 +25,7 @@ def device_states(cfg: HubConfig, procs: dict[str, dict], checks: dict[str, Chec
             if result is None or result.ok is None:
                 continue
             if result.ok is False:
-                causes.append((2, f"{cfg.checks[cid].title}: {result.detail}"))
+                causes.append((2, f"{cfg.checks[cid].title}: {result.detail or '없음'}"))
             elif result.warn:
                 causes.append((1, result.warn))
         # What a running recorder last said about this device's streams. Unlike an event

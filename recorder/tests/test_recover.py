@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 
 from tactile_rec.convert.episode import convert_episode
 from tactile_rec.convert.load import Episode
-from tactile_rec.record import recover, session
+from tactile_rec.record import recover, session, writer
 from tactile_rec.record.session import IDLE, REVIEW, Recorder, RecorderError, list_episodes
 from tactile_rec.ui.server import create_app
 
@@ -173,3 +173,55 @@ def test_flush_period_comes_from_the_config(tmp_path):
     assert parse_config(raw).record.flush_s == 2.0
     with pytest.raises(ConfigError, match="flush_s"):
         parse_config(fake_config_dict(tmp_path, record={"flush_s": 0}))
+
+
+def test_power_cut_while_the_joined_chunks_are_removed_loses_nothing(rig, monkeypatch):
+    recorder = started(rig, 0.5)
+    for _ in range(4):
+        recorder._writer.flush()
+        rig.run(0.5, on_step=recorder.tick)
+    recorder._writer.flush()
+    recorder._writer.abort()
+    tmp_dir = recorder._tmp_dir
+    spec = json.loads((tmp_dir / "recording.json").read_text())["streams"]["hand"]
+    unlink, removed = type(tmp_dir).unlink, []
+
+    def cut(path, *args, **kwargs):
+        if len(removed) == 2:
+            raise KeyboardInterrupt
+        removed.append(path)
+        unlink(path, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(type(tmp_dir), "unlink", cut)
+        with pytest.raises(KeyboardInterrupt):
+            writer.assemble(tmp_dir, spec)
+    full = np.load(tmp_dir / "hand.npz")["seq"]
+    path = recover.keep(tmp_dir, "success")
+    assert np.array_equal(np.load(path / "hand.npz")["seq"], full) and len(full) > 100
+    assert not (path / "parts").exists()
+
+
+def test_unreadable_joined_file_falls_back_to_the_chunks(rig):
+    tmp_dir = cut_off(rig)
+    (tmp_dir / "hand.npz").write_bytes(b"not a zip")
+    path = recover.keep(tmp_dir, "success")
+    assert len(np.load(path / "hand.npz")["seq"]) > 50
+    assert (path / "hand.npz.damaged").exists()
+
+
+def test_a_second_stop_never_finds_recording_without_a_writer(rig):
+    recorder = started(rig)
+    lock, seen = recorder._lock, []
+
+    class Spy:
+        def __enter__(self):
+            return lock.__enter__()
+
+        def __exit__(self, *args):
+            seen.append((recorder.state, recorder._writer is None))
+            return lock.__exit__(*args)
+
+    recorder._lock = Spy()
+    recorder.stop()
+    assert ("recording", True) not in seen and recorder.state == REVIEW

@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Control Hub 개편 1차 초안</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:var(--background,#fff);color:var(--foreground,#171717);font:15px/1.5 var(--font-sans,system-ui,"Noto Sans KR",sans-serif)}
+.hub{--ok:#1b8a43;--wn:#b26a00;--bd:#d03535;--ln:var(--border,#dfe1e5);--mu:var(--muted-foreground,#666c77);--ws:var(--muted,#f5f5f6)}
+.hub button,.hub select,.hub input{font:inherit;color:inherit}
+.ctl{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;margin-bottom:12px;font-size:14px;color:var(--mu)}
+.ctl label{display:flex;gap:6px;align-items:center;cursor:pointer}
+.frame{display:grid;grid-template-columns:148px minmax(0,1fr);border:1px solid var(--ln);border-radius:var(--radius,10px);overflow:hidden}
+.side{background:var(--ws);border-right:1px solid var(--ln);padding:16px 10px;display:flex;flex-direction:column;gap:3px}
+.side b{padding:0 10px 10px}
+.side button{all:unset;cursor:pointer;padding:8px 10px;border-radius:7px;font-weight:500;display:flex;align-items:center}
+.side button:hover{background:var(--accent,#e9e9ec);color:var(--accent-foreground,#171717)}
+.side button.on{background:var(--primary,#171717);color:var(--primary-foreground,#fff)}
+.side button:focus-visible{outline:2px solid var(--ring,#888)}
+.side hr{width:100%;border:0;border-top:1px solid var(--ln);margin:8px 0}
+.cnt{margin-left:auto;background:var(--bd);color:#fff;border-radius:9px;padding:0 7px;font-size:12px}
+.main{padding:16px 18px 20px;min-width:0;position:relative;min-height:560px}
+h1{font-size:20px;margin:0}h2{font-size:15px;margin:0}
+.bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}.sp{margin-left:auto}
+.mu{color:var(--mu)}.sm{font-size:13px}
+.b{border:1px solid var(--ln);background:var(--background,#fff);border-radius:7px;padding:5px 12px;cursor:pointer;font-weight:600;white-space:nowrap}
+.b:hover{background:var(--accent,#eee);color:var(--accent-foreground,#171717)}
+.b.p{background:var(--primary,#171717);color:var(--primary-foreground,#fff);border-color:transparent}
+.b.d{color:var(--bd)}.b:disabled{opacity:.45;cursor:default}.b.x{padding:5px 9px;color:var(--mu)}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:#a9adb5;flex:none}
+.dot.ok{background:var(--ok)}.dot.wn{background:var(--wn)}.dot.bd{background:var(--bd)}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{display:flex;align-items:center;gap:7px;border:1px solid var(--ln);background:none;border-radius:16px;padding:3px 11px;cursor:pointer;font-size:14px}
+.chip.on{border-color:var(--foreground,#171717);font-weight:600}
+.pan{border:1px solid var(--ln);border-radius:9px;margin-bottom:12px;overflow:hidden}
+.pan>header{padding:8px 13px;background:var(--ws);display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.row{display:grid;grid-template-columns:20px 12px minmax(0,1fr) auto auto;gap:10px;align-items:center;padding:9px 13px;border-top:1px solid var(--ln)}
+.row.next{box-shadow:inset 3px 0 0 var(--foreground,#171717)}
+.row .n{color:var(--mu);font-size:13px}.row .t{min-width:0}.row .t small{color:var(--mu);margin-left:8px}
+.opt{padding:10px 13px 12px 45px;border-top:1px dashed var(--ln);background:var(--ws);font-size:14px;display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center}
+.opt label{display:flex;gap:6px;align-items:center}
+select{border:1px solid var(--ln);background:var(--background,#fff);border-radius:6px;padding:3px 6px}
+.alert{border:1px solid var(--bd);border-radius:9px;padding:9px 13px;margin-bottom:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.alert b{color:var(--bd)}
+pre{margin:0;font:12.5px/1.55 var(--font-mono,ui-monospace,Consolas,monospace);white-space:pre-wrap;overflow-wrap:anywhere;padding:10px 12px;height:210px;overflow:auto}
+pre .e{color:var(--bd);font-weight:600}pre .w{color:var(--wn)}
+.logs{display:grid;gap:10px;margin-bottom:12px}.logs.c2{grid-template-columns:repeat(2,minmax(0,1fr))}.logs .pan{margin:0}
+.logs header{padding:6px 10px}
+.two{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(190px,1fr);gap:12px}
+.cams{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:12px}
+.cam{background:#2c3036;color:#c9ccd2;border-radius:7px;aspect-ratio:16/10;display:grid;place-items:center;font-size:13px}
+.pad{padding:12px 13px}.big{font-size:30px;font-weight:700;font-variant-numeric:tabular-nums}
+.stack{display:grid;gap:7px}.stack .b{padding:9px 12px}
+.tac{display:flex;gap:14px;flex-wrap:wrap}.fg{text-align:center;font-size:13px}.pt{display:grid;grid-template-columns:repeat(5,8px);gap:4px;margin-bottom:4px}.pt i{width:8px;height:8px;border-radius:50%;background:var(--chart-1,#2563eb)}
+details summary{cursor:pointer}details.r{border-top:1px solid var(--ln);padding:9px 13px}
+details.r summary{display:flex;gap:10px;align-items:center}
+.why{border-top:1px solid var(--ln);margin-top:16px;padding-top:12px;font-size:14px}
+.why dl{display:grid;grid-template-columns:62px 1fr;gap:4px 10px;margin:6px 0 0}.why dt{font-weight:600}.why dd{margin:0;color:var(--mu)}
+.dlg{position:absolute;inset:0;background:rgba(0,0,0,.45);display:grid;place-items:center;z-index:5;padding:16px}
+.dlg>div{background:var(--popover,#fff);color:var(--popover-foreground,#171717);border-radius:10px;padding:18px;max-width:420px;width:100%}
+.dlg label{display:flex;gap:8px;margin:9px 0;align-items:flex-start}
+@media(max-width:640px){.frame{grid-template-columns:1fr}.side{flex-direction:row;flex-wrap:wrap;border-right:0;border-bottom:1px solid var(--ln)}.side b{display:none}.side hr{display:none}.two,.logs.c2{grid-template-columns:1fr}.row{gap:8px}}
+</style></head><body><div class="hub">
+<div class="ctl"><span>예시 데이터로 만든 화면입니다. 버튼을 눌러볼 수 있고, 로봇에는 연결되지 않습니다.</span>
+<label><input type="checkbox" id="prob"> 문제 상황 보기</label><label><input type="checkbox" id="why" checked> 기존과 달라진 점</label></div>
+<div class="frame"><nav class="side" id="nav"></nav><section class="main" id="main"></section></div></div>
+<script>
+const $=q=>document.querySelector(q),DEV={robot:'로봇 PC',arm:'팔',leap:'LEAP',glove:'글러브',tactile:'촉각',cw:'손목 카메라',ce:'외부 카메라'};
+let page=location.hash.slice(1)||'run',bad=false,why=true,layout=2,filt='all',open=null,dlg=null,ep='idle',t0=0,arming=false;
+const on={},prep={};let panes=['arm','leap','rec','robot'];
+const STEPS=[
+ {id:'zen',t:'로봇 연결',s:'중복 실행 확인 + zenoh 라우터'},
+ {id:'man',t:'글러브',s:'Manus 노드'},
+ {id:'chk',t:'LEAP 모터 확인',tool:1},
+ {id:'arm',t:'팔 텔레옵',s:'pose_3',ask:['작업 공간을 비웠고 비상 정지 수단을 확인했다','LEAP 은 주먹 상태다'],opt:'<label>시작 자세 <select><option>pose_3 (기본)</option><option>순정 omy_ai</option></select></label>'},
+ {id:'hand',t:'손 텔레옵',s:'Manus → LEAP',ask:['LEAP 5V 차단 수단이 손 닿는 곳에 있다','손가락 주변에 손·케이블이 없다'],opt:'<label><input type="checkbox" checked> ROS 토픽 발행</label><label><input type="checkbox"> 엄지 affine (진단용)</label>'},
+ {id:'rec',t:'녹화기'}];
+const MODEL=[{id:'zen',t:'로봇 연결'},{id:'chk',t:'LEAP 모터 확인',tool:1},
+ {id:'armi',t:'팔 (추론용)',s:'pose_3, follower 만',ask:['작업 공간을 비웠고 비상 정지 수단을 확인했다'],opt:'<label>시작 자세 <select><option>pose_3 (기본)</option><option>순정 omy_ai</option></select></label>'},
+ {id:'lp',t:'모델 → LEAP',ask:['LEAP 5V 차단 수단이 손 닿는 곳에 있다']},
+ {id:'srv',t:'모델 서버',s:'π0.5'},{id:'run',t:'모델 실행기'}];
+const LOG={robot:['[zenohd] listening on :7447','[precheck] follower/leader 중복 없음'],
+ arm:['[omy_pose_bringup] follower home → pose_3','[omy_pose_bringup] READY: follower and leader synced at pose_3','[omy_pose_bringup] TELEOP ACTIVE'],
+ leap:['[teleop] waiting','[teleop] live, 50 Hz'],glove:['[manus] integrated mode','[manus] /manus_glove_0 120 Hz'],
+ tactile:['[tactile-rec] stream tactile_a: ok'],cam:['[tactile-rec] stream cam_wrist: ok','[tactile-rec] stream cam_ext: ok'],
+ rec:['[tactile-rec] stream arm_state: ok','[tactile-rec] stream hand: ok','[tactile-rec] stream tactile_a: ok','[tactile-rec] stream cam_wrist: ok']};
+const LN={robot:'로봇 PC',arm:'팔',leap:'LEAP',glove:'글러브',tactile:'촉각 (녹화기에서)',cam:'카메라 (녹화기에서)',rec:'녹화기'};
+const WHY={
+run:{빼기:'홈 페이지, 오른쪽 상태 띠, 긴 설명문, 화면에 보이던 dry-run 체크',합치기:'홈 + 실행표 → 이 화면 하나. 로봇 중복 확인 + zenoh → "로봇 연결" 한 줄',옮기기:'팔 종류와 손 옵션은 각 줄의 ⋯ 안으로',추가:'"준비 시작" (로봇 연결·글러브·녹화기를 한 번에, 팔과 손은 제외), 실제로 켠 옵션 표시, 세션마다 초기화되는 준비 체크'},
+rec:{빼기:'단축키 전체 목록, 항상 펼쳐진 스트림 표',접기:'손 관절 막대, 정상 스트림',옮기기:'촉각 화살표와 색 범위는 보기 설정으로. 센서 상세는 장비 페이지로',추가:'팔·손 상태, 수집 목표, 에피소드 품질 판정, 버리기 두 번 누르기, 녹화 중 복귀 차단'},
+model:{빼기:'가짜 모델 서버와 dry-run 선택',옮기기:'둘 다 세부 도구의 "시험 실행"으로',유지:'켜는 순서와 확인 절차'},
+logs:{합치기:'사고 + 사건 → "문제 기록" 하나',추가:'로그 창 1·2·4개 동시 보기, 창마다 장비 선택, 문제만 보기',참고:'촉각과 카메라는 자체 로그가 없어 녹화기 로그에서 해당 줄만 골라 보여줌'},
+dev:{합치기:'장비 7개의 개별 페이지 + 장치 탐색 → 이 화면 하나',줄이기:'정상 장비는 한 줄. latency timer, USB 속도 같은 주의는 여기서만 표시'},
+tools:{합치기:'rosbag 3개 → 1개, 스트림 확인 8개 → 1개',옮기기:'손만, leader 트리거, 추론, 장비 세팅, 팔 접기/펴기, 시험 실행',유지:'지금 있는 기능은 여기서 모두 실행 가능'}};
+const st=id=>on[id]?'ok':'';
+function row(s,i,list){const o=on[s.id],nx=!o&&list.slice(0,i).every(x=>on[x.id]),er=bad&&s.id==='chk';
+ return `<div class="row ${nx?'next':''}"><span class="n">${i+1}</span><span class="dot ${er?'bd':st(s.id)}"></span><span class="t"><b>${s.t}</b><small>${er?'모터 6 응답 없음':o?(s.tool?'정상':'켜짐'+(s.ask?' · 실동작':'')):(s.s||'')}</small></span>
+ <button class="b ${o?(s.tool?'':'d'):nx?'p':''}" data-go="${s.id}">${s.tool?(o?'다시 확인':'확인'):o?'끄기':'켜기'}</button><button class="b x" data-open="${s.id}" aria-label="${s.t} 세부 옵션">⋯</button></div>`+
+ (open===s.id?`<div class="opt">${s.opt||''}<button class="b" data-p="logs">로그</button><span class="mu">명령과 설명도 여기에 둡니다</span></div>`:'')}
+const chips=()=>`<div class="chips" style="margin-bottom:12px">${Object.entries(DEV).map(([k,v])=>`<button class="chip" data-p="dev"><span class="dot ${bad&&k==='leap'?'bd':'ok'}"></span>${v}</button>`).join('')}</div>`;
+const alertBox=()=>bad?`<div class="alert"><span class="dot bd"></span><span><b>LEAP 모터 6 응답 없음</b> · 5V 와 커넥터를 확인하세요 <span class="mu">×3</span></span><button class="b sp" data-leaplog>로그 보기</button></div>`:'';
+const P={
+run(){const all=['zen','man','rec'].every(x=>on[x]);return `<div class="bar"><h1>수집</h1><span class="mu sm">세션 12-28 14:05</span><button class="b d sp" data-off>전체 끄기</button></div>${alertBox()}${chips()}
+<div class="pan"><header><h2>시작 전</h2>${['로봇 전원','LEAP 5V (편 손)','글러브 착용'].map((x,i)=>`<label class="sm"><input type="checkbox" data-prep="${i}" ${prep[i]?'checked':''}> ${x}</label>`).join('')}</header></div>
+<div class="pan"><header><h2>켜기</h2><button class="b sp" data-ready ${all?'disabled':''}>준비 시작</button></header>${STEPS.map(row).join('')}</div>
+<div class="pan"><header><h2>수집 중</h2></header><div class="pad chips"><button class="b" data-p="rec">녹화 화면</button><button class="b" data-home ${on.arm&&ep!=='rec'?'':'disabled'}>팔 pose_3 복귀</button><button class="b" data-go="bag">${on.bag?'rosbag 끄기':'rosbag 같이 녹화'}</button><select aria-label="rosbag 대상"><option>팔 + 손</option><option>손</option><option>팔</option></select></div></div>`},
+rec(){const s=(ep==='rec'?(Date.now()-t0)/1000:ep==='review'?t0:0).toFixed(1);
+const act=ep==='idle'?`<button class="b p" data-ep="rec">녹화 시작 (Space)</button><button class="b" data-x>촉각 영점 (Z)</button><button class="b" data-home ${on.arm?'':'disabled'}>팔 pose_3 복귀 (R)</button>`:ep==='rec'?`<button class="b p" data-ep="review">녹화 정지 (Space)</button><button class="b" data-x>표시 (M)</button>`:`<button class="b p" data-ep="idle">성공 저장 (S)</button><button class="b" data-ep="idle">실패 저장 (F)</button><button class="b d" data-drop>${arming?'한 번 더 누르면 버림':'버리기 (D)'}</button>`;
+return `<div class="bar"><h1>pick_cup</h1><span class="mu">성공 37 / 50 · 실패 4</span><button class="b" data-x>에피소드</button><button class="b" data-x>설정</button><span class="sp chips"><span class="chip"><span class="dot ${st('arm')}"></span>팔 ${on.arm?'텔레옵':'꺼짐'}</span><span class="chip"><span class="dot ${bad?'bd':st('hand')}"></span>손 ${bad?'문제':on.hand?'live':'꺼짐'}</span></span></div>${alertBox()}
+<div class="two"><div><div class="pan"><div class="cams"><div class="cam">손목 카메라</div><div class="cam">외부 카메라</div></div></div>
+<div class="pan"><header><h2>촉각</h2><button class="b x sp" data-open="tv">보기 설정</button></header>${open==='tv'?'<div class="opt" style="padding-left:13px"><label><input type="checkbox"> 화살표</label><label>색 최대 <select><option>3 N</option><option>10 N</option></select></label></div>':''}<div class="pad tac">${['엄지','검지','중지','약지'].map((f,k)=>`<div class="fg"><div class="pt">${Array.from({length:25},(_,i)=>`<i style="opacity:${(.15+.8*Math.exp(-((i%5-2)**2+((i/5|0)-1-k%3)**2)/2.5)).toFixed(2)}"></i>`).join('')}</div>${f}</div>`).join('')}</div></div><div class="pan"><details class="r" style="border:0"><summary><b>손</b><span class="mu sm">명령 / 측정 각도</span></summary><p class="mu sm">기존 관절 16개 막대가 여기에 들어갑니다.</p></details></div></div>
+<div><div class="pan pad"><b>${{idle:'대기',rec:'● 녹화 중',review:'검토'}[ep]}</b> <span class="mu">ep_0042</span><div class="big" id="tm">${s} s</div>${ep==='review'?`<p style="margin:4px 0 10px"><b style="color:var(${bad?'--wn':'--ok'})">${bad?'확인 필요':'정상'}</b> <span class="mu sm">${bad?'손목 카메라 18프레임 누락':'모든 스트림 기록됨'}</span></p>`:''}<div class="stack">${act}</div></div>
+<div class="pan"><details class="r" style="border:0" ${bad?'open':''}><summary><span class="dot ${bad?'wn':'ok'}"></span>${bad?'정상 6 · 느림 1':'스트림 7개 정상'}</summary><div class="sm mu" style="margin-top:6px">${bad?'cam_wrist 21 / 30 Hz<br>':''}arm_state, arm_action, hand, glove, tactile_a, cam_ext</div></details></div></div></div>`},
+model(){return `<div class="bar"><h1>모델 실행</h1><button class="b d sp" data-off>전체 끄기</button></div>${alertBox()}<div class="pan"><header><h2>켜기</h2></header>${MODEL.map(row).join('')}</div><div class="pan"><header><h2>실행기</h2></header><div class="pad mu">실행기가 켜지면 지금의 시작 / 정지 / 리셋 화면이 여기에 나옵니다.</div></div>`},
+logs(){const pick=k=>Object.entries(LN).map(([a,b])=>`<option value="${a}" ${a===k?'selected':''}>${b}</option>`).join('');
+const lines=k=>{const a=LOG[k].map((x,i)=>`<div>14:05:${String(10+i*7)} ${x}</div>`);if(bad&&k==='leap')a.push('<div class="e">14:06:02 Missing or unresponsive DYNAMIXEL IDs: [6]  ×3</div>');if(bad&&(k==='cam'||k==='rec'))a.push('<div class="w">14:06:10 [tactile-rec] stream cam_wrist: slow</div>');return (filt==='bad'?a.filter(x=>x.includes('class=')):a).join('')||'<span class="mu">문제가 없습니다</span>'};
+return `<div class="bar"><h1>로그</h1><span class="chips">${[1,2,4].map(n=>`<button class="chip ${layout===n?'on':''}" data-lay="${n}">창 ${n}개</button>`).join('')}</span><span class="chips sp"><button class="chip ${filt==='all'?'on':''}" data-f="all">모든 줄</button><button class="chip ${filt==='bad'?'on':''}" data-f="bad">문제만</button></span></div>
+<div class="logs ${layout>1?'c2':''}">${panes.slice(0,layout).map((k,i)=>`<div class="pan"><header><select data-pane="${i}" aria-label="로그 창 ${i+1}">${pick(k)}</select><span class="mu sm sp">자동 따라가기</span></header><pre tabindex="0">${lines(k)}</pre></div>`).join('')}</div>
+<div class="pan"><header><h2>문제 기록</h2><span class="mu sm">같은 문제는 한 줄로 묶음</span><button class="b sp" data-x>세션 zip</button></header>${bad?`<div class="row"><span></span><span class="dot bd"></span><span class="t"><b>LEAP</b> 모터 6 응답 없음<small>14:06 ×3</small></span><button class="b" data-leaplog>로그</button><span></span></div><div class="row"><span></span><span class="dot wn"></span><span class="t"><b>손목 카메라</b> 느림<small>14:06 ×1</small></span><button class="b" data-camlog>로그</button><span></span></div>`:'<div class="pad mu">문제가 없습니다</div>'}</div>`},
+dev(){const i={robot:'ping 0.4 ms · ssh · zenoh',arm:'follower / leader',leap:'/dev/ttyUSB0 · 모터 16개',glove:'동글 연결됨',tactile:'/dev/ttyACM0 · 모듈 8개',cw:'D405 · USB 5000 Mbps',ce:'D435i · USB 5000 Mbps'},tl={robot:['중복 실행 확인'],arm:['컨트롤러 확인','leader 값 읽기'],leap:['모터 확인','영점 기록','토크 시험','관절 방향'],glove:['편 손/주먹 기록','토픽 주기'],tactile:['무부하 값','영점'],cw:['스트림 확인'],ce:['스트림 확인']};
+return `<div class="bar"><h1>장비</h1><span class="mu">${bad?'6개 정상 · 1개 문제':'7개 모두 정상'}</span></div><div class="pan">${Object.entries(DEV).map(([k,v],n)=>{const e=bad&&k==='leap';return `<details class="r" ${n?'':'style="border:0"'} ${e?'open':''}><summary><span class="dot ${e?'bd':'ok'}"></span><b>${v}</b><span class="mu sm">${e?'모터 6 응답 없음':i[k]}</span></summary><div class="chips" style="margin:10px 0 2px 19px">${tl[k].map(x=>`<button class="b" data-x>${x}</button>`).join('')}<button class="b" data-devlog="${{cw:'cam',ce:'cam'}[k]||k}">로그 보기</button></div></details>`}).join('')}</div><div class="pan"><details class="r" style="border:0"><summary>꽂힌 USB 전체 보기</summary><p class="mu sm">기존 "장치 탐색" 표가 여기에 들어갑니다.</p></details></div>`},
+tools(){const g=[['다른 실행표',['손만','leader 트리거','추론 (pose_3)','장비 세팅','센서 확인']],['시험 실행 (장비가 움직이지 않음)',['손 텔레옵 dry-run','모델 → LEAP dry-run','가짜 녹화기','가짜 모델 서버']],['팔',['팔 접기','팔 펴기','컨트롤러 확인']]];
+return `<div class="bar"><h1>세부 도구</h1><span class="mu">매번 쓰지 않는 기능</span></div>${g.map(([a,b])=>`<div class="pan"><header><h2>${a}</h2></header><div class="pad chips">${b.map(x=>`<button class="b" data-x>${x}</button>`).join('')}</div></div>`).join('')}
+<div class="pan"><header><h2>기록과 확인</h2></header><div class="pad chips"><b>스트림 확인</b><select><option>hand</option><option>glove</option><option>arm_state</option><option>arm_action</option><option>tactile_a</option><option>tactile_b</option><option>cam_wrist</option><option>cam_ext</option></select><button class="b" data-x>확인</button></div></div><div class="pan"><details class="r" style="border:0"><summary>전체 프로세스 목록</summary><p class="mu sm">기존 "전체" 페이지. 설정에서 빠졌지만 돌고 있는 프로세스도 여기서 끕니다.</p></details></div>`}};
+function draw(){
+ $('#nav').innerHTML='<b>Control Hub</b>'+[['run','수집'],['rec','녹화'],['model','모델 실행'],['logs','로그'],['dev','장비'],0,['tools','세부 도구']].map(x=>x?`<button class="${page===x[0]?'on':''}" data-p="${x[0]}">${x[1]}${bad&&x[0]==='logs'?'<span class="cnt">2</span>':''}</button>`:'<hr>').join('');
+ $('#main').innerHTML=(P[page]||P.run)()+(why?`<div class="why"><b>기존과 달라진 점</b><dl>${Object.entries(WHY[page]||WHY.run).map(([a,b])=>`<dt>${a}</dt><dd>${b}</dd>`).join('')}</dl></div>`:'')+
+ (dlg?`<div class="dlg" role="dialog" aria-modal="true"><div><h2>${dlg.t}</h2>${dlg.ask.map(x=>`<label><input type="checkbox" data-ck> <span>${x}</span></label>`).join('')}<div class="bar" style="margin:14px 0 0"><button class="b sp" data-no>취소</button><button class="b p" data-yes disabled>실행</button></div></div></div>`:'')}
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+ if(d.p){page=d.p;open=null}else if('open'in d)open=open===d.open?null:d.open;
+ else if(d.go){const s=[...STEPS,...MODEL].find(x=>x.id===d.go)||{};if(on[d.go]&&!s.tool)on[d.go]=0;else if(s.ask)dlg={...s,yes:()=>on[d.go]=1};else on[d.go]=1}
+ else if('ready'in d)['zen','man','rec'].forEach(x=>on[x]=1);else if('off'in d){for(const k in on)on[k]=0}
+ else if('home'in d)dlg={t:'팔 pose_3 복귀',ask:['작업 공간과 물체 주변이 비어 있다'],yes(){}};
+ else if('yes'in d){dlg.yes();dlg=null}else if('no'in d)dlg=null;
+ else if(d.ep){t0=d.ep==='rec'?Date.now():d.ep==='review'?(Date.now()-t0)/1000:0;ep=d.ep;arming=false}
+ else if('drop'in d){if(arming){ep='idle';arming=false}else arming=true}
+ else if(d.lay)layout=+d.lay;else if(d.f)filt=d.f;
+ else if('leaplog'in d||'camlog'in d||d.devlog){panes[0]=d.devlog||('camlog'in d?'cam':'leap');page='logs'}else return;draw()});
+document.addEventListener('change',e=>{const t=e.target;if(t.id==='prob'){bad=t.checked;draw()}else if(t.id==='why'){why=t.checked;draw()}else if(t.dataset.pane){panes[t.dataset.pane]=t.value;draw()}else if(t.dataset.prep)prep[t.dataset.prep]=t.checked;else if('ck'in t.dataset)$('[data-yes]').disabled=[...document.querySelectorAll('[data-ck]')].some(x=>!x.checked)});
+setInterval(()=>{if(page==='rec'&&ep==='rec'&&$('#tm'))$('#tm').textContent=((Date.now()-t0)/1000).toFixed(1)+' s'},100);
+if(location.search.includes('bad')){bad=true;$('#prob').checked=true}
+draw();
+</script></body></html>
