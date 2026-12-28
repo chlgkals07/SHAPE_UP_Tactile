@@ -51,7 +51,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="guide a closing hand into an opposed whole-hand grasp (needs --thumb tactile; a tripod "
              "pinch is lost in power and synergy). power: hand-made rules. synergy: finger ratios searched "
              "for the tactile sensors. primitives: index and middle pinch, tripod and wrap, each "
-             "closed by one number. primitives_v1: the same with the wrap of 12/25, whose thumb turns late. "
+             "closed by one number. primitives_v1: the same with the wrap of 12/25, whose thumb turns late, without the harder press of pinches. "
              "top: only the grasp from above, fingers and thumb in a circle around a cup. Checked in simulation only",
     )
     parser.add_argument("--glove-side", default="Right", help="Manus glove side to follow")
@@ -149,7 +149,8 @@ def build_retargeter(
 
             return HandPrimitivesRetargeter(args.manus, calibration, fist_pose, chain,
                                             primitives=PrimitivesConfig(
-                                                wrap_thumb=args.grasp != "primitives_v1", top=args.grasp == "top"))
+                                                wrap_thumb=False, touch_mm=10.0, press_n=0.0) if args.grasp == "primitives_v1"
+                                            else PrimitivesConfig(top=args.grasp == "top"))
         return ThumbTactileRetargeter(
             args.manus, calibration, fist_pose, chain, ThumbTactileConfig(unbend=True))
     return ManusLeapRetargeter(args.manus, calibration, fist_pose, chain, args.thumb)
