@@ -43,7 +43,7 @@ def test_the_motion_is_read_from_closing_and_thumb_distance(closing, distance, m
 
 
 def test_an_index_pinch_is_on_the_path_and_leaves_idle_fingers_alone():
-    rt, out = run(PINCH)
+    rt, out = run(PINCH, press_n=0.0)
     assert rt.last_modes["I"] > 0.95 and rt.last_guide_weight > 0.9
     touch = rt._paths["I"][0]
     assert out[PARTNER_SLICE["index"]] == pytest.approx(touch[PARTNER_SLICE["index"]], abs=6.0)
@@ -51,7 +51,7 @@ def test_an_index_pinch_is_on_the_path_and_leaves_idle_fingers_alone():
 
 
 def test_idle_fingers_follow_only_a_clear_motion():
-    rt = make()
+    rt = make(press_n=0.0)
     index = PARTNER_SLICE["index"]
     human = hand(PINCH)
 
@@ -169,3 +169,40 @@ def test_the_top_grasp_goes_from_ready_to_closed_without_jumps():
     assert rt.last_closing == pytest.approx(rt._top_ready)
     rt.top_grasp(closed)
     assert rt.last_closing == pytest.approx(1.0)
+
+
+def pinch_at(mm):
+    return gesture_pose(HUMAN, GESTURES["pinch_index"], mm)
+
+
+@pytest.mark.parametrize("cls", ["guide", "ik"])
+def test_a_pinch_presses_thumb_and_finger_with_opposite_forces(cls):
+    from leap_teleop.retarget.thumb_tactile import KP_NM_PER_DEG, ThumbTactileConfig, ThumbTactileRetargeter
+    from leap_teleop.retarget.manus_leap import PARTNER_JOINTS, THUMB_JOINTS
+
+    make_one = HandPrimitivesRetargeter if cls == "guide" else ThumbTactileRetargeter
+    rt = make_one(CFG, CAL, FIST, CHAIN, ThumbTactileConfig(unbend=True, press_n=1.0),
+                  **({"primitives": PrimitivesConfig(press_n=1.0)} if cls == "guide" else {}))
+    human, index = hand(pinch_at(5.0)), PARTNER_SLICE["index"]
+    q = np.zeros(16)
+    q[index], q[THUMB] = [0, 80, 25, 0], [84, 4, 24, 0]
+    dq = rt.pressed(human, q) - q
+    assert rt.last_press_weight == pytest.approx(1.0)
+    assert not dq[4:12].any()  # only the pinch
+    force = []
+    for digit, joints, link, point in ((index, PARTNER_JOINTS["index"], CFG.thumb_face.sensors["index"].link,
+                                        CFG.thumb_face.sensors["index"].center_m),
+                                       (THUMB, THUMB_JOINTS, "thumb_fingertip", rt._centre)):
+        jac = CHAIN.position_jacobian(link, dict(zip(joints, np.radians(q[digit]))), joints, point)[1]
+        force.append(np.linalg.lstsq(jac.T, dq[digit] * KP_NM_PER_DEG, rcond=None)[0])
+    assert np.linalg.norm(force[0]) == pytest.approx(1.0, abs=0.05)
+    assert force[0] == pytest.approx(-force[1], abs=0.05)
+
+
+def test_the_press_is_gone_for_a_far_thumb_and_off_by_default():
+    from leap_teleop.retarget.thumb_tactile import ThumbTactileConfig
+
+    q = np.full(16, 20.0)
+    rt = HandPrimitivesRetargeter(CFG, CAL, FIST, CHAIN, ThumbTactileConfig(unbend=True))
+    assert np.array_equal(rt.pressed(hand(OPEN), q), q)
+    assert ThumbTactileConfig().press_n == 0.0

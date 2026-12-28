@@ -47,6 +47,8 @@ PINCH_ALONE_MM = (15.0, 21.0)  # ... and how much farther the second nearest is:
 GRASP_CLOSING = (0.15, 0.4)  # closing of the least closed finger: no whole-hand grasp .. full
 SEGMENTS = ("thumb_temp_base", "thumb_pip", "thumb_dip", "thumb_fingertip", "thumb_tip_head")
 
+KP_NM_PER_DEG = 26.4e-3 * 0.93 / 1.8  # motor stiffness at kp 600: 26.4 mA/deg (sim/scene.py)
+
 
 @dataclass(frozen=True)
 class ThumbTactileConfig:
@@ -66,6 +68,9 @@ class ThumbTactileConfig:
     power_face: float = 2.0  # ... and its sensor turned toward it
     power_closing: tuple[float, float] = (0.1, 0.4)  # mean finger closing (0 open, 1 fist): off .. full
     power_fingers: tuple[str, ...] = ("index", "middle")  # the virtual finger is their mean tip
+    press_n: float = 0.0     # a pinch presses on with this force once the operator is as near as press_mm (0: off)
+    press_mm: tuple[float, float] = (12.0, 30.0)  # operator thumb-finger distance: full press .. none
+    press_max_deg: float = 12.0  # per joint; the 350 mA current limit is reached at 13 deg
     whirl: bool = False      # WHIRL's objective alone: tip point, opposition, no pinch blend
 
 
@@ -75,6 +80,8 @@ class ThumbTactileRetargeter(ManusLeapRetargeter):
         super().__init__(cfg, calibration, fist_pose, chain, "ik")
         self._opt = options or ThumbTactileConfig()
         self._blend, self._gate = self._opt.blend_mm, self._opt.gate_mm
+        self._presses = self._opt.press_n > 0.0
+        self.last_press_weight = 0.0
         self._press = cfg.thumb_face.press_mm / 1000.0  # position control: target behind the surface
         rotation, ip = chain.link_pose("thumb_fingertip", {})
         self._tip = rotation.T @ (chain.link_position("thumb_tip_head", {}) - ip)
@@ -243,7 +250,49 @@ class ThumbTactileRetargeter(ManusLeapRetargeter):
         self._q_prev = solved
         self.last_target = target
         self.last_error_mm = 1000.0 * float(np.linalg.norm(self.thumb_point(solved) - target))
-        return np.degrees(solved) - offset[THUMB]
+        y = command.copy()
+        y[THUMB] = np.degrees(solved) - offset[THUMB]
+        if self._presses:
+            y = self.pressed(human, y)
+            command[:12] = y[:12]
+        return y[THUMB]
+
+    def pressed(self, human: HumanHand, command: np.ndarray, share: float = 1.0) -> np.ndarray:
+        """``command`` (deg) pressing thumb and pinching fingers against each other with up to ``press_n``.
+
+        The motors are springs of KP_NM_PER_DEG around the command: a command J^T f / kp behind the posture
+        presses with f. Thumb and fingers get opposite forces along the line their faces share, so the object
+        is squeezed and not pushed away. Goes by the operator's thumb-finger distance alone."""
+        opt, offset = self._opt, self._cfg.urdf_offset_deg
+        near, far = opt.press_mm
+        gaps, on = {}, {}
+        for f in FINGERS:
+            tip = human_tip(human, f)
+            if tip is not None:
+                gaps[f] = 1000.0 * float(np.linalg.norm(human.point("thumb_tip") - tip))
+                on[f] = smoothstep_weight(gaps[f], near, far) * tip_gate(human, f, tip, self._gate)
+        peak = max(on.values(), default=0.0)
+        self.last_press_weight = peak * share
+        if peak * share <= 0.0:
+            return command
+        closest = min(gaps[f] for f in on if on[f] > 0.0)
+        weight = {f: w * np.exp(-max(gaps[f] - closest, 0.0) / 10.0) for f, w in on.items()}
+        total = sum(weight.values())
+        q = np.radians(command + offset)
+        thumb = dict(zip(THUMB_JOINTS, q[THUMB]))
+        n_thumb = self._chain.link_pose("thumb_fingertip", thumb)[0] @ self._normal
+        out, push = command.copy(), np.zeros(3)
+        for f, w in weight.items():
+            joints = dict(zip(PARTNER_JOINTS[f], q[PARTNER_SLICE[f]]))
+            face = self._cfg.thumb_face.sensors[f]
+            force = opt.press_n * share * peak * w / total * _unit(self.sensor_face(f, joints)[1] - n_thumb)
+            jac = self._chain.position_jacobian(face.link, joints, PARTNER_JOINTS[f], face.center_m)[1]
+            out[PARTNER_SLICE[f]] += np.clip(jac.T @ force / KP_NM_PER_DEG, -opt.press_max_deg, opt.press_max_deg)
+            push -= force
+        jac = self._chain.position_jacobian("thumb_fingertip", thumb, THUMB_JOINTS, self._centre)[1]
+        out[THUMB] += np.clip(jac.T @ push / KP_NM_PER_DEG, -opt.press_max_deg, opt.press_max_deg)
+        out[THUMB] = np.clip(out[THUMB], np.degrees(self._lower) - offset[THUMB], np.degrees(self._upper) - offset[THUMB])
+        return out
 
     def thumb_point(self, q: np.ndarray) -> np.ndarray:
         rot, ip = self._chain.link_pose("thumb_fingertip", dict(zip(THUMB_JOINTS, q)))
