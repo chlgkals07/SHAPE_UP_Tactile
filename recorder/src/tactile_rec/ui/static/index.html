@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light">
 <title>Tactile Recorder</title>
-<link rel="stylesheet" href="/static/style.css?v=2">
+<link rel="stylesheet" href="/static/style.css?v=3">
 </head>
 <body>
 <div class="app">
@@ -82,6 +82,11 @@
             <div class="review" id="review"></div>
           </div>
 
+          <div class="panel" id="return-box" hidden>
+            <button class="btn" type="button" id="return-btn">팔 pose_3 복귀 (R)</button>
+            <p class="muted">다음 에피소드 전에 팔을 시작 자세로 돌립니다. 주변이 비었는지 확인하면 움직이고, 도착한 뒤 leader 를 약 2° 움직이면 텔레옵이 다시 시작됩니다. 녹화 중에는 눌러도 움직이지 않습니다.</p>
+          </div>
+
           <div class="panel">
             <div class="panel-head"><h2>스트림</h2></div>
             <table class="streams">
@@ -92,7 +97,7 @@
 
           <div class="keys muted">
             <span><kbd>Space</kbd> 시작/정지</span><span><kbd>S</kbd> 성공 저장</span><span><kbd>F</kbd> 실패 저장</span>
-            <span><kbd>D</kbd> 버리기</span><span><kbd>M</kbd> 표시</span><span><kbd>Z</kbd> 촉각 영점</span><span><kbd>R</kbd> pose_3 복귀</span>
+            <span><kbd>D</kbd> 두 번 버리기</span><span><kbd>M</kbd> 표시</span><span><kbd>Z</kbd> 촉각 영점</span><span><kbd>R</kbd> 팔을 시작 자세로</span>
           </div>
         </div>
       </div>
@@ -145,6 +150,6 @@
   </main>
 </div>
 <div class="toast" id="toast" hidden></div>
-<script src="/static/app.js?v=2"></script>
+<script src="/static/app.js?v=3"></script>
 </body>
 </html>

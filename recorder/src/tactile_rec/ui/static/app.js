@@ -466,6 +466,8 @@ function renderReview(summary) {
   for (const [name, error] of Object.entries(summary.flags.write_errors || {})) flags.push(`${name} 쓰기 실패 (${error})`);
   if (summary.flags.disk_low) flags.push("디스크 여유가 부족해 자동으로 멈춤");
   for (const [name, spec] of Object.entries(summary.streams)) {
+    const lost = (spec.stats.dropped_write || 0) + (spec.stats.failed_write || 0);
+    if (lost) flags.push(`${name}: 저장하지 못한 프레임 ${lost}`);
     const wrong = Object.entries(spec.counters || {}).filter(([, count]) => count > 0);
     if (wrong.length) flags.push(`${name}: ${wrong.map(([key, count]) => `${COUNTER_LABEL[key] || key} ${count}`).join(", ")}`);
   }
@@ -525,7 +527,24 @@ function onState(message) {
 const actStart = (force) => command("/api/record/start", { force: force === true });
 const actStop = () => command("/api/record/stop");
 const actSave = (success) => command("/api/record/save", { success }, success ? "성공으로 저장했습니다" : "실패로 저장했습니다");
-const actDiscard = () => command("/api/record/discard", {}, "버렸습니다");
+// Discarding cannot be undone and D sits next to S and F: it takes two presses.
+let discardUntil = 0;
+const actDiscard = () => {
+  if (Date.now() > discardUntil) {
+    discardUntil = Date.now() + 3000;
+    toast("한 번 더 누르면 이 에피소드를 버립니다 (3초 안에). 되돌릴 수 없습니다.", true);
+    return undefined;
+  }
+  discardUntil = 0;
+  return command("/api/record/discard", {}, "버렸습니다");
+};
+const embedded = window.parent && window.parent !== window;
+function actReturn() {  // the Control Hub around this page owns the arm; it asks before moving
+  if (state && state.recorder.state === "recording") {
+    toast("녹화 중에는 pose_3 로 복귀할 수 없습니다. 먼저 Space 로 정지하세요.", true);
+  } else if (embedded) window.parent.postMessage({ type: "control_hub:return_pose3" }, "*");
+  else toast("pose_3 복귀는 Control Hub 의 '녹화' 탭에서 쓸 수 있습니다.", true);
+}
 const actMark = () => command("/api/record/mark", { label: "" }, "표시를 남겼습니다");
 const actZero = async () => {
   const result = await command("/api/tactile/zero");
@@ -542,19 +561,14 @@ document.addEventListener("keydown", (event) => {
   if (page !== "record" || !state) return;
   const recorderState = state.recorder.state;
   const key = event.key.toLowerCase();
+  if (event.code === "Space") event.preventDefault();
+  if (event.repeat) return;  // a key held down is one press, not start-stop-start
   if (event.code === "Space") {
-    event.preventDefault();
     if (recorderState === "idle") actStart(false);
     else if (recorderState === "recording") actStop();
   } else if (event.code === "KeyR") {
     event.preventDefault();
-    if (recorderState === "recording") {
-      toast("녹화 중에는 pose_3로 복귀할 수 없습니다. 먼저 Space로 정지하세요.", true);
-    } else if (window.parent && window.parent !== window) {
-      window.parent.postMessage({ type: "control_hub:return_pose3" }, "*");
-    } else {
-      toast("R 단축키는 Control Hub의 '녹화' 탭에서 사용할 수 있습니다.", true);
-    }
+    actReturn();
   } else if (recorderState === "review" && key === "s") actSave(true);
   else if (recorderState === "review" && key === "f") actSave(false);
   else if (recorderState !== "idle" && key === "d") actDiscard();
@@ -721,6 +735,8 @@ function show(name) {
 window.addEventListener("hashchange", () => show(location.hash.slice(1)));
 $("episodes-refresh").addEventListener("click", loadEpisodes);
 $("zero-btn").addEventListener("click", actZero);
+$("return-box").hidden = !embedded;
+$("return-btn").addEventListener("click", actReturn);
 setupArrowToggle();
 show(location.hash.slice(1));
 // Draw once from a plain request so a page is never empty while the socket connects.

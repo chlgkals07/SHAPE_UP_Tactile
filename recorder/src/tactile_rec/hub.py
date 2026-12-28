@@ -127,6 +127,11 @@ class Hub:
         self.add_event("tactile_zero", streams=results)
         return results
 
+    def zeroing(self) -> list[str]:
+        """Boards working on a zero right now (one that took too long cannot be called off)."""
+        return [name for name, stream in self.tactile_streams().items()
+                if getattr(stream, "zeroing", False)]
+
     def last_zero(self) -> dict[str, dict[str, Any] | None]:
         """{board: result of its last finished zero, or None if never zeroed}: the baseline
         the tactile values are on right now."""

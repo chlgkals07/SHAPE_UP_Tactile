@@ -24,13 +24,20 @@ from tactile_rec import features, live
 from tactile_rec.config import LABEL_PATTERN
 from tactile_rec.hub import Hub
 from tactile_rec.record import recover
-from tactile_rec.record.session import TMP_SUFFIX, Recorder, RecorderError, list_episodes
+from tactile_rec.record.session import (
+    TMP_SUFFIX,
+    Recorder,
+    RecorderError,
+    list_episodes,
+    write_json,
+)
 from tactile_rec.tactile import taxel_xyz
 from tactile_rec.types import KIND_VIDEO
 
 STATIC = Path(__file__).parent / "static"
 STATE_HZ = 5.0
 TICK_HZ = 10.0
+SEND_TIMEOUT_S = 2.0  # a browser that takes longer is dropped; it reconnects by itself
 
 
 class StartBody(BaseModel):
@@ -190,11 +197,12 @@ def create_app(hub: Hub, recorder: Recorder) -> FastAPI:
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         loop_holder["loop"] = asyncio.get_running_loop()
-        task = asyncio.create_task(pump())
+        tasks = [asyncio.create_task(watch()), asyncio.create_task(pump())]
         try:
             yield
         finally:
-            task.cancel()
+            for task in tasks:
+                task.cancel()
 
     app = FastAPI(title="Tactile Recorder", docs_url=None, redoc_url=None, lifespan=lifespan)
 
@@ -211,12 +219,26 @@ def create_app(hub: Hub, recorder: Recorder) -> FastAPI:
         text = json.dumps(message)
         for client in list(clients):
             try:
-                await client.send_text(text)
+                await asyncio.wait_for(client.send_text(text), SEND_TIMEOUT_S)
             except Exception:  # noqa: BLE001 - a closed browser tab
                 clients.discard(client)
 
+    async def watch() -> None:
+        """Tick the recorder. Apart from pump(): a slow browser must not delay the time limit,
+        the disk guard or the dropout watch."""
+        tick, state_every = 0, max(1, round(TICK_HZ / STATE_HZ))
+        while True:
+            await asyncio.sleep(1.0 / TICK_HZ)
+            tick += 1
+            try:
+                await asyncio.to_thread(recorder.tick)
+                if tick % state_every == 0:
+                    await asyncio.to_thread(hub.print_status_changes)  # with or without a browser
+            except Exception as error:  # noqa: BLE001 - one bad tick must not end the watch
+                print(f"[tactile-rec] recorder tick error: {error!r}")
+
     async def pump() -> None:
-        """Tick the recorder and push state, live values and notices to every browser."""
+        """Push state, live values and notices to every browser."""
         tick, state_every = 0, max(1, round(TICK_HZ / STATE_HZ))
         live_every = max(1, round(TICK_HZ / min(TICK_HZ, hub.config.ui.preview_hz)))
         while True:
@@ -230,11 +252,8 @@ def create_app(hub: Hub, recorder: Recorder) -> FastAPI:
                 print(f"[tactile-rec] ui pump error: {error!r}")
 
     async def step(tick: int, state_every: int, live_every: int) -> None:
-        await asyncio.to_thread(recorder.tick)
         while not notices.empty():
             await broadcast(notices.get_nowait())
-        if tick % state_every == 0:
-            await asyncio.to_thread(hub.print_status_changes)  # with or without a browser
         if not clients:
             return
         # Built in a worker thread: status() waits while stop() writes an episode, and
@@ -388,7 +407,7 @@ def create_app(hub: Hub, recorder: Recorder) -> FastAPI:
         path = folder / "episode.json"
         meta = json.loads(path.read_text(encoding="utf-8"))
         meta["result"] = body.result
-        path.write_text(json.dumps(meta, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        write_json(path, meta)
         return {"episode": folder.name}
 
     @app.delete("/api/episodes/{session}/{episode}")

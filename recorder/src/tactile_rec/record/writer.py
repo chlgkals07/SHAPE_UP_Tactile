@@ -73,9 +73,20 @@ def assemble(directory: Path, spec: dict[str, Any]) -> dict[str, Any]:
     name = spec["name"]
     final = directory / f"{name}.npz"
     parts = sorted((directory / PARTS_DIR).glob(f"{name}.part*.npz"))
-    if not parts and final.is_file():
-        with np.load(final) as data:
-            return stream_stats(data["t_recv_ns"], data["src_seq"])
+    if final.is_file():
+        # It is written only once every chunk is in it. Chunks beside it mean the PC went down
+        # while they were being removed: joining what is left would lose the removed ones.
+        try:
+            with np.load(final) as data:
+                stats = stream_stats(data["t_recv_ns"], data["src_seq"])
+        except Exception:  # noqa: BLE001 - unreadable: the chunks are all there is
+            if not parts:
+                raise
+            os.replace(final, final.with_name(final.name + ".damaged"))
+        else:
+            for part in parts:
+                part.unlink()
+            return stats
     chunks = []
     for part in parts:
         with np.load(part) as data:

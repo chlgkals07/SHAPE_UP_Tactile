@@ -17,7 +17,7 @@ from tactile_rec.config import ConfigError, parse_config
 from tactile_rec.convert.dataset import NpzWriter, convert_many
 from tactile_rec.convert.episode import convert_episode
 from tactile_rec.convert.load import Episode
-from tactile_rec.record.session import Recorder
+from tactile_rec.record.session import Recorder, RecorderError
 from tactile_rec.stream import Stream, Zeroable
 from tactile_rec.types import NO_TIME, STATUS_ERROR
 from tactile_rec.ui.server import build_state, create_app
@@ -57,16 +57,43 @@ def test_zero_is_done_by_the_reader_thread_and_the_caller_gets_the_outcome():
         "ok": False, "t_ns": NO_TIME, "error": "no answer within 0.01 s (is the board connected?)",
     }
 
+    assert not board._take_zero_request()  # called off: must not run later, inside an episode
+    assert board.last_zero is None
+
+    board.zero()
+    taken = threading.Event()
+    go = threading.Event()
+
     def reader():
-        if board._take_zero_request():
-            clock.set_ns(clock.now_ns() + 300 * MS)
-            board._zero_finished()
+        assert board._take_zero_request()
+        taken.set()
+        go.wait(5)
+        clock.set_ns(clock.now_ns() + 300 * MS)
+        board._zero_finished()
 
     thread = threading.Thread(target=reader)
     thread.start()
+    assert taken.wait(5)
+    assert not board.wait_zero(0.01)["ok"] and board.zeroing  # too late to call off
+    go.set()
     thread.join()
-    assert not board._take_zero_request()  # taken once
+    assert not board._take_zero_request() and not board.zeroing  # taken once
     assert board.last_zero == {"ok": True, "error": "", "t_ns": clock.now_ns()}  # late, but known
+
+
+def test_no_episode_starts_while_a_board_is_still_zeroing(rig):
+    with_boards(rig, tactile_a=None)
+    recorder = Recorder(rig.hub)
+    rig.run(1.5)
+    board = rig.streams["tactile_a"]
+    board.zero()
+    assert board._take_zero_request()
+    for force in (False, True):
+        with pytest.raises(RecorderError) as refused:
+            recorder.start(force)
+        assert "tactile_a: zeroing" in refused.value.problems[0]
+    board._zero_finished()
+    recorder.start(force=True)
 
 
 def test_zero_reports_each_board_and_the_episode_records_its_baseline(rig):
