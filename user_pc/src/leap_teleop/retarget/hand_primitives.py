@@ -65,9 +65,8 @@ class PrimitivesConfig:
     idle: tuple[float, float] = (0.25, 0.6)  # closing of an idle finger: ignored .. followed fully
     pinch: float = 1.0  # strength of the pinch paths and of the idle fingers' rest
     wrap_thumb: bool = True  # False: the thumb closes in one ratio with the fingers (the version of 12/25)
-    top: bool = False  # every closing is the top grasp
-    top_gate: tuple[float, float] = (0.02, 0.25)  # closing (0 open, 1 fist): the operator's hand .. the top grasp
-    top_closing: tuple[float, float] = (0.25, 0.65)  # closing at which the hand is ready (a wide claw) .. closed
+    top: bool = False  # the hand is always on the way of the top grasp, open too: spread, thumb opposed
+    top_closing: tuple[float, float] = (0.2, 0.45)  # closing at which the hand is ready (a wide claw) .. closed
     touch_mm: float = 20.0  # operator's distance at which the faces touch; the rest of the closing presses
     press_n: float = 2.0  # ... with this force (thumb_tactile.pressed), about what 350 mA give at a fingertip
 
@@ -146,8 +145,8 @@ class HandPrimitivesRetargeter(TactileSynergyRetargeter):
         y[:12] = command[:12]  # with the unbending of a pinch
         if c.top:
             closing = self.closing(human)
-            self.last_guide_weight = w = 1.0 - smoothstep_weight(closing, *c.top_gate)
-            q = y + w * (self.top_grasp(closing) - y)
+            self.last_guide_weight = 1.0
+            q = self.top_grasp(closing)
             command[:12] = q[:12]
             return q[THUMB]
         closing, distance = self.fingers(human)
