@@ -44,11 +44,11 @@ def build_parser() -> argparse.ArgumentParser:
              "checked in simulation only)",
     )
     parser.add_argument(
-        "--grasp", choices=("free", "power", "synergy", "primitives"), default="free",
+        "--grasp", choices=("free", "power", "synergy", "primitives", "primitives_v1"), default="free",
         help="guide a closing hand into an opposed whole-hand grasp (needs --thumb tactile; a tripod "
              "pinch is lost in power and synergy). power: hand-made rules. synergy: finger ratios searched "
              "for the tactile sensors. primitives: index and middle pinch, tripod and wrap, each "
-             "closed by one number. Checked in simulation only",
+             "closed by one number. primitives_v1: the same with the wrap of 12/25, whose thumb turns late. Checked in simulation only",
     )
     parser.add_argument("--glove-side", default="Right", help="Manus glove side to follow")
     parser.add_argument("--rate", type=float, default=50.0, help="control loop Hz (10-200)")
@@ -127,10 +127,11 @@ def build_retargeter(
             from leap_teleop.retarget.tactile_synergy import TactileSynergyRetargeter
 
             return TactileSynergyRetargeter(args.manus, calibration, fist_pose, chain)
-        if args.grasp == "primitives":
-            from leap_teleop.retarget.hand_primitives import HandPrimitivesRetargeter
+        if args.grasp in ("primitives", "primitives_v1"):
+            from leap_teleop.retarget.hand_primitives import HandPrimitivesRetargeter, PrimitivesConfig
 
-            return HandPrimitivesRetargeter(args.manus, calibration, fist_pose, chain)
+            return HandPrimitivesRetargeter(args.manus, calibration, fist_pose, chain,
+                                            primitives=PrimitivesConfig(wrap_thumb=args.grasp == "primitives"))
         return ThumbTactileRetargeter(
             args.manus, calibration, fist_pose, chain, ThumbTactileConfig(unbend=True))
     return ManusLeapRetargeter(args.manus, calibration, fist_pose, chain, args.thumb)

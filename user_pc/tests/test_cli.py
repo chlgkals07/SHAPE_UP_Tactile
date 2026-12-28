@@ -52,15 +52,16 @@ def test_grasp_synergy_runs_the_simulated_method_without_feedback(monkeypatch):
     assert used[0]._syn == SynergyConfig() and not used[0]._syn.touch
 
 
-def test_grasp_primitives_runs_the_simulated_method(monkeypatch):
+@pytest.mark.parametrize("grasp, wrap_thumb", [("primitives", True), ("primitives_v1", False)])
+def test_grasp_primitives_runs_the_simulated_method(monkeypatch, grasp, wrap_thumb):
     from leap_teleop.retarget.hand_primitives import HandPrimitivesRetargeter, PrimitivesConfig
 
     monkeypatch.setattr(cli, "build_source", lambda args: StoppedSource())
     used = []
     monkeypatch.setattr(cli, "run_teleop", lambda source, retarget, guard, driver, **kw: used.append(retarget))
-    assert cli.main(BASE + MANUS + ["--dry-run", "--thumb", "tactile", "--grasp", "primitives"]) == 0
+    assert cli.main(BASE + MANUS + ["--dry-run", "--thumb", "tactile", "--grasp", grasp]) == 0
     assert isinstance(used[0], HandPrimitivesRetargeter)
-    assert used[0]._prim == PrimitivesConfig() and used[0]._syn.finger_free == 0.0
+    assert used[0]._prim == PrimitivesConfig(wrap_thumb=wrap_thumb) and used[0]._syn.finger_free == 0.0
 
 
 def test_hardware_mode_refuses_to_run_without_motor_calibration(tmp_path, capsys, monkeypatch):

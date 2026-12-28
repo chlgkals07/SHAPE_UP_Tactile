@@ -15,7 +15,9 @@ motion already under way gets a bonus, so a hand between two of them does not fl
 
   I, M, IM  a path found in simulation (sim/pinch_paths.py, sim/pinch_search.py) as a function of one number,
             the operator's thumb-finger distance: the tactile faces stay opposed all the way to the touch
-  IMR, MR   one number too, the mean flexion of the fingers that take part (tactile_synergy.py)
+  IMR, MR   one number too, the mean flexion of the fingers that take part (tactile_synergy.py). The thumb has
+            its own way over that number (sim/wrap_thumb_search.py): it turns in front of the fingers first
+            and closes then. A human thumb in a glove hardly opposes, so it is not asked for it
 
 Freedom that stays: a finger that takes no part follows the operator, minus the part idle fingers move
 anyway (``idle``); in a wrap the side angles stay and each finger may keep ``finger_free`` of its own
@@ -58,6 +60,7 @@ class PrimitivesConfig:
     near_mm: tuple[float, float] = (45.0, 80.0)  # operator's thumb-finger distance: pinch path .. none
     idle: tuple[float, float] = (0.25, 0.6)  # closing of an idle finger: ignored .. followed fully
     pinch: float = 1.0  # strength of the pinch paths and of the idle fingers' rest
+    wrap_thumb: bool = True  # False: the thumb closes in one ratio with the fingers (the version of 12/25)
     touch_mm: float = 10.0  # operator's distance at which the faces touch (as ThumbTactileConfig.eps_mm)
 
 
@@ -70,6 +73,7 @@ class HandPrimitivesRetargeter(TactileSynergyRetargeter):
             self._opening = np.array(f["opening_mm"])
             self._paths = {mode: np.array(f[name]) for name, mode in PINCHES.items()}  # (openings, 16) deg
             self._weights = np.array(f["mode_weights"])  # (13, 6)
+            self._wrap_s, self._wrap_thumb = np.array(f["wrap_s"]), np.array(f["wrap_thumb"])  # (closings, 4) deg
         self._modes = np.zeros(len(MODES))
         self._time: float | None = None
         self._tick = 0.0
@@ -109,6 +113,12 @@ class HandPrimitivesRetargeter(TactileSynergyRetargeter):
             now = self._modes + (1.0 - np.exp(-self._tick / self._prim.settle_s)) * (now - self._modes)
         self._modes = now
         return now
+
+    def synergy(self, y: np.ndarray, fingers=FINGERS) -> np.ndarray:
+        q = super().synergy(y, fingers)
+        if self._prim.wrap_thumb:
+            q[THUMB] = [np.interp(self.last_closing, self._wrap_s, v) for v in self._wrap_thumb.T]
+        return q
 
     def thumb_ik(self, human: HumanHand, command: np.ndarray) -> np.ndarray:
         c, y = self._prim, command.copy()

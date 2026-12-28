@@ -80,6 +80,17 @@ def test_a_wrap_is_the_synergy_with_one_number():
     assert np.ptp((kept.synergy(y) - kept.synergy(even))[[1, 5, 9]]) == pytest.approx(10.0)
 
 
+def test_the_thumb_turns_in_front_of_the_fingers_before_it_closes():
+    y = np.zeros(16)
+    y[[1, 5, 9, 2, 6, 10]] = 27.0  # half closed
+    new, old = make(), make(wrap_thumb=False)
+    a, b = new.synergy(y), old.synergy(y)
+    assert 0.35 < new.last_closing < 0.65
+    assert a[:12] == pytest.approx(b[:12])
+    assert a[12] > 85.0 and a[12] > b[12] + 25.0
+    assert np.abs(np.diff(new._wrap_thumb, axis=0)).max() < 12.0  # deg per 0.05 of closing
+
+
 def test_a_free_index_finger_stays_the_operators():
     rt = make()
     human = hand(GRASP)

@@ -78,6 +78,10 @@ class Closer:
             pos[0] += want - near + 1e-4
         self.start, self.gravcomp = d.qpos.copy(), m.body_gravcomp.copy()
 
+    def goal(self, q: np.ndarray, s: float) -> np.ndarray:
+        """Command (deg) at closing ``s`` for the candidate ``q``."""
+        return START + s * (q - START)
+
     def _free(self, friction: float) -> None:
         m, s = self.m, slice(self.dof, self.dof + 6)
         m.dof_frictionloss[s] = np.array([1.0] * 3 + [0.03] * 3) * friction
@@ -92,8 +96,7 @@ class Closer:
         self._free(self.object.table_n)
         s, since, on, off, bodies, tick = 0.0, None, [], [], [], round(0.02 / m.opt.timestep)
         while since is None or since < HOLD_S:
-            goal = START + s * (q - START)
-            d.ctrl[self.info.leap_act] = np.radians(np.clip(goal, self.low, self.high) + self.offset)
+            d.ctrl[self.info.leap_act] = np.radians(np.clip(self.goal(q, s), self.low, self.high) + self.offset)
             mj.mj_step(m, d, tick)
             force, links = gb.contact_forces(m, d)
             on.append([force[p] for p in gb.SENSORS])
@@ -121,6 +124,7 @@ class Closer:
                 m.opt.gravity[:] = 9.81 * sign * np.eye(3)[axis]
                 mj.mj_step(m, d, round(PULL_S / m.opt.timestep))
                 held += 1000 * np.linalg.norm(d.qpos[self.adr:self.adr + 3] - q0[self.adr:self.adr + 3]) < HELD_MM
+        self.stopped_at = s
         mean = {b: np.mean([x.get(b, 0.0) for x in bodies[-10:]]) for x in bodies[-10:] for b in x}
         links = [b for b, v in mean.items() if v > gb.LOADED_N]
         opposed = any(b.startswith("thumb") for b in links) and any(not b.startswith("thumb") for b in links)

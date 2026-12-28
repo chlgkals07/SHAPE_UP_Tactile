@@ -218,10 +218,11 @@ processes:
     flags:
       - {id: dry_run, label: "dry-run (LEAP 을 건드리지 않고 로그만)", arg: --dry-run, default: true}
       # 여러 개 켜면 뒤에 오는 것이 이긴다
-      - {id: tactile, label: "엄지 새 IK (tactile, 시뮬만 확인)", arg: "--thumb tactile", default: false}
+      - {id: tactile, label: "4단계: 엄지 새 IK (tactile, 12/24 실물 사용)", arg: "--thumb tactile", default: false}
       - {id: power, label: "power grasp 모드 (엄지 새 IK 포함, 시뮬만 확인, 정밀 핀치는 끄고)", arg: "--thumb tactile --grasp power", default: false}
       - {id: synergy, label: "tactile synergy 모드 (엄지 새 IK 포함, 시뮬만 확인, 검지 핀치 외 정밀 작업은 끄고)", arg: "--thumb tactile --grasp synergy", default: false}
-      - {id: primitives, label: "동작 가이드 모드 (검지·중지 핀치, tripod, 감싸쥐기. 엄지 새 IK 포함, 시뮬만 확인)", arg: "--thumb tactile --grasp primitives", default: false}
+      - {id: primitives, label: "7단계: 동작 가이드 (핀치, tripod, 감싸쥐기는 엄지가 먼저 돌아 나옴. 4단계 포함, 시뮬만 확인)", arg: "--thumb tactile --grasp primitives", default: false}
+      - {id: primitives_v1, label: "7단계 이전 버전 (감싸쥐기 엄지가 손가락과 같은 비율, 비교용, 시뮬만 확인)", arg: "--thumb tactile --grasp primitives_v1", default: false}
       - {id: affine, label: "엄지 affine (진단용)", arg: "--thumb affine", default: false}
     requires: [manus]
     conflicts: [leap_leader, leap_zero]
