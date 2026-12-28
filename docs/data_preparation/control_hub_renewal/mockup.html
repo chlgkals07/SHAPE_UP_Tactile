@@ -84,7 +84,7 @@ const LOG={robot:['[zenohd] listening on :7447','[precheck] follower/leader 중�
  rec:['[tactile-rec] stream arm_state: ok','[tactile-rec] stream hand: ok','[tactile-rec] stream tactile_a: ok','[tactile-rec] stream cam_wrist: ok']};
 const LN={robot:'로봇 PC',arm:'팔',leap:'LEAP',glove:'글러브',tactile:'촉각 (녹화기에서)',cam:'카메라 (녹화기에서)',rec:'녹화기'};
 const WHY={
-run:{빼기:'홈 페이지, 오른쪽 상태 띠, 긴 설명문, 화면에 보이던 dry-run 체크',합치기:'홈 + 실행표 → 이 화면 하나. 로봇 중복 확인 + zenoh → "로봇 연결" 한 줄',옮기기:'팔 종류와 손 옵션은 각 줄의 ⋯ 안으로',추가:'움직임 없는 준비를 한 번에 켜기, 실제로 켠 옵션 표시, 세션마다 초기화되는 준비 체크'},
+run:{빼기:'홈 페이지, 오른쪽 상태 띠, 긴 설명문, 화면에 보이던 dry-run 체크',합치기:'홈 + 실행표 → 이 화면 하나. 로봇 중복 확인 + zenoh → "로봇 연결" 한 줄',옮기기:'팔 종류와 손 옵션은 각 줄의 ⋯ 안으로',추가:'"준비 시작" (로봇 연결·글러브·녹화기를 한 번에, 팔과 손은 제외), 실제로 켠 옵션 표시, 세션마다 초기화되는 준비 체크'},
 rec:{빼기:'단축키 전체 목록, 항상 펼쳐진 스트림 표',접기:'손 관절 막대, 정상 스트림',옮기기:'촉각 화살표와 색 범위는 보기 설정으로. 센서 상세는 장비 페이지로',추가:'팔·손 상태, 수집 목표, 에피소드 품질 판정, 버리기 두 번 누르기, 녹화 중 복귀 차단'},
 model:{빼기:'가짜 모델 서버와 dry-run 선택',옮기기:'둘 다 세부 도구의 "시험 실행"으로',유지:'켜는 순서와 확인 절차'},
 logs:{합치기:'사고 + 사건 → "문제 기록" 하나',추가:'로그 창 1·2·4개 동시 보기, 창마다 장비 선택, 문제만 보기',참고:'촉각과 카메라는 자체 로그가 없어 녹화기 로그에서 해당 줄만 골라 보여줌'},
@@ -100,7 +100,7 @@ const alertBox=()=>bad?`<div class="alert"><span class="dot bd"></span><span><b>
 const P={
 run(){const all=['zen','man','rec'].every(x=>on[x]);return `<div class="bar"><h1>수집</h1><span class="mu sm">세션 12-28 14:05</span><button class="b d sp" data-off>전체 끄기</button></div>${alertBox()}${chips()}
 <div class="pan"><header><h2>시작 전</h2>${['로봇 전원','LEAP 5V (편 손)','글러브 착용'].map((x,i)=>`<label class="sm"><input type="checkbox" data-prep="${i}" ${prep[i]?'checked':''}> ${x}</label>`).join('')}</header></div>
-<div class="pan"><header><h2>켜기</h2><button class="b sp" data-ready ${all?'disabled':''}>움직임 없는 준비 한 번에</button></header>${STEPS.map(row).join('')}</div>
+<div class="pan"><header><h2>켜기</h2><button class="b sp" data-ready ${all?'disabled':''}>준비 시작</button></header>${STEPS.map(row).join('')}</div>
 <div class="pan"><header><h2>수집 중</h2></header><div class="pad chips"><button class="b" data-p="rec">녹화 화면</button><button class="b" data-home ${on.arm&&ep!=='rec'?'':'disabled'}>팔 pose_3 복귀</button><button class="b" data-go="bag">${on.bag?'rosbag 끄기':'rosbag 같이 녹화'}</button><select aria-label="rosbag 대상"><option>팔 + 손</option><option>손</option><option>팔</option></select></div></div>`},
 rec(){const s=(ep==='rec'?(Date.now()-t0)/1000:ep==='review'?t0:0).toFixed(1);
 const act=ep==='idle'?`<button class="b p" data-ep="rec">녹화 시작 (Space)</button><button class="b" data-x>촉각 영점 (Z)</button><button class="b" data-home ${on.arm?'':'disabled'}>팔 pose_3 복귀 (R)</button>`:ep==='rec'?`<button class="b p" data-ep="review">녹화 정지 (Space)</button><button class="b" data-x>표시 (M)</button>`:`<button class="b p" data-ep="idle">성공 저장 (S)</button><button class="b" data-ep="idle">실패 저장 (F)</button><button class="b d" data-drop>${arming?'한 번 더 누르면 버림':'버리기 (D)'}</button>`;
