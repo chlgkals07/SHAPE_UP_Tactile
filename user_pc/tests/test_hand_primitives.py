@@ -148,9 +148,10 @@ def scripted_claw(k):
     return pose
 
 
-def test_the_top_grasp_is_one_number_and_leaves_an_open_hand_alone():
-    rt, out = run(OPEN, top=True)
-    assert rt.last_guide_weight == 0.0 and np.array_equal(out, base(OPEN))
+def test_the_top_grasp_is_one_number_and_an_open_hand_is_already_spread():
+    out = run(OPEN, top=True)[1]
+    assert out[0] < -35.0 and out[8] > 35.0 and out[12] > 80.0  # index and ring outward, thumb opposed
+    assert np.abs(out[[1, 2, 5, 6, 9, 10]]).max() < 1.0
     rt, out = run(scripted_claw(0.7), top=True)
     assert rt.last_guide_weight == 1.0
     assert out == pytest.approx(rt.top_grasp(rt.closing(hand(scripted_claw(0.7)))), abs=1e-6)
