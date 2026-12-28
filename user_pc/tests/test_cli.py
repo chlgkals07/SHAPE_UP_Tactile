@@ -41,6 +41,30 @@ def test_rate_outside_watchdog_safe_range_is_rejected(rate, capsys):
     assert "rate" in capsys.readouterr().err
 
 
+def test_grasp_synergy_runs_the_simulated_method_without_feedback(monkeypatch):
+    from leap_teleop.retarget.tactile_synergy import SynergyConfig, TactileSynergyRetargeter
+
+    monkeypatch.setattr(cli, "build_source", lambda args: StoppedSource())
+    used = []
+    monkeypatch.setattr(cli, "run_teleop", lambda source, retarget, guard, driver, **kw: used.append(retarget))
+    assert cli.main(BASE + MANUS + ["--dry-run", "--thumb", "tactile", "--grasp", "synergy"]) == 0
+    assert isinstance(used[0], TactileSynergyRetargeter)
+    assert used[0]._syn == SynergyConfig() and not used[0]._syn.touch
+
+
+@pytest.mark.parametrize("grasp, wrap_thumb, top", [("primitives", True, False), ("primitives_v1", False, False),
+                                                    ("top", True, True)])
+def test_grasp_primitives_runs_the_simulated_method(monkeypatch, grasp, wrap_thumb, top):
+    from leap_teleop.retarget.hand_primitives import HandPrimitivesRetargeter, PrimitivesConfig
+
+    monkeypatch.setattr(cli, "build_source", lambda args: StoppedSource())
+    used = []
+    monkeypatch.setattr(cli, "run_teleop", lambda source, retarget, guard, driver, **kw: used.append(retarget))
+    assert cli.main(BASE + MANUS + ["--dry-run", "--thumb", "tactile", "--grasp", grasp]) == 0
+    assert isinstance(used[0], HandPrimitivesRetargeter)
+    assert used[0]._prim == PrimitivesConfig(wrap_thumb=wrap_thumb, top=top) and used[0]._syn.finger_free == 0.0
+
+
 def test_hardware_mode_refuses_to_run_without_motor_calibration(tmp_path, capsys, monkeypatch):
     monkeypatch.setattr(cli, "build_source", lambda args: pytest.fail("touched the terminal"))
     missing = tmp_path / "nope.yaml"
@@ -109,6 +133,33 @@ def test_manus_dry_run_uses_the_manus_retargeter(monkeypatch):
     monkeypatch.setattr(cli, "run_teleop", lambda source, retarget, guard, driver, **kw: used.append(retarget))
     assert cli.main(BASE + MANUS + ["--dry-run", "--thumb", "affine"]) == 0
     assert isinstance(used[0], ManusLeapRetargeter)
+
+
+def test_thumb_tactile_runs_the_simulated_method(monkeypatch):
+    """--thumb tactile must be what glove_replay scored as ik_tactile_unbend; ik stays the default."""
+    from leap_teleop.retarget.thumb_tactile import ThumbTactileConfig, ThumbTactileRetargeter
+
+    monkeypatch.setattr(cli, "build_source", lambda args: StoppedSource())
+    used = []
+    monkeypatch.setattr(cli, "run_teleop", lambda source, retarget, guard, driver, **kw: used.append(retarget))
+    assert cli.main(BASE + MANUS + ["--dry-run", "--thumb", "tactile"]) == 0
+    assert cli.main(BASE + MANUS + ["--dry-run"]) == 0
+    assert isinstance(used[0], ThumbTactileRetargeter) and used[0]._opt == ThumbTactileConfig(unbend=True)
+    assert not isinstance(used[1], ThumbTactileRetargeter)
+
+
+def test_grasp_power_is_opt_in_and_needs_the_tactile_thumb(monkeypatch, capsys):
+    from leap_teleop.retarget.power_guide import PowerGuideConfig, PowerGuideRetargeter
+
+    monkeypatch.setattr(cli, "build_source", lambda args: StoppedSource())
+    used = []
+    monkeypatch.setattr(cli, "run_teleop", lambda source, retarget, guard, driver, **kw: used.append(retarget))
+    assert cli.main(BASE + MANUS + ["--dry-run", "--thumb", "tactile", "--grasp", "power"]) == 0
+    assert cli.main(BASE + MANUS + ["--dry-run", "--thumb", "tactile"]) == 0
+    assert isinstance(used[0], PowerGuideRetargeter) and used[0]._guide == PowerGuideConfig()
+    assert not isinstance(used[1], PowerGuideRetargeter)
+    assert cli.main(BASE + MANUS + ["--dry-run", "--grasp", "power"]) == 2
+    assert "--thumb tactile" in capsys.readouterr().err
 
 
 def test_hardware_mode_refuses_the_example_glove_calibration(tmp_path, capsys, monkeypatch):

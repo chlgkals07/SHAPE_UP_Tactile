@@ -42,7 +42,17 @@ def build_parser() -> argparse.ArgumentParser:
         "--manus-calibration", type=Path, default=Path("config/manus_calibration.yaml")
     )
     parser.add_argument(
-        "--thumb", choices=("ik", "affine"), default="ik", help="Manus thumb retargeting"
+        "--thumb", choices=("ik", "affine", "tactile"), default="ik",
+        help="Manus thumb retargeting (tactile: new thumb IK on the tip sensors, 12/24, "
+             "checked in simulation only)",
+    )
+    parser.add_argument(
+        "--grasp", choices=("free", "power", "synergy", "primitives", "primitives_v1", "top"), default="free",
+        help="guide a closing hand into an opposed whole-hand grasp (needs --thumb tactile; a tripod "
+             "pinch is lost in power and synergy). power: hand-made rules. synergy: finger ratios searched "
+             "for the tactile sensors. primitives: index and middle pinch, tripod and wrap, each "
+             "closed by one number. primitives_v1: the same with the wrap of 12/25, whose thumb turns late. "
+             "top: only the grasp from above, fingers and thumb in a circle around a cup. Checked in simulation only",
     )
     parser.add_argument("--glove-side", default="Right", help="Manus glove side to follow")
     parser.add_argument("--rate", type=float, default=50.0, help="control loop Hz (10-200)")
@@ -105,6 +115,8 @@ def build_retargeter(
         return passthrough
     if args.source != "manus":
         return ScalarPostureRetargeter(open_pose, fist_pose)
+    if args.grasp != "free" and args.thumb != "tactile":
+        raise ValueError(f"--grasp {args.grasp} needs --thumb tactile")
     from leap_teleop.kinematics import LEAP_URDF, load_chain
     from leap_teleop.retarget.manus_leap import ManusLeapRetargeter
 
@@ -119,13 +131,28 @@ def build_retargeter(
             f"{args.manus_calibration} is a nominal example, not this operator's hand. "
             "Run `python3 -m leap_teleop.tools.calibrate_manus`."
         )
-    return ManusLeapRetargeter(
-        args.manus,
-        load_manus_calibration(args.manus_calibration),
-        fist_pose,
-        load_chain(LEAP_URDF),
-        args.thumb,
-    )
+    calibration, chain = load_manus_calibration(args.manus_calibration), load_chain(LEAP_URDF)
+    if args.thumb == "tactile":  # the simulator's ik_tactile_unbend
+        from leap_teleop.retarget.thumb_tactile import ThumbTactileConfig, ThumbTactileRetargeter
+
+        print(f"[teleop] thumb: tactile IK, grasp: {args.grasp}")
+        if args.grasp == "power":  # the simulator's power_guide
+            from leap_teleop.retarget.power_guide import PowerGuideRetargeter
+
+            return PowerGuideRetargeter(args.manus, calibration, fist_pose, chain)
+        if args.grasp == "synergy":  # the simulator's synergy, without contact feedback
+            from leap_teleop.retarget.tactile_synergy import TactileSynergyRetargeter
+
+            return TactileSynergyRetargeter(args.manus, calibration, fist_pose, chain)
+        if args.grasp in ("primitives", "primitives_v1", "top"):
+            from leap_teleop.retarget.hand_primitives import HandPrimitivesRetargeter, PrimitivesConfig
+
+            return HandPrimitivesRetargeter(args.manus, calibration, fist_pose, chain,
+                                            primitives=PrimitivesConfig(
+                                                wrap_thumb=args.grasp != "primitives_v1", top=args.grasp == "top"))
+        return ThumbTactileRetargeter(
+            args.manus, calibration, fist_pose, chain, ThumbTactileConfig(unbend=True))
+    return ManusLeapRetargeter(args.manus, calibration, fist_pose, chain, args.thumb)
 
 
 def build_driver(args: argparse.Namespace) -> HandDriver:

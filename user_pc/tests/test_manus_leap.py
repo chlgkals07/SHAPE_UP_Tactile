@@ -296,3 +296,173 @@ def test_pinch_blend_puts_a_touching_thumb_on_the_leap_index_tip():
     assert r.pinch_weight(hand) == 0.0
     off = make("ik", cfg=replace(CFG, pinch_blend_mm=(0.0, 0.0)), cal=replace(CAL, scale=1.0))
     assert off.thumb_targets(pinch, command)[0] == pytest.approx(off.thumb_targets(pinch)[0])
+
+
+# ---- thumb_face: Paxini tip-face alignment term ------------------------------------------------
+from leap_teleop.config import ThumbFaceConfig  # noqa: E402
+from leap_teleop.retarget.manus_leap import smoothstep_weight  # noqa: E402
+
+PINCH_THUMB = np.radians([40.0, 55.0, 40.0, 30.0])
+PINCH_INDEX = {"0": 0.0, "1": np.radians(50.0), "2": np.radians(55.0), "3": np.radians(30.0)}
+
+
+def face_cfg(**changes):
+    face = replace(CFG.thumb_face, **{"enabled": True, "partner": "index", "weight": 2.0, "target": "tip", **changes})
+    return replace(CFG, thumb_face=face, prior_weight=0.0, smooth_weight=0.0, ip_joint="ik")
+
+
+def pinch_human():
+    return HumanHand(CAL.open_angles, leap_keypoints(PINCH_THUMB, PINCH_INDEX))
+
+
+def test_thumb_face_is_off_in_the_tracked_config_and_off_equals_no_block():
+    assert not CFG.thumb_face.enabled
+    a = make("ik", cfg=CFG)
+    b = make("ik", cfg=replace(CFG, thumb_face=ThumbFaceConfig()))
+    for t, human in enumerate((pinch_human(), HumanHand(CAL.open_angles, leap_keypoints(PINCH_THUMB)))):
+        reading = Reading(timestamp=1.0 + 0.02 * t, human=human)
+        assert np.array_equal(a(reading), b(reading))
+
+
+def test_face_weight_is_one_curve_without_memory():
+    assert smoothstep_weight(10.0, 15.0, 50.0) == 1.0
+    assert smoothstep_weight(60.0, 15.0, 50.0) == 0.0
+    assert smoothstep_weight(32.5, 15.0, 50.0) == pytest.approx(0.5)
+    retarget = make("ik", cfg=face_cfg(blend_mm=(5.0, 200.0)), cal=replace(CAL, scale=1.0))
+    near, far = pinch_human(), HumanHand(CAL.open_angles, leap_keypoints(np.zeros(4)))
+    weights = []
+    for human in (near, far, near):  # closing, opening, closing again: same distance, same w
+        retarget.face_target(human, retarget.affine(human))
+        weights.append(retarget.last_face_weight)
+    assert weights[0] == weights[2] and weights[1] < weights[0]
+
+
+def test_face_term_turns_the_thumb_face_toward_the_partner_face():
+    cal = replace(CAL, scale=1.0)
+    human = pinch_human()
+    off = make("ik", cfg=replace(face_cfg(), thumb_face=replace(face_cfg().thumb_face, enabled=False)), cal=cal)
+    on = make("ik", cfg=face_cfg(weight=8.0, blend_mm=(5.0, 200.0)), cal=cal)
+    command = on.affine(human)
+    _, n_index = on.sensor_face("index", {k: np.radians(v) for k, v in zip(
+        ("0", "1", "2", "3"), command[0:4])})
+    facing = [1.0 + on.thumb_face_normal(np.radians(r.thumb_ik(human, command))) @ n_index
+              for r in (off, on)]
+    assert on.last_face_weight > 0.9
+    assert facing[1] < facing[0]
+
+
+def test_ring_partner_without_a_ring_node_leaves_the_thumb_unchanged():
+    cal = replace(CAL, scale=1.0)
+    human = pinch_human()  # keypoints only, no raw Manus nodes
+    off = make("ik", cfg=replace(CFG, ip_joint="ik"), cal=cal)
+    on = make("ik", cfg=replace(face_cfg(partner="ring"), prior_weight=CFG.prior_weight,
+                                smooth_weight=CFG.smooth_weight), cal=cal)
+    reading = Reading(timestamp=1.0, human=human)
+    assert np.allclose(off(reading), on(reading), atol=1e-6)  # one-FK residual: rounding only
+    assert on.last_face_weight == 0.0
+
+
+@pytest.mark.parametrize("old, new, match", [
+    ("  partner: index", "  partner: middle", "partner"),
+    ("normal: [-0.9998, -0.018, 0.012]", "normal: [-0.5, 0.0, 0.0]", "unit vector"),
+    ("    thumb: {link", "    thumbx: {link", "unknown digit"),
+])
+def test_thumb_face_config_is_validated(tmp_path, old, new, match):
+    text = (ROOT / "config" / "manus_leap.yaml").read_text()
+    assert old in text
+    (tmp_path / "m.yaml").write_text(text.replace(old, new))
+    with pytest.raises(ValueError, match=match):
+        load_manus_leap(tmp_path / "m.yaml")
+
+
+def test_enabled_face_needs_both_sensors(tmp_path):
+    text = (ROOT / "config" / "manus_leap.yaml").read_text().replace("  enabled: false", "  enabled: true")
+    text = "\n".join(line for line in text.splitlines() if not line.startswith("    index: {link"))
+    (tmp_path / "m.yaml").write_text(text)
+    with pytest.raises(ValueError, match="needs sensors"):
+        load_manus_leap(tmp_path / "m.yaml")
+
+
+def test_sensor_target_puts_the_thumb_face_centre_on_the_partner_face_centre():
+    cal = replace(CAL, scale=1.0)
+    human = pinch_human()  # the LEAP itself as the operator: thumb tip on index tip at d_h ~ 0
+    cfg = replace(face_cfg(weight=0.0, target="sensor"), pinch_blend_mm=(500.0, 1000.0))
+    retarget = make("ik", cfg=cfg, cal=cal)
+    command = retarget.affine(human)
+    vector = human.point("thumb_tip") - human.point("index_tip")
+    thumb = np.radians(retarget.thumb_ik(human, command))
+    centre_t, _ = retarget.sensor_face("thumb", dict(zip(THUMB_JOINTS, thumb)))
+    centre_i, _ = retarget.sensor_face("index", {k: np.radians(v) for k, v in zip(
+        ("0", "1", "2", "3"), command[0:4])})
+    assert np.linalg.norm(centre_t - (centre_i + vector)) < np.linalg.norm(
+        retarget.thumb_points(thumb)[0] - (centre_i + vector))
+
+
+def test_sensor_target_is_validated(tmp_path):
+    text = (ROOT / "config" / "manus_leap.yaml").read_text().replace("  target: pulp", "  target: pad")
+    (tmp_path / "m.yaml").write_text(text)
+    with pytest.raises(ValueError, match="target"):
+        load_manus_leap(tmp_path / "m.yaml")
+
+
+def pulp_cfg(**changes):
+    return face_cfg(**{"target": "pulp", "weight": 8.0, "fingers": ("index",), "blend_mm": (5.0, 200.0),
+                       "max_rate_dps": 0.0, **changes})
+
+
+def test_pulp_far_from_every_finger_is_the_existing_command():
+    cal = replace(CAL, scale=1.0)
+    far = HumanHand(CAL.open_angles, leap_keypoints(np.zeros(4)))
+    off = make("ik", cfg=replace(CFG, ip_joint="ik", prior_weight=0.0, smooth_weight=0.0), cal=cal)
+    on = make("ik", cfg=pulp_cfg(blend_mm=(5.0, 10.0)), cal=cal)
+    reading = Reading(timestamp=1.0, human=far)
+    assert np.array_equal(off(reading), on(reading))
+    assert on.last_finger_weights == {}
+
+
+def test_pulp_opposes_the_tip_sensor_faces_and_bounds_the_finger():
+    cal = replace(CAL, scale=1.0)
+    human = pinch_human()
+    off = make("ik", cfg=replace(pulp_cfg(), thumb_face=replace(pulp_cfg().thumb_face, enabled=False)), cal=cal)
+    on = make("ik", cfg=pulp_cfg(), cal=cal)
+    facing = []
+    for r in (off, on):
+        for k in range(30):  # hold the pose: warm-started solver and filter settle
+            command = r(Reading(timestamp=1.0 + 0.02 * k, human=human))
+        q = np.radians(command + CFG.urdf_offset_deg)
+        _, n_t = r.sensor_face("thumb", dict(zip(THUMB_JOINTS, q[12:16])))
+        _, n_i = r.sensor_face("index", {str(i): q[i] for i in range(4)})
+        facing.append(float(n_t @ n_i))
+    assert facing[1] < facing[0] - 0.1
+    affine = on.affine(human)[0:4]
+    assert np.all(np.abs(on(Reading(timestamp=2.0, human=human))[0:4] - affine)
+                  <= on._cfg.thumb_face.finger_dev_deg + 1e-6)
+
+
+def test_pulp_correction_is_rate_limited_and_bounded():
+    cal = replace(CAL, scale=1.0)
+    on = make("ik", cfg=pulp_cfg(max_rate_dps=100.0, thumb_dev_deg=5.0), cal=cal)
+    far = HumanHand(CAL.open_angles, leap_keypoints(np.zeros(4)))
+    on(Reading(timestamp=1.0, human=far))
+    assert on._thumb_corr is None  # far: the existing command
+    on(Reading(timestamp=1.02, human=pinch_human()))
+    assert np.abs(on._thumb_corr).max() <= np.radians(100.0 * 0.02) + 1e-9
+    for k in range(50):
+        on(Reading(timestamp=1.04 + 0.02 * k, human=pinch_human()))
+    assert np.abs(on._thumb_corr[:3]).max() <= np.radians(5.0) + 1e-9
+
+
+def test_tip_gate_is_one_at_the_fingertip_and_zero_along_the_finger():
+    from leap_teleop.retarget.manus_leap import tip_gate
+
+    tip, dip = np.array([0.0, 0.0, 0.0]), np.array([0.0, 0.025, 0.0])
+    keypoints = np.zeros((len(KEYPOINT_NAMES), 3))
+
+    def hand(thumb):
+        k = keypoints.copy()
+        k[KEYPOINT_NAMES.index("thumb_tip")] = thumb
+        return HumanHand(CAL.open_angles, k, nodes=(("Index/DIP", (*dip, 0, 0, 0, 1)),))
+
+    assert tip_gate(hand(np.array([0.0, -0.005, 0.0])), "index", tip, (0.0, 10.0)) == 1.0  # pinch
+    assert tip_gate(hand(np.array([0.0, 0.02, 0.01])), "index", tip, (0.0, 10.0)) == 0.0  # along
+    assert tip_gate(HumanHand(CAL.open_angles, keypoints), "index", tip, (0.0, 10.0)) == 1.0  # no node

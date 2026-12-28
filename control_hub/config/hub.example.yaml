@@ -317,11 +317,13 @@ processes:
     flags:
       - {id: dry_run, label: "dry-run (LEAP 을 건드리지 않고 로그만)", arg: --dry-run, default: false}
       - {id: publish, label: "ROS 토픽 발행 (/leap/*, rosbag 녹화용)", arg: --publish, default: true}
-      # 리타게팅 방식 (하나만 고른다). 방식이 늘면 leap_teleop --thumb 에 넣고 여기 한 줄을 더한다
-      - {id: thumb_ik, group: 엄지 리타게팅, label: IK, arg: "--thumb ik", default: true}
-      - {id: affine, group: 엄지 리타게팅, label: affine, arg: "--thumb affine"}
-      # feat/glove-sim-replay 가 합쳐진 뒤에 켠다 (12/24, 시뮬레이션에서만 확인됨)
-      # - {id: thumb_tactile, group: 엄지 리타게팅, label: 촉각 IK, arg: "--thumb tactile"}
+      # 리타게팅 방식 (하나만 고른다). 방식이 늘면 leap_teleop --thumb / --grasp 에 넣고 여기 한 줄을 더한다
+      - {id: thumb_ik, group: 리타게팅 방식, label: "기존 IK", arg: "--thumb ik", default: true}
+      - {id: thumb_tactile, group: 리타게팅 방식, label: "새 IK (12/24 실물에서 사용)", arg: "--thumb tactile"}
+      # 가이드: 새 IK 위에서 정해진 동작으로 이끈다. 12/28 현재 시뮬레이션에서만 확인
+      - {id: guide, group: 리타게팅 방식, label: "가이드: 핀치·감싸쥐기", arg: "--thumb tactile --grasp primitives"}
+      - {id: guide_top, group: 리타게팅 방식, label: "가이드: 위에서 컵 잡기 (이 동작만)", arg: "--thumb tactile --grasp top"}
+      - {id: affine, group: 리타게팅 방식, label: "affine (진단용)", arg: "--thumb affine"}
     requires: [manus]
     conflicts: [leap_leader, leap_zero]
     ready: {log: "\\[teleop\\] live"}

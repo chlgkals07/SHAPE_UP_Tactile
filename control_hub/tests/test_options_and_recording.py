@@ -106,3 +106,14 @@ def test_example_config_keeps_shared_ports_apart_and_starts_for_real():
         assert any(c.unless_flag == "dry_run" for c in cfg.processes[pid].confirm_start)
     for pid in ("arm_return_pose3", "pack", "unpack"):
         assert cfg.processes[pid].not_while_recording and cfg.processes[pid].confirm_start
+
+
+@pytest.mark.parametrize("name", ["hub.example.yaml", "hub.fake.yaml"])
+def test_the_retargeting_menu_offers_the_old_ik_the_new_one_and_the_guides(name):
+    proc = load_config(EXAMPLE.with_name(name)).processes["leap_manus"]
+    menu = {f.id: f for f in proc.flags if f.group == "리타게팅 방식"}
+    assert [f.id for f in menu.values() if f.default] == ["thumb_ik"]  # nothing changes unless it is chosen
+    assert {k: f.arg for k, f in menu.items()} == {
+        "thumb_ik": "--thumb ik", "thumb_tactile": "--thumb tactile",
+        "guide": "--thumb tactile --grasp primitives", "guide_top": "--thumb tactile --grasp top",
+        "affine": "--thumb affine"}
