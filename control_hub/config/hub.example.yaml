@@ -284,6 +284,7 @@ processes:
       - {id: power, label: "power grasp 모드 (엄지 새 IK 포함, 시뮬만 확인, 정밀 핀치는 끄고)", arg: "--thumb tactile --grasp power", default: false}
       - {id: synergy, label: "tactile synergy 모드 (엄지 새 IK 포함, 시뮬만 확인, 검지 핀치 외 정밀 작업은 끄고)", arg: "--thumb tactile --grasp synergy", default: false}
       - {id: primitives, label: "7단계: 동작 가이드 (핀치, tripod, 감싸쥐기는 엄지가 먼저 돌아 나옴. 4단계 포함, 시뮬만 확인)", arg: "--thumb tactile --grasp primitives", default: false}
+      - {id: top, label: "위에서 컵 잡기 (손바닥 아래, 손가락과 엄지가 원형으로. 이 동작만 됨. 4단계 포함, 시뮬만 확인)", arg: "--thumb tactile --grasp top", default: false}
       - {id: primitives_v1, label: "7단계 이전 버전 (감싸쥐기 엄지가 손가락과 같은 비율, 비교용, 시뮬만 확인)", arg: "--thumb tactile --grasp primitives_v1", default: false}
       - {id: publish, label: "ROS 토픽 발행 (/leap/*, rosbag 녹화용)", arg: --publish, default: true}
       - {id: affine, label: "엄지 affine (진단용)", arg: "--thumb affine", default: false}

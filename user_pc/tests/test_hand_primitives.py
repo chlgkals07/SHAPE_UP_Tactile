@@ -139,3 +139,33 @@ def test_fit_separates_labelled_motions():
     x = np.column_stack((np.eye(6)[label] + r.normal(0, 0.05, (180, 6)), np.ones(180)))
     w = fit(x, label, np.array([f"take{v}" for v in label]))
     assert ((x @ w).argmax(1) == label).all()
+
+
+def scripted_claw(k):
+    pose = HandPose()
+    for f, side in (("index", 8), ("middle", 0), ("ring", -8), ("pinky", -14)):
+        pose.fingers[f] = np.array([side, 65 * k, 70 * k, 35 * k])
+    return pose
+
+
+def test_the_top_grasp_is_one_number_and_leaves_an_open_hand_alone():
+    rt, out = run(OPEN, top=True)
+    assert rt.last_guide_weight == 0.0 and np.array_equal(out, base(OPEN))
+    rt, out = run(scripted_claw(0.7), top=True)
+    assert rt.last_guide_weight == 1.0
+    assert out == pytest.approx(rt.top_grasp(rt.closing(hand(scripted_claw(0.7)))), abs=1e-6)
+    thumb_away = scripted_claw(0.7)
+    thumb_away.thumb = np.array([0.0, 0, 0, 0])  # the operator's thumb is not asked for anything
+    assert run(thumb_away, top=True)[1] == pytest.approx(out, abs=1e-6)
+
+
+def test_the_top_grasp_goes_from_ready_to_closed_without_jumps():
+    rt = make(top=True)
+    ready, closed = rt._prim.top_closing
+    way = np.array([rt.top_grasp(c) for c in np.linspace(0.0, 1.0, 201)])
+    assert np.abs(np.diff(way, axis=0)).max() < 3.0
+    assert (way >= rt._low() - 1e-9).all() and (way <= rt._high() + 1e-9).all()
+    rt.top_grasp(ready)
+    assert rt.last_closing == pytest.approx(rt._top_ready)
+    rt.top_grasp(closed)
+    assert rt.last_closing == pytest.approx(1.0)
