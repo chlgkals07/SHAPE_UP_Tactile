@@ -19,7 +19,7 @@ Key geometric discoveries verified on LEAP V7:
   3. Keep joint 13 (roll/twist) inside [-6, +18] deg (rest +5 deg) so the Paxini dome faces the
      grasp axis and the 4-DoF IK stays on a single smooth, branch-flip-free sheet.
   4. For fingertip pinches, unbending PIP+DIP raises the fingertip ~30 mm above the LEAP thumb's
-     reachable sphere. Compensating DIP unbend (-22 deg) with a small MCP flex (+14 deg) keeps
+     reachable sphere. Compensating DIP unbend (-12 deg) with a small MCP flex (+14 deg) keeps
      the fingertip inside the thumb's reach while turning both Paxini sensor faces squarely together.
 """
 
@@ -44,7 +44,7 @@ from leap_teleop.retarget.manus_leap import (
     smoothstep_weight,
 )
 from leap_teleop.retarget.thumb_tactile import FINGERS, ThumbTactileConfig, ThumbTactileRetargeter
-from leap_teleop.types import HumanHand
+from leap_teleop.types import HumanHand, Reading
 
 MODES = ("aniso", "decoupled", "vframe", "hybrid")
 
@@ -78,9 +78,12 @@ class ThumbOpposeConfig:
     j14_mcp_gain: float = 0.85
     j15_open_deg: float = 2.0
     j15_ip_gain: float = 1.65
+    j15_min_deg: float = -5.0
+    planar_rate_deg_s: float = 120.0
+    pinch_extra_mm: float = 2.0
     # Reach-preserving pinch unbend: tilt fingertip sensor toward thumb without lifting out of reach.
     pinch_mcp_comp_deg: float = 14.0
-    pinch_dip_unbend_deg: float = 22.0
+    pinch_dip_unbend_deg: float = 12.0
     pinch_press_mm: float = 10.0
     # Per-finger outward-spread fan (continuous 16-DoF): when the operator spreads index (+spread)
     # or ring (-spread) outward (e.g. hovering over a round cup), amplify LEAP outward side angle
@@ -122,17 +125,24 @@ class ThumbOpposeRetargeter(ThumbTactileRetargeter):
         self._opp = opp = oppose or ThumbOpposeConfig()
         if opp.mode not in MODES:
             raise ValueError(f"mode must be one of {MODES}")
+        self._tick_s = 0.02
         self._press = opp.pinch_press_mm / 1000.0
         self._lower = self._lower.copy()
         self._upper = self._upper.copy()
         j14_urdf_lo = float(chain.limits(("14",))[0][0])
         self._lower[2] = max(j14_urdf_lo, -np.radians(opp.mcp_extend_deg))
+        self._lower[3] = max(self._lower[3], np.radians(opp.j15_min_deg + cfg.urdf_offset_deg[15]))
         self._upper[0] = min(self._upper[0], np.radians(opp.j12_max_deg))
         off13 = cfg.urdf_offset_deg[13]
         self._lower[1] = max(self._lower[1], np.radians(opp.j13_bounds_deg[0] + off13))
         self._upper[1] = min(self._upper[1], np.radians(opp.j13_bounds_deg[1] + off13))
         q_neut = np.radians([opp.neutral_j12_deg, opp.j13_rest_deg, 0.0, 0.0]) + np.radians(cfg.urdf_offset_deg[THUMB])
         self._neutral_centre = self.thumb_point(np.clip(q_neut, self._lower, self._upper))
+
+    def __call__(self, reading: Reading) -> np.ndarray:
+        if self._last is not None:
+            self._tick_s = float(np.clip(reading.timestamp - self._last[0], 0.0, 0.05))
+        return super().__call__(reading)
 
     def _to_leap_axes_m(self, human: HumanHand, vec_h: np.ndarray) -> np.ndarray:
         """Human keypoint-frame vector (m) -> LEAP URDF root frame [x=normal, y=across, z=along]."""
@@ -150,6 +160,19 @@ class ThumbOpposeRetargeter(ThumbTactileRetargeter):
                 out[k] = float(np.mean([delta[j] / self._span[j] for j in joints]))
         return np.clip(out, 0.0, 1.2)
 
+    def _thumb_ratio(self, human: HumanHand, joint: int) -> float:
+        span = self._span[joint]
+        if abs(span) < MIN_SPAN_DEG:
+            return 0.0
+        delta = human.angles[self._cfg.sources[joint]] - self._h_open[joint]
+        return float(delta / span)
+
+    def _pinch_depth_m(self, gap_mm: float) -> float:
+        # Within the former deadband, keep closing along the partner normal.
+        eps = self._opt.eps_mm
+        squeeze = smoothstep_weight(gap_mm, 0.0, eps) if eps > 0 else 0.0
+        return self._press + self._opp.pinch_extra_mm * squeeze / 1000.0
+
     def _metacarpal_opp_deg(self, human: HumanHand) -> float:
         """Human thumb opposition (deg beyond open) immune to MCP/IP curling.
 
@@ -166,7 +189,7 @@ class ThumbOpposeRetargeter(ThumbTactileRetargeter):
         az_geom = float(np.degrees(np.arctan2(v[0], v[1]))) - opp.open_az_deg
         # Ergonomics: index 12 is ThumbCMCStretch, index 13 is ThumbSpread in cfg.sources.
         d_cmc = float(human.angles[self._cfg.sources[12]] - self._h_open[12])
-        d_spr = float(human.angles[self._cfg.sources[13]] - self._h_open[13])
+        d_spr = 40.0 * np.clip(self._thumb_ratio(human, 13), 0.0, 1.0)
         ergo_opp = d_cmc + 0.45 * max(d_spr, 0.0)
         # Take the stronger of geometric metacarpal azimuth and calibrated CMC ergonomics
         # so neither curling MCP/IP nor glove ergonomics compression kills opposition.
@@ -234,11 +257,11 @@ class ThumbOpposeRetargeter(ThumbTactileRetargeter):
                turns squarely onto the cup/object)
         """
         opp, offset = self._opp, self._cfg.urdf_offset_deg
-        d_spr = float(human.angles[self._cfg.sources[13]] - self._h_open[13])
+        d_spr = 40.0 * np.clip(self._thumb_ratio(human, 13), 0.0, 1.0)
         d_mcp = float(human.angles[self._cfg.sources[14]] - self._h_open[14])
-        d_ip = float(human.angles[self._cfg.sources[15]] - self._h_open[15])
+        d_ip = 40.0 * np.clip(self._thumb_ratio(human, 15), -0.10, 1.2)
         # Abducting the thumb (d_spr > 0) opens j14 wider around a cup; flexing MCP closes j14.
-        j14_deg = opp.j14_open_deg * (0.4 + 0.6 * engage) - 0.55 * max(d_spr, 0.0) + opp.j14_mcp_gain * d_mcp
+        j14_deg = opp.j14_open_deg * (0.4 + 0.6 * engage) - 0.25 * d_spr + opp.j14_mcp_gain * d_mcp
         j15_deg = opp.j15_open_deg + opp.j15_ip_gain * (0.72 * d_ip + 0.28 * max(d_mcp, 0.0))
         q = np.array([
             j12_star,
@@ -336,7 +359,7 @@ class ThumbOpposeRetargeter(ThumbTactileRetargeter):
             d = 1000.0 * float(np.linalg.norm(vectors[f]))
             length = max(0.0, d - opt.eps_mm) * far / (far - opt.eps_mm) / 1000.0
             shift += w * (centre + scale * length * rotation @ _unit(vectors[f])
-                          - self._press * n - target)
+                          - self._pinch_depth_m(d) * n - target)
             pinch_normal += w * n
         target = target + shift
 
@@ -388,7 +411,13 @@ class ThumbOpposeRetargeter(ThumbTactileRetargeter):
                 w_s * (q - previous),
             ))
 
-        solved = least_squares(residual, previous, self._lower, self._upper, iterations=12)
+        # Constrain the solve itself so the warm start cannot jump between elbow branches.
+        lower, upper = self._lower.copy(), self._upper.copy()
+        if self._q_prev is not None:
+            step = np.radians(opp.planar_rate_deg_s * self._tick_s)
+            lower[2:] = np.maximum(lower[2:], previous[2:] - step)
+            upper[2:] = np.minimum(upper[2:], previous[2:] + step)
+        solved = least_squares(residual, previous, lower, upper, iterations=12)
         self._q_prev = solved
         self.last_target = target
         self.last_error_mm = 1000.0 * float(np.linalg.norm(self.thumb_point(solved) - target))
