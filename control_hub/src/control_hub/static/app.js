@@ -5,12 +5,22 @@
 const $ = (id) => document.getElementById(id);
 const LABEL = { off: "꺼짐", starting: "켜는 중", ready: "준비됨", stopping: "끄는 중", done: "끝남", failed: "오류" };
 const ALIVE = ["starting", "ready", "stopping"];
-const PAGES = ["run", "rec", "policy", "logs", "device", "tools", "profile", "all"];
-const OLD_PAGES = { home: "run", scan: "device" };  // links from before the renewal
+const PAGES = ["run", "rec", "policy", "cam_align", "logs", "device", "tools", "profile", "all"];
+const OLD_PAGES = { home: "run", scan: "device", "cam-align": "cam_align", align: "cam_align" };  // links from before the renewal
 const FRAME_PAGES = ["rec", "policy"];
 const WORK_PAGES = ["profile", "all"];  // pages with the process detail column
 const LEVEL_LABEL = { ok: "정상", warn: "주의", bad: "문제", idle: "꺼짐" };
 const DRY = "dry_run";     // the flag that keeps a process off the hardware: trial runs only
+const OUTPUT_FLAGS = ["allow_hand", "allow_arm"];
+const POLICY_PERMISSIONS = {
+  mode_dry_run: [], mode_hand: ["allow_hand"], mode_arm: ["allow_arm"],
+  mode_live: OUTPUT_FLAGS,
+};
+function policyPermissions(pid, flags) {
+  if (pid !== "policy") return null;
+  const mode = flags.find((id) => Object.hasOwn(POLICY_PERMISSIONS, id));
+  return POLICY_PERMISSIONS[mode] ?? null;
+}
 const FINGERS = [["검지", 0], ["중지", 4], ["약지", 8], ["엄지", 12]];
 const MOTOR_HOT_C = 60;  // shown as a warning; tune on the real hand
 const INFO_LABEL = {
@@ -148,6 +158,11 @@ async function startProcess(pid, trial) {  // false: the person said no
   if (pid === "arm_return_pose3") { await triggerReturnPose3(); return true; }
   const proc = D.processes[pid];
   const flags = trial ? [...chosenFlags(pid), DRY] : chosenFlags(pid);
+  const missing = (policyPermissions(pid, flags) || []).filter((id) => !flags.includes(id));
+  if (missing.length) {
+    const labels = missing.map((id) => id === "allow_hand" ? "손 UDP 허용" : "팔 명령 허용");
+    throw new Error(`모델 실행기 ⋯ 에서 ${labels.join(", ")} 항목을 체크하세요.`);
+  }
   const items = proc.confirm_start
     .filter((c) => !c.unless_flag || !flags.includes(c.unless_flag)).map((c) => c.text);
   if (items.length) {
@@ -192,13 +207,28 @@ async function guarded(key, fn) {
   render();
   try { await fn(); } finally { stepBusy = null; }
 }
+async function waitForRecorderRouter() {
+  // The recorder subscribes immediately. Let the router finish starting during batch prep.
+  if (stateOf("zenohd").state !== "starting") return;
+  const until = Date.now() + 8000;
+  while (stateOf("zenohd").state === "starting" && Date.now() < until) {
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    await tick();
+  }
+  if (stateOf("zenohd").state !== "ready" && !upOutside("zenohd")) {
+    throw new Error("로봇 연결이 준비되지 않았습니다. 연결 상태를 확인하거나 녹화기를 따로 켜세요.");
+  }
+}
 async function prepareAll(profile) {  // everything that moves nothing; the arm and the hand stay separate
   const failed = [];
   for (const [i, step] of profile.steps.entries()) {
     if (!step.prepare) continue;
     const pid = stepProcess(profile, step, i);
     if (needsStop(pid) || (upOutside(pid) && !(step.first || []).length)) continue;
-    try { await startStep(profile, i); } catch (error) { failed.push(`${step.title || shortOf(pid)}: ${error.message}`); }
+    try {
+      if (pid === "recorder") await waitForRecorderRouter();
+      await startStep(profile, i);
+    } catch (error) { failed.push(`${step.title || shortOf(pid)}: ${error.message}`); }
     await tick();
   }
   if (failed.length) toast(`켜지 못한 것이 있습니다\n${failed.join("\n")}`, true);
@@ -482,11 +512,13 @@ function mainRow(profile, step, i, num, isNext) {
 function flagControls(pid, alive) {
   const proc = D.processes[pid];
   const flags = activeFlags(pid);
+  const permissions = policyPermissions(pid, flags);
   const groups = [...new Set(proc.flags.map((f) => f.group).filter(Boolean))];
   return groups.map((group) => `<label>${esc(group)}
       <select data-flag-group="${esc(group)}" data-pid="${esc(pid)}" ${alive ? "disabled" : ""}>${proc.flags.filter((f) => f.group === group).map((f) =>
         `<option value="${esc(f.id)}" ${flags.includes(f.id) ? "selected" : ""}>${esc(f.label)}</option>`).join("")}</select></label>`).join("")
-    + proc.flags.filter((f) => !f.group && f.id !== DRY).map((f) =>
+    + proc.flags.filter((f) => !f.group && f.id !== DRY
+      && (!permissions || !OUTPUT_FLAGS.includes(f.id) || permissions.includes(f.id))).map((f) =>
       `<label><input type="checkbox" data-flag="${esc(f.id)}" data-pid="${esc(pid)}" ${flags.includes(f.id) ? "checked" : ""} ${alive ? "disabled" : ""}>${esc(f.label)}</label>`).join("");
 }
 function commandText(pid) {
@@ -1209,11 +1241,13 @@ function renderPedalBar() {
   box.hidden = false;
   const held = new Set(p.held || []);
   const t = p.timings || {};
-  const midShort = p.save_and_return ? "성공 저장 + pose_3 복귀" : "성공 저장";
+  const retLabel = (D && D.processes && D.processes.arm_return_pose3)
+    ? shortOf("arm_return_pose3") : "팔 시작 자세 복귀";
+  const midShort = p.save_and_return ? `성공 저장 + ${retLabel}` : "성공 저장";
   const midLong = p.middle_long_action === "save_failure" ? "실패 저장" : "버리기 (녹화 중 중단·버리기)";
   const rightAct = p.return_confirm === "double_tap"
-    ? `2회(${t.double_tap_window_s || 3}초 내) = 팔 pose_3 복귀`
-    : `길게 ${t.return_press_s || 1}초 = 팔 pose_3 복귀`;
+    ? `2회(${t.double_tap_window_s || 3}초 내) = ${retLabel}`
+    : `길게 ${t.return_press_s || 1}초 = ${retLabel}`;
   const last = p.last_event ? `최근 동작: ${p.last_event.message}` : "최근 동작 없음";
   const raw = p.last_raw_key ? `마지막 키: ${p.last_raw_key.name} (code=${p.last_raw_key.code})` : "";
   setHTML(box, `
@@ -1293,6 +1327,216 @@ function renderFramePage(name) {
     <button class="btn small" data-page-go="run">수집 화면으로</button></div></div>`);
 }
 
+// ---------- camera alignment page ----------
+const ALIGN_DEFAULTS = { show_guide: true, show_detected: true, show_edges: false, ghost_alpha: 0.0, fill_alpha: 0.08 };
+const alignView = {
+  mode: null,            // "opencv" | "rec" | "policy" | "off"
+  status: null,          // last /api/cam_align/status response
+  busy: false,
+  synced: false,
+  cfg: { ...ALIGN_DEFAULTS },
+};
+let alignPushTimer = null;
+
+function alignModeNow() {
+  const alignUp = Boolean((S.checks.cam_align_ui || {}).ok);
+  if (alignUp) return "opencv";
+  const recCheck = Object.values(D.checks).find((c) => c.link && c.kind === "http" && (c.page || "rec") === "rec");
+  if (recCheck && (S.checks[recCheck.id] || {}).ok) return "rec";
+  const polCheck = Object.values(D.checks).find((c) => c.link && c.kind === "http" && c.page === "policy");
+  if (polCheck && (S.checks[polCheck.id] || {}).ok) return "policy";
+  return "off";
+}
+
+function syncAlignControls() {
+  const c = alignView.cfg;
+  const opencv = alignView.mode === "opencv";
+  $("align-opt-guide").checked = Boolean(c.show_guide);
+  $("align-opt-detected").checked = Boolean(c.show_detected);
+  $("align-opt-edges").checked = Boolean(c.show_edges);
+  $("align-opt-ghost").value = String(Math.round(c.ghost_alpha * 100));
+  $("align-ghost-val").textContent = `${Math.round(c.ghost_alpha * 100)}%`;
+  $("align-opt-fill").value = String(Math.round(c.fill_alpha * 100));
+  $("align-fill-val").textContent = `${Math.round(c.fill_alpha * 100)}%`;
+  $("align-opt-detected").disabled = !opencv;
+  $("align-opt-edges").disabled = !opencv;
+  $("align-opt-detected-wrap").classList.toggle("disabled", !opencv);
+  $("align-opt-edges-wrap").classList.toggle("disabled", !opencv);
+
+  // Client-side SVG + ghost styling for fallback / off preview modes
+  const svg = $("align-svg");
+  const ghost = $("align-ghost");
+  const fill = $("align-svg-fill");
+  if (fill) fill.setAttribute("fill-opacity", String(c.fill_alpha));
+  if (opencv) {
+    svg.hidden = true;
+    ghost.hidden = true;
+  } else {
+    svg.hidden = !c.show_guide;
+    const showGhost = alignView.mode !== "off" && c.ghost_alpha > 0.005;
+    ghost.hidden = !showGhost;
+    if (showGhost) ghost.style.opacity = String(c.ghost_alpha);
+  }
+}
+
+function pushAlignConfig(immediate) {
+  syncAlignControls();
+  if (alignView.mode !== "opencv") return;
+  const send = () => {
+    api("/api/cam_align/config", alignView.cfg).catch(() => { /* reflected on next status poll */ });
+  };
+  clearTimeout(alignPushTimer);
+  if (immediate) send();
+  else alignPushTimer = setTimeout(send, 80);
+}
+
+function stopAlignStream() {
+  const img = $("align-img");
+  if (img && img.hasAttribute("src")) img.removeAttribute("src");
+  alignView.mode = null;
+}
+
+function renderAlignMetrics(mode) {
+  const el = $("align-metrics");
+  const fpsEl = $("align-fps");
+  const st = alignView.status;
+  if (mode === "opencv") {
+    if (!st || !st.running) {
+      fpsEl.textContent = "";
+      setHTML(el, '<p class="muted">카메라 정렬 서버 응답을 기다리는 중…</p>');
+      return;
+    }
+    fpsEl.textContent = st.fps ? `${st.fps} fps` : "";
+    if (st.error) {
+      setHTML(el, `<div class="notice bad">${esc(st.error)}</div>`);
+      return;
+    }
+    const a = st.alignment;
+    if (!a) {
+      setHTML(el, '<p class="muted">첫 카메라 프레임을 기다리는 중…</p>');
+      return;
+    }
+    const badge = { ok: "정렬 완료", warn: "미세 조정 필요", bad: "크게 어긋남", unknown: "경계 미검출" }[a.status] || a.status;
+    const fmt = (v, unit) => (v === null || v === undefined ? "-" : `${v > 0 ? "+" : ""}${v}${unit}`);
+    const edgeNames = [["seam", "매트 경계"], ["right", "우측 경계"], ["left", "좌측 경계"], ["top", "상단 프로파일"]];
+    const pills = edgeNames.map(([k, label]) => {
+      const e = (a.edges || {})[k];
+      const ok = Boolean(e && e.ok);
+      const off = ok ? Math.abs(e.offset_px) : null;
+      const dot = !ok ? "wait" : off <= 5 ? "ok" : off <= 14 ? "warn" : "bad";
+      return `<span class="align-edge-pill"><span class="dot ${dot}"></span>${esc(label)}${ok ? ` <code>${e.offset_px > 0 ? "+" : ""}${e.offset_px}px</code>` : " 미검출"}</span>`;
+    }).join("");
+    setHTML(el, `<div class="align-banner ${esc(a.status)}"><span class="dot ${a.status === "unknown" ? "wait" : esc(a.status)}"></span><b>${esc(badge)}</b>
+        <span class="align-score">${esc(a.score)}%</span></div>
+      <ul class="align-guide">${(a.guidance || []).map((g) => `<li>${esc(g)}</li>`).join("")}</ul>
+      <div class="align-grid">
+        <div class="align-kv"><span>좌우 오차 (dx)</span><b>${esc(fmt(a.dx_px, " px"))}</b></div>
+        <div class="align-kv"><span>상하 오차 (dy)</span><b>${esc(fmt(a.dy_px, " px"))}</b></div>
+        <div class="align-kv"><span>수평 기울기 (Roll)</span><b>${esc(fmt(a.roll_deg, "°"))}</b></div>
+        <div class="align-kv"><span>거리·폭 차이</span><b>${esc(fmt(a.width_px, " px"))}</b></div>
+      </div>
+      <div class="align-edges">${pills}</div>`);
+    return;
+  }
+  fpsEl.textContent = "";
+  if (mode === "rec" || mode === "policy") {
+    const owner = mode === "rec" ? "녹화기" : "모델 실행기";
+    setHTML(el, `<div class="align-banner"><span class="dot ok"></span><b>${esc(owner)} 스트림 가이드 모드</b></div>
+      <p class="help">${esc(owner)} 가 D435i 를 사용 중이라 실시간 영상 위에 기준 사다리꼴 가이드를 겹쳐 보여 줍니다.\n\nOpenCV 자동 수치 측정(좌우·상하·기울기·거리)을 쓰려면 ${esc(owner)} 를 끈 뒤 위쪽의 "D435i 정렬 켜기" 를 누르세요.</p>`);
+    return;
+  }
+  const proc = D.processes.cam_align;
+  const stProc = stateOf("cam_align");
+  const sub = proc ? rowSub("cam_align", proc, stProc)[1] : "hub.yaml 에 cam_align 프로세스가 없습니다";
+  setHTML(el, `<div class="align-banner"><span class="dot ${stProc.state === "starting" ? "starting" : "idle"}"></span><b>${stProc.state === "starting" ? "카메라 여는 중" : "대기 중"}</b></div>
+    <p class="help">오른쪽 위 "D435i 정렬 켜기" 를 누르면 OpenCV 로 실시간 사다리꼴 가이드와 정렬 오차(좌우·상하·기울기·거리)를 표시합니다.</p>
+    ${sub ? `<div class="notice ${stProc.state === "failed" ? "bad" : "warn"}">${esc(sub)}</div>` : ""}`);
+}
+
+function renderCamAlign() {
+  const mode = alignModeNow();
+  const proc = D.processes.cam_align;
+  const st = stateOf("cam_align");
+  const modeTag = {
+    opencv: '<span class="tag ok">OpenCV 실시간 측정</span>',
+    rec: '<span class="tag">녹화기 스트림 가이드</span>',
+    policy: '<span class="tag">모델 실행기 스트림 가이드</span>',
+    off: '<span class="tag">꺼짐</span>',
+  }[mode];
+  let actionBtn = "";
+  if (proc) {
+    if (ALIVE.includes(st.state)) {
+      actionBtn = st.state === "stopping"
+        ? (st.stop_overdue ? '<button class="btn small stop" data-action="kill" data-id="cam_align">강제 종료</button>' : '<button class="btn small" disabled>끄는 중</button>')
+        : '<button class="btn small danger" data-action="stop" data-id="cam_align">정렬 끄기</button>';
+    } else {
+      const blocked = st.blockers && st.blockers.length;
+      actionBtn = `<button class="btn small primary" data-action="start" data-id="cam_align" ${blocked ? "disabled" : ""}>D435i 정렬 켜기</button>`;
+    }
+  }
+  setHTML($("align-head"), `<h1>카메라 정렬 (D435i)</h1>${modeTag}
+    <span class="right chips">${actionBtn}${proc ? '<button class="btn small" data-action="log" data-id="cam_align">로그</button>' : ""}</span>`);
+
+  const img = $("align-img");
+  const empty = $("align-empty");
+  if (mode !== alignView.mode) {
+    alignView.mode = mode;
+    alignView.synced = false;
+    if (mode === "opencv") {
+      img.hidden = false;
+      img.src = `/api/cam_align/stream?_t=${Date.now()}`;
+      empty.hidden = true;
+      pushAlignConfig(true);
+    } else if (mode === "rec" || mode === "policy") {
+      img.hidden = false;
+      img.src = `/api/cam_align/fallback-stream?source=${mode}&_t=${Date.now()}`;
+      empty.hidden = true;
+    } else {
+      // Show reference frame behind the guide so operator sees target geometry immediately
+      img.hidden = false;
+      img.src = "/static/cam_align_ref.jpg";
+      empty.hidden = false;
+    }
+  }
+  if (mode === "off") {
+    const blocked = st.blockers && st.blockers.length;
+    setHTML(empty, `<b>기준 구도 미리보기 (2026-12-28 18:01)</b>
+      <p>${st.state === "starting" ? "D435i 카메라 정렬 서버를 켜는 중입니다…"
+        : blocked ? `지금 켤 수 없습니다: ${esc(st.blockers.join(" / "))}`
+        : "아래 버튼을 누르면 실시간 D435i 영상에 사다리꼴 가이드와 OpenCV 정렬 오차가 표시됩니다."}</p>
+      ${proc && !ALIVE.includes(st.state) ? `<div><button class="btn primary" data-action="start" data-id="cam_align" ${blocked ? "disabled" : ""}>D435i 정렬 켜기</button></div>` : ""}`);
+  }
+
+  syncAlignControls();
+  renderAlignMetrics(mode);
+
+  const cam = alignView.status && alignView.status.camera;
+  const caption = mode === "opencv" && cam
+    ? `<span><b>${esc(cam.model || "RealSense D435i")}</b>${cam.serial ? ` · S/N <code>${esc(cam.serial)}</code>` : ""}</span>
+       <span><code>${esc(cam.width)}×${esc(cam.height)}</code></span>
+       <span>노란 실선: 사다리꼴 외곽 · 초록 점선: 프로파일↔매트 경계</span>`
+    : mode === "rec" || mode === "policy"
+      ? `<span>소스: <b>${mode === "rec" ? "녹화기" : "모델 실행기"}</b> <code>cam_ext</code></span><span>노란 실선: 사다리꼴 외곽 · 초록 점선: 프로파일↔매트 경계</span>`
+      : `<span>기준: <code>2026-12-28_1801_hamin / ep_0001</code> · <code>640×480</code></span>`;
+  setHTML($("align-caption"), caption);
+}
+
+async function pollCamAlign() {
+  if (page !== "cam_align" || !D || !S || alignView.busy) return;
+  if (alignModeNow() !== "opencv") { alignView.status = null; return; }
+  alignView.busy = true;
+  try {
+    const res = await api("/api/cam_align/status");
+    alignView.status = res;
+    if (res.running && res.config && !alignView.synced) {
+      alignView.synced = true;
+      pushAlignConfig(true);
+    }
+    renderAlignMetrics("opencv");
+    renderCamAlign();
+  } catch { /* connection state handled by tick() */ } finally { alignView.busy = false; }
+}
+
 // ---------- main loop ----------
 function render() {
   if (!D || !S) return;
@@ -1305,8 +1549,10 @@ function render() {
   else if (page === "profile") renderProfile(D.profiles.find((p) => p.id === pageArg) || D.profiles[0]);
   else if (page === "logs") renderLogs();
   else if (page === "run") renderRun();
+  else if (page === "cam_align") renderCamAlign();
   else if (FRAME_PAGES.includes(page)) renderFramePage(page);
   else if (page === "all") renderAll();
+  if (page !== "cam_align" && alignView.mode !== null) stopAlignStream();
   if (WORK_PAGES.includes(page)) renderDetail();
 }
 let knownLoad = null;
@@ -1339,7 +1585,9 @@ function setPage(next, arg) {
   const hash = "#" + page + (pageArg ? "/" + pageArg : "");
   if (location.hash !== hash) history.pushState(null, "", hash);
   if (page === "logs") loadLogs(true);
+  if (page !== "cam_align") stopAlignStream();
   render();
+  if (page === "cam_align") pollCamAlign();
 }
 
 document.addEventListener("click", (event) => {
@@ -1470,6 +1718,8 @@ document.addEventListener("change", (event) => {
   } else if (el.dataset.flagGroup) {
     const pid = el.dataset.pid;
     const others = D.processes[pid].flags.filter((f) => f.group === el.dataset.flagGroup).map((f) => f.id);
+    // A different output mode needs a fresh, explicit permission choice.
+    if (policyPermissions(pid, [el.value])) others.push(...OUTPUT_FLAGS);
     flagChoice[pid] = [...chosenFlags(pid).filter((id) => !others.includes(id)), el.value];
     render();
   } else if (el.dataset.flag) {
@@ -1525,6 +1775,33 @@ $("side-toggle").addEventListener("click", () => {
   try { localStorage.setItem("hub.sideCollapsed", collapsed ? "1" : "0"); } catch { /* storage blocked */ }
 });
 
+// Camera alignment overlay controls
+["align-opt-guide", "align-opt-detected", "align-opt-edges"].forEach((id) => {
+  const el = $(id);
+  if (!el) return;
+  el.addEventListener("change", () => {
+    alignView.cfg.show_guide = $("align-opt-guide").checked;
+    alignView.cfg.show_detected = $("align-opt-detected").checked;
+    alignView.cfg.show_edges = $("align-opt-edges").checked;
+    pushAlignConfig(true);
+  });
+});
+["align-opt-ghost", "align-opt-fill"].forEach((id) => {
+  const el = $(id);
+  if (!el) return;
+  el.addEventListener("input", () => {
+    alignView.cfg.ghost_alpha = Number($("align-opt-ghost").value) / 100;
+    alignView.cfg.fill_alpha = Number($("align-opt-fill").value) / 100;
+    pushAlignConfig(false);
+  });
+});
+if ($("align-reset")) {
+  $("align-reset").addEventListener("click", () => {
+    alignView.cfg = { ...ALIGN_DEFAULTS };
+    pushAlignConfig(true);
+  });
+}
+
 const routeFromHash = () => { const [name, arg] = location.hash.slice(1).split("/"); setPage(name || "run", arg); };
 window.addEventListener("hashchange", routeFromHash);
 tick().then(routeFromHash);
@@ -1532,17 +1809,20 @@ connectPedalSocket();
 setInterval(tick, 1000);
 setInterval(pollLog, 1000);
 setInterval(pollPanes, 1000);
+setInterval(pollCamAlign, 500);
 
 // Keep the operator page visible when presenting on another display.
-$("demo-link").onclick = (event) => {
-  event.preventDefault();
-  const check = Object.values(D?.checks || {}).find(c => c.link && c.kind === "http" && (c.page || "rec") === "rec");
-  if (!check || !S?.checks?.[check.id]?.ok) {
-    window.alert("녹화기를 먼저 켜 주세요. 녹화를 시작할 필요는 없습니다.");
-    return;
-  }
-  const url = new URL("/static/demo.html", recorderUrl(check.target));
-  const popup = window.open(url, "tactileDemo", "popup,width=" + screen.availWidth + ",height=" + screen.availHeight);
-  if (popup) popup.focus();
-  else window.alert("이 사이트의 팝업을 허용해 주세요.");
-};
+if ($("demo-link")) {
+  $("demo-link").onclick = (event) => {
+    event.preventDefault();
+    const check = Object.values(D?.checks || {}).find(c => c.link && c.kind === "http" && (c.page || "rec") === "rec");
+    if (!check || !S?.checks?.[check.id]?.ok) {
+      window.alert("녹화기를 먼저 켜 주세요. 녹화를 시작할 필요는 없습니다.");
+      return;
+    }
+    const url = new URL("/static/demo.html", recorderUrl(check.target));
+    const popup = window.open(url, "tactileDemo", "popup,width=" + screen.availWidth + ",height=" + screen.availHeight);
+    if (popup) popup.focus();
+    else window.alert("이 사이트의 팝업을 허용해 주세요.");
+  };
+}

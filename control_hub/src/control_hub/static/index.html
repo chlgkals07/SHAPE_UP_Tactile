@@ -6,7 +6,7 @@
 <meta name="color-scheme" content="light">
 <title>Control Hub</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="/static/style.css?v=4">
+<link rel="stylesheet" href="/static/style.css?v=6">
 </head>
 <body>
 <div class="app">
@@ -18,6 +18,7 @@
       <a id="demo-link" href="#rec" target="_blank">Demonstration ↗</a>
       <a href="http://127.0.0.1:8811/" target="_blank" rel="noopener">Manus 단독 녹화 ↗</a>
       <a href="#policy" data-page="policy">모델 실행</a>
+      <a href="#cam_align" data-page="cam_align">카메라 정렬</a>
       <a href="#logs" data-page="logs">로그</a>
       <a href="#device" data-page="device">장비</a>
       <hr>
@@ -62,6 +63,62 @@
       <div id="policy-off"></div>
       <iframe id="policy-frame" title="모델 실행기" hidden></iframe>
     </div>
+    <div class="page" id="page-cam_align" hidden>
+      <header class="bar" id="align-head"></header>
+      <div class="align-layout">
+        <section class="pan align-view-pan">
+          <div class="align-stage" id="align-stage">
+            <img id="align-img" alt="D435i 외부 카메라 정렬 화면" hidden>
+            <img id="align-ghost" src="/static/cam_align_ref.jpg" alt="" hidden>
+            <svg id="align-svg" viewBox="0 0 640 480" preserveAspectRatio="none" hidden>
+              <polygon id="align-svg-fill" points="0,479 0,275.8 72.2,188.0 493.2,181.0 639,383.3 639,479" fill="#00dcff" fill-opacity="0.08"></polygon>
+              <line x1="21.2" y1="250.0" x2="534.3" y2="238.1" stroke="#64ff00" stroke-width="2" stroke-dasharray="12 10"></line>
+              <polyline points="0,275.8 72.2,188.0 493.2,181.0 639,383.3" fill="none" stroke="#ffff00" stroke-width="2" stroke-linejoin="round"></polyline>
+              <circle cx="72.2" cy="188.0" r="4" fill="none" stroke="#ffff00" stroke-width="1.2"></circle>
+              <circle cx="493.2" cy="181.0" r="4" fill="none" stroke="#ffff00" stroke-width="1.2"></circle>
+              <circle cx="21.2" cy="250.0" r="4" fill="none" stroke="#64ff00" stroke-width="1.2"></circle>
+              <circle cx="534.3" cy="238.1" r="4" fill="none" stroke="#64ff00" stroke-width="1.2"></circle>
+            </svg>
+            <div class="align-empty" id="align-empty" hidden></div>
+          </div>
+          <div class="align-caption" id="align-caption"></div>
+        </section>
+        <aside class="align-side">
+          <section class="pan">
+            <header><h2>정렬 상태</h2><span class="right muted" id="align-fps"></span></header>
+            <div class="pad" id="align-metrics"></div>
+          </section>
+          <section class="pan">
+            <header><h2>오버레이 설정</h2><button type="button" class="btn small right" id="align-reset">기본값</button></header>
+            <div class="pad align-controls">
+              <label class="align-check"><input type="checkbox" id="align-opt-guide" checked> <span>사다리꼴 가이드 표시 (알루미늄 프로파일 + 검은 매트)</span></label>
+              <label class="align-check" id="align-opt-detected-wrap"><input type="checkbox" id="align-opt-detected" checked> <span>실시간 검출 엣지 표시 (OpenCV)</span></label>
+              <label class="align-check" id="align-opt-edges-wrap"><input type="checkbox" id="align-opt-edges"> <span>Canny 엣지 강조 모드</span></label>
+              <label class="align-slider">
+                <span>기준 화면 반투명 겹치기 <b id="align-ghost-val">0%</b></span>
+                <input type="range" id="align-opt-ghost" min="0" max="70" step="5" value="0">
+              </label>
+              <label class="align-slider">
+                <span>사다리꼴 채움 투명도 <b id="align-fill-val">8%</b></span>
+                <input type="range" id="align-opt-fill" min="0" max="25" step="1" value="8">
+              </label>
+            </div>
+          </section>
+          <section class="pan">
+            <div class="pad">
+              <details class="more" data-key="align:ref">
+                <summary>기준 화면 참고 (2026-12-28 18:01)</summary>
+                <div class="align-ref-wrap">
+                  <img src="/static/cam_align_ref.jpg" alt="기준 화면 (2026-12-28 18:01)">
+                  <p class="muted"><code>2026-12-28_1801_hamin / ep_0001</code> · D435i <code>640×480</code><br>
+                    노란 실선: 사다리꼴 외곽 · 초록 점선: 프로파일↔매트 경계</p>
+                </div>
+              </details>
+            </div>
+          </section>
+        </aside>
+      </div>
+    </div>
 
     <div class="work" id="work">
       <section class="col-list">
@@ -92,6 +149,6 @@
   </form>
 </dialog>
 <div class="toast" id="toast" hidden></div>
-<script src="/static/app.js?v=6"></script>
+<script src="/static/app.js?v=7"></script>
 </body>
 </html>

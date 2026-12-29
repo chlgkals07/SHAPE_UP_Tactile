@@ -118,6 +118,7 @@ def test_the_retargeting_menu_offers_the_old_ik_the_new_one_and_the_guides(name)
         "oppose_decoupled_fan": "--thumb decoupled_fan",
         "oppose_hybrid_fan": "--thumb hybrid_fan",
         "oppose_decoupled": "--thumb decoupled",
+        "oppose_hybrid": "--thumb hybrid",
         "guide": "--thumb tactile --grasp primitives", "guide_top": "--thumb tactile --grasp top",
         "affine": "--thumb affine"}
     curr = {f.id: f for f in proc.flags if f.group == "전류 제한"}
