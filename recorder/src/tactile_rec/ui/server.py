@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import json
 import shutil
+from collections.abc import Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -189,7 +190,8 @@ def episode_rows(task_dir: Path, active: Path | None = None) -> list[dict[str, A
     return rows
 
 
-def create_app(hub: Hub, recorder: Recorder) -> FastAPI:
+def create_app(hub: Hub, recorder: Recorder, *,
+               stopping: Callable[[], bool] = lambda: False) -> FastAPI:
     clients: set[WebSocket] = set()
     notices: asyncio.Queue = asyncio.Queue()
     loop_holder: dict[str, asyncio.AbstractEventLoop] = {}
@@ -324,7 +326,8 @@ def create_app(hub: Hub, recorder: Recorder) -> FastAPI:
 
         async def frames():
             last = -1
-            while True:
+            # Uvicorn waits for open responses before running lifespan shutdown.
+            while not stopping():
                 frame = await asyncio.to_thread(live.preview_jpeg, hub, camera, width)
                 if frame is not None and frame[0] != last:
                     last = frame[0]
@@ -425,8 +428,11 @@ def serve(hub: Hub, recorder: Recorder) -> None:
     print(f"[tactile-rec] open http://{'localhost' if ui.host == '0.0.0.0' else ui.host}:{ui.port}")
     if ui.host not in ("127.0.0.1", "localhost"):
         print("[tactile-rec] the UI is reachable from the network and has no login")
-    # Without the timeout uvicorn waits for open camera previews, which never end.
-    uvicorn.run(
-        create_app(hub, recorder), host=ui.host, port=ui.port, log_level="warning",
+    app = create_app(hub, recorder, stopping=lambda: server.should_exit)
+    server = uvicorn.Server(uvicorn.Config(
+        app, host=ui.host, port=ui.port, log_level="warning",
         timeout_graceful_shutdown=ui.shutdown_timeout_s,
-    )
+    ))
+    server.run()
+    if not server.started:
+        raise RuntimeError("recorder UI failed to start")

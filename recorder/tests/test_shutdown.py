@@ -82,11 +82,13 @@ def test_the_web_ui_exits_although_a_camera_preview_is_open(tmp_path):
         headers={"Content-Type": "application/json"},
     )
     assert json.loads(urllib.request.urlopen(request, timeout=5).read()) == {"episode": 1}
-    preview = urllib.request.urlopen(base + "/api/stream/cam_wrist", timeout=5)
-    assert preview.read(2000)  # frames are flowing: this connection never ends by itself
-    time.sleep(1.0)
-    seconds, output = finish(process, signal.SIGTERM)
-    preview.close()
+    with (urllib.request.urlopen(base + "/api/stream/cam_wrist", timeout=5) as wrist,
+          urllib.request.urlopen(base + "/api/stream/cam_ext", timeout=5) as external):
+        assert wrist.read(2000) and external.read(2000)
+        time.sleep(1.0)
+        seconds, output = finish(process, signal.SIGTERM)
+    assert "timeout graceful shutdown exceeded" not in output
+    assert "Exception in ASGI application" not in output
     assert process.returncode == 0, output
     assert seconds < 6.0  # ui.shutdown_timeout_s (2) plus stopping the episode and the streams
     assert kept_episode(tmp_path)["duration_s"] >= 1.0
