@@ -328,6 +328,13 @@ processes:
       - {id: guide, group: 리타게팅 방식, label: "가이드: 핀치·감싸쥐기", arg: "--thumb tactile --grasp primitives"}
       - {id: guide_top, group: 리타게팅 방식, label: "가이드: 위에서 컵 잡기 (이 동작만)", arg: "--thumb tactile --grasp top"}
       - {id: affine, group: 리타게팅 방식, label: "affine (진단용)", arg: "--thumb affine"}
+      # 모터 전류 제한 (XC330 Full 권장 최대 550 mA) 및 위치 강성 (kp)
+      - {id: curr_550, group: 전류 제한, label: "550 mA (XC330 최대)", arg: "--current-limit 550", default: true}
+      - {id: curr_450, group: 전류 제한, label: "450 mA", arg: "--current-limit 450"}
+      - {id: curr_350, group: 전류 제한, label: "350 mA (기존)", arg: "--current-limit 350"}
+      - {id: kp_600, group: 위치 강성, label: "kp 600 (기존)", arg: "--kp 600", default: true}
+      - {id: kp_800, group: 위치 강성, label: "kp 800 (탄탄)", arg: "--kp 800"}
+      - {id: kp_1000, group: 위치 강성, label: "kp 1000 (강함, 떨림 주의)", arg: "--kp 1000"}
     requires: [manus]
     conflicts: [leap_leader, leap_zero]
     ready: {log: "\\[teleop\\] live"}
