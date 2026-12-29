@@ -32,7 +32,8 @@ METHODS = ("affine", "ik", "ik_noblend", "contact", "dexpilot", "dexpilot_cal", 
            "gp_affine", "gp_dexpilot", "gp_affine_nomid", "precontact",
            "cik_warm", "cik_cold", "cik_warm_lam", "ik_pulp", "ik_pulp_strong", "ik_offset", "ik_offset20", "learned",
            "ik_tactile", "ik_tactile_unbend", "ik_tactile_power", "ik_touch", "power_guide", "power_touch", "synergy", "synergy_touch", "primitives", "vector",
-           "whirl")
+           "whirl", "thumb_aniso", "thumb_decoupled", "thumb_vframe", "thumb_hybrid",
+           "thumb_decoupled_fan", "thumb_hybrid_fan")
 # Keyframe calibration poses -> robot target: the finger the thumb pinches (contact IK),
 # "dexpilot" (affine fingers + DexPilot's opposed thumb) or None (the affine command).
 KEYFRAMES = {"open": None, "fist": "dexpilot", "pinch_index": "index", "pinch_middle": "middle",
@@ -103,7 +104,7 @@ def make_retargeter(method: str, cfg, calibration, fist_pose, chain, hand_chain=
     if "@" in method:
         method, *changes = method.split("@")
         thumb = [c.removeprefix("thumb.") for c in changes if c.startswith("thumb.")]  # ThumbTactileConfig
-        cfg = with_changes(cfg, [c for c in changes if not c.startswith(("thumb.", "touch.", "guide.", "syn.", "vec.", "prim."))])
+        cfg = with_changes(cfg, [c for c in changes if not c.startswith(("thumb.", "touch.", "guide.", "syn.", "vec.", "prim.", "opp."))])
     if method == "affine":
         return ManusLeapRetargeter(cfg, calibration, fist_pose, chain, "affine")
     if method == "ik":
@@ -114,6 +115,19 @@ def make_retargeter(method: str, cfg, calibration, fist_pose, chain, hand_chain=
         options = (ThumbTactileConfig(whirl=True, opposition=2.0) if method == "whirl"
                    else ThumbTactileConfig(unbend=method != "ik_tactile", power=float(method == "ik_tactile_power")))
         return ThumbTactileRetargeter(cfg, calibration, fist_pose, chain, with_changes(options, thumb))
+    if method in ("thumb_aniso", "thumb_decoupled", "thumb_vframe", "thumb_hybrid",
+                  "thumb_decoupled_fan", "thumb_hybrid_fan"):  # full-16-DoF thumb opposition
+        from leap_teleop.retarget.thumb_oppose import ThumbOpposeConfig, ThumbOpposeRetargeter
+        from leap_teleop.retarget.thumb_tactile import ThumbTactileConfig
+
+        opp = [c.removeprefix("opp.") for c in changes if c.startswith("opp.")]
+        fan = method.endswith("_fan")
+        base_mode = method.removeprefix("thumb_").removesuffix("_fan")
+        return ThumbOpposeRetargeter(
+            cfg, calibration, fist_pose, chain,
+            with_changes(ThumbTactileConfig(unbend=True), thumb),
+            with_changes(ThumbOpposeConfig(mode=base_mode, spread_fan=fan), opp),
+        )
     if method == "power_guide":  # ik_tactile_unbend + the power-grasp guide (leap_manus --grasp power)
         from leap_teleop.retarget.power_guide import PowerGuideConfig, PowerGuideRetargeter
         from leap_teleop.retarget.thumb_tactile import ThumbTactileConfig

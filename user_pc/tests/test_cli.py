@@ -148,6 +148,23 @@ def test_thumb_tactile_runs_the_simulated_method(monkeypatch):
     assert not isinstance(used[1], ThumbTactileRetargeter)
 
 
+@pytest.mark.parametrize("thumb, mode, fan", [
+    ("decoupled", "decoupled", False),
+    ("hybrid", "hybrid", False),
+    ("decoupled_fan", "decoupled", True),
+    ("hybrid_fan", "hybrid", True),
+])
+def test_thumb_oppose_16dof_modes_run_from_cli(monkeypatch, thumb, mode, fan):
+    from leap_teleop.retarget.thumb_oppose import ThumbOpposeConfig, ThumbOpposeRetargeter
+
+    monkeypatch.setattr(cli, "build_source", lambda args: StoppedSource())
+    used = []
+    monkeypatch.setattr(cli, "run_teleop", lambda source, retarget, guard, driver, **kw: used.append(retarget))
+    assert cli.main(BASE + MANUS + ["--dry-run", "--thumb", thumb]) == 0
+    assert isinstance(used[0], ThumbOpposeRetargeter)
+    assert used[0]._opp == ThumbOpposeConfig(mode=mode, spread_fan=fan)
+
+
 def test_grasp_power_is_opt_in_and_needs_the_tactile_thumb(monkeypatch, capsys):
     from leap_teleop.retarget.power_guide import PowerGuideConfig, PowerGuideRetargeter
 

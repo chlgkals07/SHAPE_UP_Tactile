@@ -320,6 +320,10 @@ processes:
       # 리타게팅 방식 (하나만 고른다). 방식이 늘면 leap_teleop --thumb / --grasp 에 넣고 여기 한 줄을 더한다
       - {id: thumb_ik, group: 리타게팅 방식, label: "기존 IK", arg: "--thumb ik", default: true}
       - {id: thumb_tactile, group: 리타게팅 방식, label: "새 IK (12/24 실물에서 사용)", arg: "--thumb tactile"}
+      # 16-DoF 자유 제어: 손가락 12관절은 affine 유지, 엄지 중수골 대립 증폭 (+ 손가락 펼침 회전)
+      - {id: oppose_decoupled_fan, group: 리타게팅 방식, label: "16-DoF: 엄지 대립 + 펼침 회전 (엄지 단독)", arg: "--thumb decoupled_fan"}
+      - {id: oppose_hybrid_fan, group: 리타게팅 방식, label: "16-DoF: 엄지 대립 + 펼침 회전 (손가락 보조)", arg: "--thumb hybrid_fan"}
+      - {id: oppose_decoupled, group: 리타게팅 방식, label: "16-DoF: 엄지 대립만 (펼침 회전 끔)", arg: "--thumb decoupled"}
       # 가이드: 새 IK 위에서 정해진 동작으로 이끈다. 12/28 현재 시뮬레이션에서만 확인
       - {id: guide, group: 리타게팅 방식, label: "가이드: 핀치·감싸쥐기", arg: "--thumb tactile --grasp primitives"}
       - {id: guide_top, group: 리타게팅 방식, label: "가이드: 위에서 컵 잡기 (이 동작만)", arg: "--thumb tactile --grasp top"}
