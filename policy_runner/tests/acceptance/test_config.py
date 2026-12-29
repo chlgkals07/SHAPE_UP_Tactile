@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from policy_runner import config as runner_config
@@ -20,6 +22,21 @@ def test_loads_a_valid_config(files):
     assert cfg.dt_ns == round(1e9 / 30)
     assert cfg.required_streams == ("arm_state", "hand", "cam_wrist", "cam_ext")
     assert cfg.prompt == "Pick up the cup"
+    assert cfg.prefetch_steps == cfg.blend_steps == 0
+
+
+@pytest.mark.parametrize(("prefetch", "blend"), [
+    (-1, 0), (10, 1), (4, -1), (4, 10), (0, 3), (True, 0), (4, 0.5),
+])
+def test_prefetch_and_blend_must_fit_execution_window(files, prefetch, blend):
+    opts = {"prefetch_steps": prefetch, "blend_steps": blend}
+    assert problems_of(files(runner=runner_dict(execution=opts)))
+
+
+def test_prediction_includes_lead_and_overlap(files):
+    opts = {"prefetch_steps": 4, "blend_steps": 3}
+    path = files(runner=runner_dict(execution=opts), manifest=manifest_dict(pred_horizon=16))
+    assert any("pred_horizon" in p for p in problems_of(path))
 
 
 def test_rejects_respread_for_a_required_stream(files, tmp_path):
@@ -69,3 +86,20 @@ def test_matching_manifest_has_no_mismatch(tmp_path):
 def test_config_mismatch_with_manifest_is_a_config_error(files, tmp_path):
     problems = problems_of(files(manifest=manifest_dict(fps=15)))
     assert any("fps" in p for p in problems)
+
+
+def test_every_example_manifest_fits_the_example_rig():
+    config = Path(__file__).resolve().parents[2] / "config"
+    horizons = {}
+    for name in ("manifest.example.yaml", "manifest.gr00t_n17.yaml", "manifest.ftp1.yaml"):
+        cfg = runner_config.load(config / "runner.example.yaml", manifest=config / name)
+        horizons[name] = cfg.manifest.pred_horizon
+        assert ("tactile_a" in cfg.required_streams) == (name == "manifest.ftp1.yaml")
+    assert horizons == {"manifest.example.yaml": 50, "manifest.gr00t_n17.yaml": 40,
+                        "manifest.ftp1.yaml": 32}
+
+
+@pytest.mark.parametrize("alpha", [0, -1, 1.01, True, "bad", float("nan")])
+def test_invalid_smoothing_alpha(files, alpha):
+    path = files(runner=runner_dict(execution={"smoothing_alpha": alpha}))
+    assert any("smoothing_alpha" in p for p in problems_of(path))

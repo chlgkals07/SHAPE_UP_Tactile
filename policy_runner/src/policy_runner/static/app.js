@@ -7,6 +7,9 @@ function renderHand(h) {
   $("hand_mode").textContent = h.mode ?? "feedback 없음";
   $("hand_mode").className = HAND_CLASS[h.mode] ?? "bad";
   $("hand_age").textContent = ms(h.age_ms);
+  const clips = h.clips;
+  $("hand_clips").textContent = clips?.rows
+    ? `${clips.rows}행 · 최대 ${clips.max_deg.toFixed(2)}° (${clips.joint})` : "없음";
   $("hand_limited").textContent = deg(h.limited_deg);
   $("hand_lag").textContent = deg(h.lag_deg);
 }
@@ -46,7 +49,21 @@ function render(s) {
   $("offline").style.display = "none";
   $("state").textContent = s.state;
   $("state").className = `badge ${s.state}`;
-  $("mode").textContent = s.mode === "hand" ? "손 UDP 로 보냄" : "dry-run (보내지 않음)";
+  const prep = s.pregrasp;
+  $("pregrasp").hidden = !prep;
+  if (prep) {
+    const feedback = prep.error_deg === null ? "실측 피드백 대기 중"
+      : `최대 오차 ${prep.joint} ${prep.error_deg.toFixed(1)}° / 허용 ±${prep.tolerance_deg}°`;
+    $("pregrasp").textContent = `LEAP 시작 자세 복귀 중 · ${feedback} · `
+      + `유지 ${ms(prep.stable_ms)} / ${ms(prep.settle_ms)} · 남은 시간 ${ms(Math.max(0, prep.timeout_ms - prep.elapsed_ms))}`;
+  }
+  const MODE_LABEL = {
+    dry_run: "dry-run (보내지 않음)",
+    hand: "손 UDP만 보냄",
+    arm: "팔만 보냄 (OMY)",
+    live: "팔 + 손 실동작",
+  };
+  $("mode").textContent = MODE_LABEL[s.mode] ?? s.mode;
   $("endpoint").textContent = s.endpoint;
   $("checkpoint").textContent = s.checkpoint;
   $("server_checkpoint").textContent = s.server_checkpoint ?? "—";
@@ -58,6 +75,9 @@ function render(s) {
   const c = s.chunk;
   $("chunk").textContent = c.id ? `#${c.id}  행 ${c.row} / ${c.of}${c.active ? "" : " (끝남)"}` : "—";
   $("chunk_age").textContent = ms(c.age_ms);
+  const next = s.infer.ready ? "준비 완료" : s.infer.waiting ? "추론 중" : "대기";
+  $("prefetch").textContent = c.prefetch_steps ? `${c.prefetch_steps}틱 전 · ${next}` : "꺼짐";
+  $("handoff").textContent = c.id ? `시작 +${c.offset}행 · 혼합 ${c.blended}행` : "—";
   $("sent").textContent = String(s.sent.sent);
   renderTicks(s.ticks);
   renderHand(s.hand);
@@ -70,7 +90,7 @@ function render(s) {
   }));
   $("trace").textContent = `trace: ${s.trace}`;
   $("arm").disabled = s.state !== "READY";
-  $("disarm").disabled = !(s.state === "RUNNING" || s.state === "HOLD");
+  $("disarm").disabled = !["PREGRASP", "RUNNING", "HOLD"].includes(s.state);
   $("reset").disabled = s.state !== "FAULT";
 }
 

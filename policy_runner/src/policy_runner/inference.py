@@ -3,6 +3,7 @@ from __future__ import annotations
 import threading
 import time
 from collections import deque
+from collections.abc import Callable
 from typing import Any
 
 from tactile_rec.clock import Clock
@@ -115,6 +116,10 @@ class InferenceWorker:
         self.last_rtt_ms: float | None = None
         self.last_infer_ms: float | None = None
         self._wanted: int | None = None
+        self.start_check: Callable[[AlignedObs], str] | None = None
+        self._first_chunk = True
+        self._generation = 0
+        self._in_flight = False
         self._ready: ActionChunk | None = None
         self._chunk_ids = 0
         self._wake = threading.Condition()
@@ -133,6 +138,7 @@ class InferenceWorker:
 
     def request(self, now_ns: int) -> None:
         with self._wake:
+            self._generation += 1
             self._wanted = now_ns
             self._ready = None
             self._wake.notify_all()
@@ -144,8 +150,12 @@ class InferenceWorker:
 
     def clear(self) -> None:
         with self._wake:
+            self._generation += 1
+            self._in_flight = False
             self._wanted, self._ready = None, None
+            self._first_chunk = True
             self._failures, self._obs_bad_since = 0, None
+            self._wake.notify_all()
 
     def clear_fault(self) -> None:
         with self._wake:
@@ -158,55 +168,80 @@ class InferenceWorker:
                 "connected": self.client.connected,
                 "rtt_ms": self.last_rtt_ms,
                 "infer_ms": self.last_infer_ms,
-                "waiting": self._wanted is not None,
+                "waiting": self._wanted is not None or self._in_flight,
+                "ready": self._ready is not None,
                 "obs_age_ms": dict(self.last_obs_ages_ms),
                 "problems": list(self.problems),
             }
 
-    def _next_request(self) -> int | None:
+    def _next_request(self) -> tuple[int, int] | None:
         with self._wake:
             while self._wanted is None and not self._stopping:
                 self._wake.wait()
             if self._stopping:
                 return None
             wanted, self._wanted = self._wanted, None
-            return wanted
+            self._in_flight = True
+            return wanted, self._generation
 
     def _serve(self) -> None:
-        while (t_obs_ns := self._next_request()) is not None:
-            chunk = self._attempt(t_obs_ns)
+        while (request := self._next_request()) is not None:
+            t_obs_ns, generation = request
+            chunk = self._attempt(t_obs_ns, generation)
             with self._wake:
-                if chunk is not None and self._wanted is None:
+                if generation != self._generation:
+                    continue
+                self._in_flight = False
+                if chunk is not None:
                     self._ready = chunk
-                elif chunk is None and self._wanted is None and not self.fault:
+                    self._first_chunk = False
+                elif not self.fault and not self._stopping:
                     self._wanted = max(self.clock.now_ns(), t_obs_ns + self.retry_ns)
                     self._wake.wait(self.retry_ns / 1e9)
 
-    def _attempt(self, t_obs_ns: int) -> ActionChunk | None:
+    def _attempt(self, t_obs_ns: int, generation: int) -> ActionChunk | None:
         t_obs_ns = max(t_obs_ns, self.clock.now_ns())
         obs = self.aligner.align(t_obs_ns)
+        with self._wake:
+            if generation != self._generation:
+                return None
+            if obs.ok and self._first_chunk and self.start_check is not None:
+                problem = self.start_check(obs)
+                if problem:
+                    obs.problems.append(problem)
         self.last_obs_ages_ms = {name: p.age_ns / MS for name, p in obs.picks.items()}
         self.trace.write("obs", self.clock.now_ns(), obs_id=obs.obs_id, t_obs_ns=obs.t_obs_ns,
                          ok=obs.ok, problems=obs.problems,
                          picks={name: {"seq": p.seq, "t_ns": p.t_ns, "age_ns": p.age_ns}
                                 for name, p in obs.picks.items()})
-        if not obs.ok:
-            self._observation_failed(obs.t_obs_ns, obs.problems[0])
-            return None
-        self._obs_bad_since = None
-        self.last_input = obs
+        with self._wake:
+            if generation != self._generation:
+                return None
+            if not obs.ok:
+                self._observation_failed(obs.t_obs_ns, obs.problems[0])
+                return None
+            self._obs_bad_since = None
+            self.last_input = obs
+            prompt = self.prompt
         self.trace.write("request", self.clock.now_ns(), obs_id=obs.obs_id)
         start = time.monotonic()
         try:
-            reply = self.client.infer(to_request(obs, self.prompt), self.timeout_s)
-        except (InferTimeout, Disconnected) as error:
-            return self._failed(obs.obs_id, start, str(error), fault=False)
-        except ServerError as error:
-            return self._failed(obs.obs_id, start, f"server error: {last_line(str(error))}",
-                                fault=True)
-        problems = check_reply(reply, self.pred_horizon, ACTION_DIM)
-        if problems:
-            return self._failed(obs.obs_id, start, f"bad reply: {problems[0]}", fault=True)
+            reply = self.client.infer(to_request(obs, prompt), self.timeout_s)
+            problems = check_reply(reply, self.pred_horizon, ACTION_DIM)
+            if problems:
+                raise ServerError(f"bad reply: {problems[0]}")
+        except (InferTimeout, Disconnected, ServerError) as error:
+            with self._wake:
+                if generation == self._generation:
+                    self._failed(obs.obs_id, start, last_line(str(error)),
+                                 fault=isinstance(error, ServerError))
+            return None
+        with self._wake:
+            if generation != self._generation:
+                return None
+            return self._success(obs, start, reply)
+
+    def _success(self, obs: AlignedObs, start: float, reply: dict) -> ActionChunk:
         self._failures = 0
         self.last_rtt_ms = (time.monotonic() - start) * 1000
         self.last_infer_ms = reply.get("server_timing", {}).get("infer_ms")

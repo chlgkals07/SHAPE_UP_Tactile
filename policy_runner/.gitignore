@@ -4,3 +4,5 @@ __pycache__/
 .ruff_cache/
 traces/
 *.egg-info/
+config/runner.yaml
+config/manifest.yaml

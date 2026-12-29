@@ -9,6 +9,7 @@ description = "Runs a pi0.5 policy server against the OMY/LEAP rig: aligned obse
 requires-python = ">=3.11"
 dependencies = [
     "tactile-rec",
+    "leap-teleop",
     "numpy",
     "PyYAML",
     "msgpack>=1.0.5",
@@ -26,6 +27,7 @@ policy-runner = "policy_runner.cli:main"
 
 [tool.uv.sources]
 tactile-rec = { path = "../recorder", editable = true }
+leap-teleop = { path = "../user_pc", editable = true }
 
 [tool.setuptools.packages.find]
 where = ["src"]

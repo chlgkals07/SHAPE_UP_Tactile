@@ -17,6 +17,9 @@ class HandUdpCommand:
 
     def send(self, row: np.ndarray, t_ns: int) -> None:
         hand_deg = np.rad2deg(np.asarray(row, dtype=np.float64)[self.hand])
+        self.send_degrees(hand_deg, t_ns)
+
+    def send_degrees(self, hand_deg: np.ndarray, t_ns: int) -> None:
         packet = {"v": 1, "seq": next(self._seq), "t_ns": int(t_ns),
                   "hand_deg": [round(float(v), 4) for v in hand_deg]}
         self.sock.sendto(json.dumps(packet).encode(), self.target)

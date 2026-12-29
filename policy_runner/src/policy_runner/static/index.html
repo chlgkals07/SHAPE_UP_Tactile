@@ -45,7 +45,7 @@ input[type=text] { font: 15px system-ui, sans-serif; padding: 7px 10px; border: 
 .scroll { overflow-x: auto; }
 #notice { min-height: 1.4em; margin: 6px 0 0; font-size: 14px; }
 .READY { color: var(--ink-2); } .RUNNING { color: var(--ok); }
-.HOLD { color: var(--warn); } .FAULT { color: var(--bad); }
+.PREGRASP, .HOLD { color: var(--warn); } .FAULT { color: var(--bad); }
 .buttons { margin-left: auto; display: flex; gap: 8px; }
 button {
   font: 600 15px system-ui, sans-serif; padding: 8px 18px; border-radius: 6px;
@@ -82,6 +82,7 @@ ul { margin: 0; padding-left: 18px; font: 14px/1.6 var(--mono); }
       <button id="reset">리셋</button>
     </div>
   </header>
+  <p class="warn" id="pregrasp" role="status" hidden></p>
   <section>
     <h2>프롬프트</h2>
     <form id="prompt_form" class="line">
@@ -134,6 +135,8 @@ ul { margin: 0; padding-left: 18px; font: 14px/1.6 var(--mono); }
         <dt>서버 추론</dt><dd id="infer"></dd>
         <dt>chunk</dt><dd id="chunk"></dd>
         <dt>chunk 나이</dt><dd id="chunk_age"></dd>
+        <dt>선행 요청</dt><dd id="prefetch"></dd>
+        <dt>청크 보정</dt><dd id="handoff"></dd>
         <dt>보낸 행</dt><dd id="sent"></dd>
         <dt>tick</dt><dd id="ticks"></dd>
       </dl>
@@ -143,6 +146,7 @@ ul { margin: 0; padding-left: 18px; font: 14px/1.6 var(--mono); }
       <dl>
         <dt>상태</dt><dd id="hand_mode"></dd>
         <dt>feedback 나이</dt><dd id="hand_age"></dd>
+        <dt>평활화 전 범위 제한</dt><dd id="hand_clips"></dd>
         <dt>LEAP 가 줄인 양</dt><dd id="hand_limited"></dd>
         <dt>명령–실측 차이</dt><dd id="hand_lag"></dd>
       </dl>
