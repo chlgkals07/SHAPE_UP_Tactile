@@ -1402,3 +1402,17 @@ tick().then(routeFromHash);
 setInterval(tick, 1000);
 setInterval(pollLog, 1000);
 setInterval(pollPanes, 1000);
+
+// Keep the operator page visible when presenting on another display.
+$("demo-link").onclick = (event) => {
+  event.preventDefault();
+  const check = Object.values(D?.checks || {}).find(c => c.link && c.kind === "http" && (c.page || "rec") === "rec");
+  if (!check || !S?.checks?.[check.id]?.ok) {
+    window.alert("녹화기를 먼저 켜 주세요. 녹화를 시작할 필요는 없습니다.");
+    return;
+  }
+  const url = new URL("/static/demo.html", recorderUrl(check.target));
+  const popup = window.open(url, "tactileDemo", "popup,width=" + screen.availWidth + ",height=" + screen.availHeight);
+  if (popup) popup.focus();
+  else window.alert("이 사이트의 팝업을 허용해 주세요.");
+};
