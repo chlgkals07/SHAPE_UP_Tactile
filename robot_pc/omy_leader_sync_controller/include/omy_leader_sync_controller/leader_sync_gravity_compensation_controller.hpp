@@ -134,6 +134,7 @@ protected:
   std::vector<double> joint_positions_;
   std::vector<double> joint_velocities_;
   std::vector<double> raw_joint_velocities_;
+  std::vector<double> filtered_raw_velocities_;
   std::vector<double> previous_velocities_;
   std::vector<double> tmp_positions_;
 

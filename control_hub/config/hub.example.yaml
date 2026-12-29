@@ -91,25 +91,25 @@ processes:
       - {match: "Address already in use", hint: "zenohd 가 이미 떠 있다. 그대로 쓰면 된다 (이 창은 닫는다)"}
 
   arm_pose3:
-    title: 팔 텔레옵 기본 자세 (pose_3)
-    short: pose_3
+    title: 팔 텔레옵 기본 자세 (pose_4)
+    short: pose_4
     group: Robot PC
     host: robot_container
     env: robot_ros
     cmd: ros2 launch omy_pose_bringup omy_ai_pose3.launch.py
     requires: [zenoh_port]
     conflicts: [arm_stock, arm_inference_pose3, pack, unpack]
-    ready: {log: "\\[omy_pose_bringup\\] READY: follower and leader synced at pose_3"}
+    ready: {log: "\\[omy_pose_bringup\\] READY: follower and leader synced at pose_[34]"}
     stop_grace_s: 15
     help: |
-      기본 텔레옵 bringup (순정 omy_ai 기준 pose_3, 기존 12/07 설정과 동일하게 텔레옵 중 중력보상 OFF).
-      1) follower 가 home → pose_3 로 이동
-      2) leader 가 Current Mode 로 pose_3 에 이동해 홀드 대기 ("준비됨")
+      기본 텔레옵 bringup (순정 omy_ai 기준 pose_4, 기존 12/07 설정과 동일하게 텔레옵 중 중력보상 OFF).
+      1) follower 가 home → pose_4 로 이동
+      2) leader 가 Current Mode 로 pose_4 에 이동해 홀드 대기 ("준비됨")
       3) 작업자가 leader 를 손으로 잡고 약 2° 살짝 움직이면 모든 토크를 0.15초간 0 으로 감쇠하고
          gravity_compensation_controller 를 끈 뒤 텔레옵 broadcaster 를 켠다.
       먼저 "로봇 중복 실행 확인" 도구로 follower/leader 가 이미 떠 있지 않은지 본다.
     confirm_start:
-      - 작업 공간을 비웠고 비상 정지 수단을 확인했다. 누르는 즉시 follower 와 leader 가 pose_3 로 움직인다
+      - 작업 공간을 비웠고 비상 정지 수단을 확인했다. 누르는 즉시 follower 와 leader 가 pose_4 로 움직인다
       - LEAP 은 주먹 상태다 (팔이 움직이는 동안 손은 주먹)
       - 준비됨이 뜨면 leader 를 손으로 잡고 약 2° 살짝 움직여 홀드 해제(중력보상 OFF) 후 텔레옵을 시작한다
     confirm_stop:
@@ -117,31 +117,31 @@ processes:
     hints:
       - {match: "BULK_READ_FAIL", ignore: true}
       - {match: "Multi-turn|0xc", hint: "Debug USB + Dynamixel Wizard 로 Clear 한다 (10/09 문서 부록 A). Factory Reset 금지"}
-      - {match: "package 'omy_pose_bringup' not found|omy_leader_sync_controller", hint: "컨테이너에 pose_3 패키지가 빌드되지 않았다. ./robot_pc/deploy_to_robot.sh 실행"}
+      - {match: "package 'omy_pose_bringup' not found|omy_leader_sync_controller", hint: "컨테이너에 pose_4 패키지가 빌드되지 않았다. ./robot_pc/deploy_to_robot.sh 실행"}
 
   arm_inference_pose3:
-    title: 팔 추론용 bringup (pose_3, follower 단독)
-    short: pose_3
+    title: 팔 추론용 bringup (pose_4, follower 단독)
+    short: pose_4
     group: Robot PC
     host: robot_container
     env: robot_ros
     cmd: ros2 launch omy_pose_bringup omy_inference_pose3.launch.py
     requires: [zenoh_port]
     conflicts: [arm_stock, arm_pose3, pack, unpack]
-    ready: {log: "\\[omy_pose_bringup\\] READY: follower at pose_3"}
+    ready: {log: "\\[omy_pose_bringup\\] READY: follower at pose_[34]"}
     stop_grace_s: 15
     help: |
-      추론용 bringup (순정 omy_ai 기준 pose_3). leader 없이 follower 만 띄우고 home → pose_3 로 이동한다.
+      추론용 bringup (순정 omy_ai 기준 pose_4). leader 없이 follower 만 띄우고 home → pose_4 로 이동한다.
       준비되면 정책 클라이언트에서 /leader/joint_trajectory 또는 /arm_controller 로 제어한다.
     confirm_start:
-      - 작업 공간을 비웠고 비상 정지 수단을 확인했다. 누르는 즉시 follower 가 pose_3 로 움직인다
+      - 작업 공간을 비웠고 비상 정지 수단을 확인했다. 누르는 즉시 follower 가 pose_4 로 움직인다
       - LEAP 은 주먹 상태다 (팔이 움직이는 동안 손은 주먹)
     confirm_stop:
       - 팔을 손으로 받치고 있다 (끄면 팔이 처질 수 있다)
     hints:
       - {match: "BULK_READ_FAIL", ignore: true}
       - {match: "Multi-turn|0xc", hint: "Debug USB + Dynamixel Wizard 로 Clear 한다 (10/09 문서 부록 A). Factory Reset 금지"}
-      - {match: "package 'omy_pose_bringup' not found", hint: "컨테이너에 pose_3 패키지가 빌드되지 않았다. ./robot_pc/deploy_to_robot.sh 실행"}
+      - {match: "package 'omy_pose_bringup' not found", hint: "컨테이너에 pose_4 패키지가 빌드되지 않았다. ./robot_pc/deploy_to_robot.sh 실행"}
 
   arm_stock:
     title: 팔 bringup 순정 (omy_ai)
@@ -167,7 +167,7 @@ processes:
       - {match: "BULK_READ_FAIL", ignore: true}
 
   leader_pose3:
-    title: 리더 단독 정렬 (pose_3)
+    title: 리더 단독 정렬 (pose_4)
     short: 리더 정렬
     group: Robot PC
     host: robot_container
@@ -178,17 +178,17 @@ processes:
     ready: {log: "LeaderSyncGravityCompensationController activated"}
     stop_grace_s: 10
     help: |
-      follower 없이 leader(OMY-L100)만 단독으로 띄워 pose_3 자세로 정렬·홀드한다.
+      follower 없이 leader(OMY-L100)만 단독으로 띄워 pose_4 자세로 정렬·홀드한다.
       리더 관절 정렬이나 모터 오류(Overload 등)를 확인할 때 사용한다.
       팔 텔레옵(arm_pose3, arm_stock)과는 동시에 켤 수 없다.
     confirm_start:
-      - leader 주변 공간이 비어 있다. 누르는 즉시 leader 가 pose_3 로 움직인다
+      - leader 주변 공간이 비어 있다. 누르는 즉시 leader 가 pose_4 로 움직인다
     confirm_stop:
       - leader 를 손으로 받치고 있다 (끄면 leader 가 처질 수 있다)
     hints:
       - {match: "Overload Error|Hardware error occurred", hint: "해당 ID 모터에 과부하/하드웨어 오류가 발생했다. 케이블 끼임·기구 걸림·발열을 확인한다"}
       - {match: "Failed to open the port \\[/dev/ttyUSB0\\]", hint: "Robot PC 에 leader USB(/dev/ttyUSB0)가 연결되지 않았거나 다른 프로세스가 점유 중이다"}
-      - {match: "package 'omy_pose_bringup' not found|omy_leader_sync_controller", hint: "컨테이너에 pose_3 패키지가 빌드되지 않았다. ./robot_pc/deploy_to_robot.sh 실행"}
+      - {match: "package 'omy_pose_bringup' not found|omy_leader_sync_controller", hint: "컨테이너에 pose_4 패키지가 빌드되지 않았다. ./robot_pc/deploy_to_robot.sh 실행"}
 
   robot_precheck:
     title: 로봇 중복 실행 확인
@@ -216,7 +216,7 @@ processes:
     help: arm_controller 와 joint_state_broadcaster 가 active 여야 한다.
 
   arm_return_pose3:
-    title: pose_3로 복귀 (에피소드 리셋)
+    title: pose_4로 복귀 (에피소드 리셋)
     group: Robot PC
     kind: tool
     host: robot_container
@@ -226,16 +226,16 @@ processes:
     not_while_recording: true
     requires: [zenoh_port]
     conflicts: [pack, unpack]
-    ready: {log: "\\[omy_pose_bringup\\] READY: .*returned to pose_3"}
+    ready: {log: "\\[omy_pose_bringup\\] READY: .*returned to pose_[34]"}
     confirm_start:
-      - 작업 공간과 물체 주변이 비어 있어 팔이 pose_3로 복귀해도 안전하다
+      - 작업 공간과 물체 주변이 비어 있어 팔이 pose_4로 복귀해도 안전하다
     help: |
-      에피소드 수집이 끝난 뒤 bringup 을 끄지 않고 pose_3 로 복귀한다.
-      - '팔 텔레옵 기본 자세 (pose_3)' 실행 중: leader 연결을 잠시 끊고 follower/leader 둘 다 pose_3 로 복귀·홀드 대기하며,
+      에피소드 수집이 끝난 뒤 bringup 을 끄지 않고 pose_4 로 복귀한다.
+      - '팔 텔레옵 기본 자세 (pose_4)' 실행 중: leader 연결을 잠시 끊고 follower/leader 둘 다 pose_4 로 복귀·홀드 대기하며,
         leader 를 손으로 잡고 약 2° 움직이면 중력보상이 꺼지며 텔레옵이 재개된다.
-      - '팔 추론용 bringup (pose_3, follower 단독)' 실행 중: follower 만 pose_3 로 복귀한다.
+      - '팔 추론용 bringup (pose_4, follower 단독)' 실행 중: follower 만 pose_4 로 복귀한다.
     hints:
-      - {match: "package 'omy_pose_bringup' not found|No executable found", hint: "컨테이너에 pose_3 패키지가 빌드되지 않았다. ./robot_pc/deploy_to_robot.sh 실행"}
+      - {match: "package 'omy_pose_bringup' not found|No executable found", hint: "컨테이너에 pose_4 패키지가 빌드되지 않았다. ./robot_pc/deploy_to_robot.sh 실행"}
 
   leader_echo:
     title: leader 값 한 번 읽기
@@ -794,7 +794,7 @@ profiles:
       - {process: leap_manus, title: 손 텔레옵, sub: Manus → LEAP}
       - {process: recorder, title: 녹화기, prepare: true}
       - {section: 수집 중}
-      - {process: arm_return_pose3, title: 팔 pose_3 복귀, sub: 에피소드 사이 (녹화 화면에서는 R), optional: true}
+      - {process: arm_return_pose3, title: 팔 pose_4 복귀, sub: 에피소드 사이 (녹화 화면에서는 R), optional: true}
       - {process: [rosbag_all, rosbag_hand, rosbag_arm], title: rosbag 같이 녹화, optional: true}
 
   - id: policy
@@ -818,7 +818,7 @@ profiles:
 
   - id: leader_align
     title: 리더 단독 정렬
-    help: follower 없이 leader 만 pose_3 로 이동·정렬해 관절과 모터 오류를 확인한다.
+    help: follower 없이 leader 만 pose_4 로 이동·정렬해 관절과 모터 오류를 확인한다.
     steps:
       - {note: 로봇 ON · leader USB 확인, detail: "Robot PC 에 leader USB(/dev/ttyUSB0)가 연결되어 있어야 한다. 팔 텔레옵(arm_pose3)은 끈 상태에서 실행한다."}
       - robot_precheck
@@ -867,7 +867,7 @@ profiles:
       - leap_check
       - robot_precheck
       - zenohd
-      - {note: LEAP 주먹 · pose_3 자동 정렬, detail: "팔이 움직이는 동안 LEAP 은 주먹. pose_3 텔레옵은 follower 이동 후 leader 도 자동 이동·동기화된다."}
+      - {note: LEAP 주먹 · pose_4 자동 정렬, detail: "팔이 움직이는 동안 LEAP 은 주먹. pose_4 텔레옵은 follower 이동 후 leader 도 자동 이동·동기화된다."}
       - arm_pose3
       - leap_manus
 
@@ -889,18 +889,18 @@ profiles:
       - {note: 로봇 ON · LEAP 5V ON (편 손)}
       - robot_precheck
       - zenohd
-      - {note: LEAP 주먹 · pose_3 자동 정렬, detail: "팔이 움직이는 동안 LEAP 은 주먹. pose_3 텔레옵은 follower 이동 후 leader 도 자동 이동·동기화된다."}
+      - {note: LEAP 주먹 · pose_4 자동 정렬, detail: "팔이 움직이는 동안 LEAP 은 주먹. pose_4 텔레옵은 follower 이동 후 leader 도 자동 이동·동기화된다."}
       - arm_pose3
       - leap_leader
 
   - id: inference
-    title: 추론 (pose_3)
-    help: leader 없이 follower 만 pose_3 로 띄운 뒤 정책 클라이언트를 붙인다.
+    title: 추론 (pose_4)
+    help: leader 없이 follower 만 pose_4 로 띄운 뒤 정책 클라이언트를 붙인다.
     steps:
       - {note: 로봇 ON · LEAP 5V ON (편 손), detail: "로봇 LED 흰색. 작업 공간을 비우고 LEAP 은 주먹 대기 준비."}
       - robot_precheck
       - zenohd
-      - {note: LEAP 주먹 · 작업 공간 확인, detail: "누르는 즉시 follower 가 home → pose_3 로 움직인다."}
+      - {note: LEAP 주먹 · 작업 공간 확인, detail: "누르는 즉시 follower 가 home → pose_4 로 움직인다."}
       - arm_inference_pose3
       - {note: 정책 클라이언트 실행, detail: "READY 로그가 뜨면 추론 서버/정책 클라이언트를 연결해 제어한다."}
       - arm_return_pose3

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Coordinate pose_3 hold readiness, nudge-based gravity-comp OFF, and broadcaster activation."""
+"""Coordinate pose_4 hold readiness, nudge-based gravity-comp OFF, and broadcaster activation."""
 
 from __future__ import annotations
 
@@ -93,7 +93,7 @@ def main(args: list[str] | None = None) -> None:
 
             self.timer = self.create_timer(0.1, self._tick)
             self.get_logger().info(
-                f'[omy_pose_bringup] Waiting for leader/follower pose_3 hold '
+                f'[omy_pose_bringup] Waiting for leader/follower pose_4 hold '
                 f'(ready_tol={self.max_ready_diff_rad:.3f} rad, '
                 f'teleop_tol={self.max_teleop_diff_rad:.3f} rad)...'
             )
@@ -170,7 +170,7 @@ def main(args: list[str] | None = None) -> None:
 
             if action == 'activate_broadcaster':
                 self.get_logger().info(
-                    '[omy_pose_bringup] READY: follower and leader synced at pose_3 '
+                    '[omy_pose_bringup] READY: follower and leader synced at pose_4 '
                     '(broadcaster active @ 300 Hz; hold active — nudge leader ~2 deg '
                     'to disable gravity comp)'
                 )
@@ -200,19 +200,19 @@ def main(args: list[str] | None = None) -> None:
             if self.phase == 'WAITING_READY':
                 if not self.sync_ready:
                     self._log_wait(
-                        f'Leader moving to pose_3 (max_diff={diff:.3f} rad, '
+                        f'Leader moving to pose_4 (max_diff={diff:.3f} rad, '
                         f'sync_ready={self.sync_ready})'
                     )
                     return
                 if diff > self.max_ready_diff_rad:
                     self._log_wait(
-                        f'Waiting for pose_3 alignment (max_diff={diff:.3f} rad > '
+                        f'Waiting for pose_4 alignment (max_diff={diff:.3f} rad > '
                         f'{self.max_ready_diff_rad:.3f} rad)',
                         warn=True,
                     )
                     return
                 self.get_logger().info(
-                    f'[omy_pose_bringup] Leader/follower synced at pose_3 '
+                    f'[omy_pose_bringup] Leader/follower synced at pose_4 '
                     f'(max_diff={diff:.3f} rad); activating {self.broadcaster_name}...'
                 )
                 self._call_switch(
@@ -230,7 +230,7 @@ def main(args: list[str] | None = None) -> None:
                     )
                 if not self.torque_released:
                     self._log_wait(
-                        f'Holding pose_3 (max_diff={diff:.3f} rad; '
+                        f'Holding pose_4 (max_diff={diff:.3f} rad; '
                         f'nudge leader ~2 deg to disable gravity comp)'
                     )
                     return

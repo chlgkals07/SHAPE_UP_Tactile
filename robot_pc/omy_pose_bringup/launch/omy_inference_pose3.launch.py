@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Inference launch: start follower only and move home -> pose_3."""
+"""Inference launch: start follower only and move home -> pose_4."""
 
 from launch import LaunchDescription
 from launch.actions import ExecuteProcess
@@ -48,7 +48,7 @@ def generate_launch_description():
             ]
         return [
             LogInfo(
-                msg='[omy_pose_bringup] READY: follower at pose_3; inference ready'
+                msg='[omy_pose_bringup] READY: follower at pose_4; inference ready'
             )
         ]
 
@@ -62,7 +62,7 @@ def generate_launch_description():
                     LogInfo(
                         msg=(
                             '[omy_pose_bringup] Running joint_trajectory_executor '
-                            '(home -> pose_3)...'
+                            '(home -> pose_4)...'
                         )
                     ),
                     joint_trajectory_executor,

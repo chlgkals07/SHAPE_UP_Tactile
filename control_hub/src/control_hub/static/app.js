@@ -1274,18 +1274,18 @@ document.addEventListener("click", (event) => {
   event.preventDefault();
   setPage(link.dataset.page, link.dataset.arg);
 });
-const RETURN_STEPS = "① leader 연결을 잠시 끊고 ② 팔이 지금 자세에서 pose_3 로 움직입니다 (약 4~10초). "
+const RETURN_STEPS = "① leader 연결을 잠시 끊고 ② 팔이 지금 자세에서 pose_4 로 움직입니다 (약 4~10초). "
   + "③ \"준비됨\"이 뜨면 leader 를 잡고 약 2° 움직여 텔레옵을 다시 시작합니다.";
 let returnAsking = false;
 async function triggerReturnPose3() {
   if (returnAsking || $("confirm").open) return;
   if (!D || !D.processes || !D.processes.arm_return_pose3) {
-    toast("pose_3 복귀 기능(arm_return_pose3) 설정이 없습니다. '설정 다시 읽기'를 눌러 주세요.", true);
+    toast("pose_4 복귀 기능(arm_return_pose3) 설정이 없습니다. '설정 다시 읽기'를 눌러 주세요.", true);
     return;
   }
   const cur = stateOf("arm_return_pose3").state;
   if (cur === "starting" || cur === "ready") {
-    toast("이미 pose_3로 복귀 중입니다");
+    toast("이미 pose_4로 복귀 중입니다");
     return;
   }
   const proc = D.processes.arm_return_pose3;
@@ -1293,10 +1293,10 @@ async function triggerReturnPose3() {
   if (!items.length) items.push("작업 공간과 물체 주변이 비어 있다");
   returnAsking = true;
   try {
-    if (!await confirmDialog("팔을 pose_3 로 복귀 (R)", RETURN_STEPS, items, "복귀 시작")) return;
+    if (!await confirmDialog("팔을 pose_4 로 복귀 (R)", RETURN_STEPS, items, "복귀 시작")) return;
     // the hub refuses this while the recorder records
     await api("/api/process/arm_return_pose3/start", { confirmed: true });
-    toast("pose_3 로 복귀합니다. 진행 상태는 화면 위에 나옵니다");
+    toast("pose_4 로 복귀합니다. 진행 상태는 화면 위에 나옵니다");
     tick();
   } catch (error) {
     toast(error.message, true);

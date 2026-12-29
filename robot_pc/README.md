@@ -12,19 +12,19 @@
   - `activate_leader_teleop`: `/leader/sync_ready` → `/leader/nudge_detected` → `/leader/torque_released` 2단계 핸드셰이크를 수행하고 `switch_controller`로 `gravity_compensation_controller` 비활성화 + `joint_trajectory_command_broadcaster` 활성화를 처리합니다. (감쇠 중 관절 오차가 `0.35 rad`를 넘으면 먼저 중력보상만 끄고, `0.20 rad` 이내로 맞출 때 broadcaster를 켭니다.)
   - `return_to_pose3`: 에피소드 종료 후 `arm_pose3` / `arm_inference_pose3`를 끄지 않고 follower와 leader를 `pose_3`로 부드럽게 복귀시킵니다 (`arm_pose3` 실행 중에는 leader broadcaster 해제 → `gravity_compensation_controller` 재활성화로 복귀 및 홀드 대기 → 약 2° 넛지 시 중력보상 OFF + broadcaster 재활성화, `arm_inference_pose3` 실행 중에는 follower만 복귀).
 
-## `pose_3` 기준 관절 값 (rad)
+## `pose_4` 기준 관절 값 (rad)
 
-[omy_saved_poses.yaml](file:///home/shape/SHAPE_UP_Tactile/data/omy_saved_poses.yaml)의 `pose_3` (순정 `omy_ai` 모드, 2026-12-23 기록):
+[omy_saved_poses.yaml](file:///home/shape/SHAPE_UP_Tactile/data/omy_saved_poses.yaml)의 `pose_4` (`omy_ai_pose3` 모드, 2026-12-28 기록):
 
 | 관절 | Follower (`joint1..6`, `rh_r1_joint`) | Leader (`joint1..6`) |
 |---|---:|---:|
-| `joint1` | `0.002529` | `0.003068` |
-| `joint2` | `-0.541555` | `-0.541495` |
-| `joint3` | `1.943925` | `1.94202` |
-| `joint4` | `-0.533358` | `-0.533825` |
-| `joint5` | `1.561089` | `1.561592` |
-| `joint6` | `0.03346` | `0.033748` |
-| `rh_r1_joint` | `0.0` | `spring_actuator_controller` 유지 |
+| `joint1` | `-0.039836` | `-0.039884` |
+| `joint2` | `-0.631892` | `-0.632000` |
+| `joint3` | `1.946550` | `1.946622` |
+| `joint4` | `-0.058004` | `-0.058291` |
+| `joint5` | `1.644847` | `1.645961` |
+| `joint6` | `-0.038350` | `-0.038350` |
+| `rh_r1_joint` | `0.0` | *(6-DOF)* |
 
 ## 배포 (Robot PC 전원 ON 이후)
 
