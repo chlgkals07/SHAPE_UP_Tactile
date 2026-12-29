@@ -120,3 +120,11 @@ def test_the_retargeting_menu_offers_the_old_ik_the_new_one_and_the_guides(name)
         "oppose_decoupled": "--thumb decoupled",
         "guide": "--thumb tactile --grasp primitives", "guide_top": "--thumb tactile --grasp top",
         "affine": "--thumb affine"}
+    curr = {f.id: f for f in proc.flags if f.group == "전류 제한"}
+    assert [f.id for f in curr.values() if f.default] == ["curr_550"]
+    assert {k: f.arg for k, f in curr.items()} == {
+        "curr_550": "--current-limit 550", "curr_450": "--current-limit 450", "curr_350": "--current-limit 350"}
+    kp = {f.id: f for f in proc.flags if f.group == "위치 강성"}
+    assert [f.id for f in kp.values() if f.default] == ["kp_600"]
+    assert {k: f.arg for k, f in kp.items()} == {
+        "kp_600": "--kp 600", "kp_800": "--kp 800", "kp_1000": "--kp 1000"}
