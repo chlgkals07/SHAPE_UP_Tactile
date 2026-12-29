@@ -80,6 +80,9 @@ processes:
       - {id: dry_run, label: "dry-run (LEAP 을 건드리지 않고 로그만)", arg: --dry-run, default: false}
       - {id: thumb_ik, group: 리타게팅 방식, label: "기존 IK", arg: "--thumb ik", default: true}
       - {id: thumb_tactile, group: 리타게팅 방식, label: "새 IK (12/24 실물에서 사용)", arg: "--thumb tactile"}
+      - {id: oppose_decoupled_fan, group: 리타게팅 방식, label: "16-DoF: 엄지 대립 + 펼침 회전 (엄지 단독)", arg: "--thumb decoupled_fan"}
+      - {id: oppose_hybrid_fan, group: 리타게팅 방식, label: "16-DoF: 엄지 대립 + 펼침 회전 (손가락 보조)", arg: "--thumb hybrid_fan"}
+      - {id: oppose_decoupled, group: 리타게팅 방식, label: "16-DoF: 엄지 대립만 (펼침 회전 끔)", arg: "--thumb decoupled"}
       - {id: guide, group: 리타게팅 방식, label: "가이드: 핀치·감싸쥐기", arg: "--thumb tactile --grasp primitives"}
       - {id: guide_top, group: 리타게팅 방식, label: "가이드: 위에서 컵 잡기 (이 동작만)", arg: "--thumb tactile --grasp top"}
       - {id: affine, group: 리타게팅 방식, label: "affine (진단용)", arg: "--thumb affine"}

@@ -42,9 +42,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--manus-calibration", type=Path, default=Path("config/manus_calibration.yaml")
     )
     parser.add_argument(
-        "--thumb", choices=("ik", "affine", "tactile"), default="ik",
-        help="Manus thumb retargeting (tactile: new thumb IK on the tip sensors, 12/24, "
-             "checked in simulation only)",
+        "--thumb",
+        choices=("ik", "affine", "tactile", "decoupled", "hybrid", "decoupled_fan", "hybrid_fan"),
+        default="ik",
+        help="Manus thumb retargeting (tactile: thumb IK on the tip sensors; "
+             "decoupled/hybrid: 16-DoF amplified metacarpal thumb opposition; "
+             "*_fan: also amplifies outward index/ring spread to face round objects)",
     )
     parser.add_argument(
         "--grasp", choices=("free", "power", "synergy", "primitives", "primitives_v1", "top"), default="free",
@@ -132,6 +135,16 @@ def build_retargeter(
             "Run `python3 -m leap_teleop.tools.calibrate_manus`."
         )
     calibration, chain = load_manus_calibration(args.manus_calibration), load_chain(LEAP_URDF)
+    if args.thumb in ("decoupled", "hybrid", "decoupled_fan", "hybrid_fan"):
+        from leap_teleop.retarget.thumb_oppose import ThumbOpposeConfig, ThumbOpposeRetargeter
+
+        fan = args.thumb.endswith("_fan")
+        mode = args.thumb.removesuffix("_fan")
+        print(f"[teleop] thumb: 16-DoF {mode} (spread_fan={fan})")
+        return ThumbOpposeRetargeter(
+            args.manus, calibration, fist_pose, chain,
+            oppose=ThumbOpposeConfig(mode=mode, spread_fan=fan),
+        )
     if args.thumb == "tactile":  # the simulator's ik_tactile_unbend
         from leap_teleop.retarget.thumb_tactile import ThumbTactileConfig, ThumbTactileRetargeter
 

@@ -115,5 +115,8 @@ def test_the_retargeting_menu_offers_the_old_ik_the_new_one_and_the_guides(name)
     assert [f.id for f in menu.values() if f.default] == ["thumb_ik"]  # nothing changes unless it is chosen
     assert {k: f.arg for k, f in menu.items()} == {
         "thumb_ik": "--thumb ik", "thumb_tactile": "--thumb tactile",
+        "oppose_decoupled_fan": "--thumb decoupled_fan",
+        "oppose_hybrid_fan": "--thumb hybrid_fan",
+        "oppose_decoupled": "--thumb decoupled",
         "guide": "--thumb tactile --grasp primitives", "guide_top": "--thumb tactile --grasp top",
         "affine": "--thumb affine"}
