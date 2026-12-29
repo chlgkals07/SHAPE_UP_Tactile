@@ -18,3 +18,13 @@ class Source(ABC):
 
     def close(self) -> None:
         """Release any resources (terminal, ROS node). Default: nothing to do."""
+
+
+def spin_until_shutdown(executor) -> None:
+    """ROS can shut its context down on SIGINT before the source calls close()."""
+    from rclpy.executors import ExternalShutdownException
+
+    try:
+        executor.spin()
+    except ExternalShutdownException:
+        return

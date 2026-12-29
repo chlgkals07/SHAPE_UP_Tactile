@@ -67,7 +67,7 @@ class FakeDriver:
         self.closed = True
 
 
-def run(source, clock, driver, log=lambda _line: None):
+def run(source, clock, driver, log=lambda _line: None, **options):
     run_teleop(
         source,
         ScalarPostureRetargeter(OPEN, FIST),
@@ -77,6 +77,7 @@ def run(source, clock, driver, log=lambda _line: None):
         clock=clock,
         sleep=clock.sleep,
         log=log,
+        **options,
     )
 
 
@@ -188,13 +189,13 @@ def test_hand_state_units_are_radians_and_milliamps():
     assert pos[0] == pytest.approx(np.pi) and vel[0] == pytest.approx(np.pi / 2) and eff[0] == 120.0
 
 
-@pytest.mark.parametrize("name", ["SIGTERM", "SIGHUP"])
+@pytest.mark.parametrize("name", ["SIGINT", "SIGTERM", "SIGHUP"])
 def test_a_killed_window_still_closes_the_driver(name):
     """kill and a closed terminal (tmux kill-window sends SIGHUP) must end the loop the way
     Ctrl+C does: the driver's close() is where Torque OFF happens."""
     import signal
 
-    from leap_teleop.cli import stop_like_ctrl_c
+    from leap_teleop.cli import stop_on_signals
 
     clock = FakeClock()
     driver = FakeDriver(clock)
@@ -206,12 +207,67 @@ def test_a_killed_window_still_closes_the_driver(name):
             return super().poll(now)
 
     source = Killed(lambda t: 0.0)
-    before = {number: signal.getsignal(number) for number in (signal.SIGTERM, signal.SIGHUP)}
-    stop_like_ctrl_c()
-    try:
-        with pytest.raises(KeyboardInterrupt):
-            run(source, clock, driver)
-    finally:
-        for number, handler in before.items():
-            signal.signal(number, handler)
+    before = signal.getsignal(getattr(signal, name))
+    with stop_on_signals() as check_stop, pytest.raises(KeyboardInterrupt):
+        run(source, clock, driver, check_stop=check_stop)
+    assert signal.getsignal(getattr(signal, name)) == before
     assert source.closed and driver.closed
+    assert len(driver.commands) == 3  # no extra command after the stop
+
+
+@pytest.mark.parametrize("name", ["SIGINT", "SIGTERM", "SIGHUP"])
+def test_signal_during_feedback_finishes_io_before_torque_off(name):
+    import signal
+
+    from leap_teleop.cli import stop_on_signals
+
+    calls = []
+    clock = FakeClock()
+
+    class Driver(FakeDriver):
+        def read_feedback(self):
+            calls.append("reading")
+            signal.raise_signal(getattr(signal, name))
+            calls.append("read complete")
+
+        def close(self):
+            for motor in range(16):
+                if motor == 3:
+                    signal.raise_signal(signal.SIGINT)
+                calls.append(motor)
+            super().close()
+
+    class SlowSource(FakeSource):
+        def close(self):
+            calls.append("source cleanup")
+            super().close()
+
+    driver = Driver(clock)
+    publisher = FakePublisher()
+    source = SlowSource(lambda t: 0.0)
+    with stop_on_signals() as check_stop, pytest.raises(KeyboardInterrupt):
+        run(source, clock, driver, check_stop=check_stop, publisher=publisher)
+    assert calls == ["reading", "read complete", *range(16), "source cleanup"]
+    assert len(driver.commands) == 1
+    assert source.closed and driver.closed and publisher.closed
+
+
+def test_cooperative_stop_preserves_real_torque_off_failure():
+    import signal
+
+    from leap_teleop.cli import stop_on_signals
+
+    clock = FakeClock()
+    source = FakeSource(lambda t: 0)
+    publisher = FakePublisher()
+
+    class Driver(FakeDriver):
+        def read_feedback(self):
+            signal.raise_signal(signal.SIGINT)
+
+        def close(self):
+            raise RuntimeError("torque-off failed")
+
+    with stop_on_signals() as check_stop, pytest.raises(RuntimeError, match="torque-off"):
+        run(source, clock, Driver(clock), check_stop=check_stop, publisher=publisher)
+    assert source.closed and publisher.closed

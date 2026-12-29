@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 from leap_teleop import cli
-from leap_teleop.config import load_postures
+from leap_teleop.config import load_named_posture, load_postures
 from leap_teleop.sources.base import Source
 
 CONFIG_DIR = Path(__file__).resolve().parents[1] / "config"
@@ -110,6 +110,16 @@ def test_safe_pose_fist_closes_the_hand_while_waiting(monkeypatch, capsys):
     assert code == 0
     _, fist_pose = load_postures(CONFIG_DIR / "postures.yaml")
     np.testing.assert_array_equal(commands[0], fist_pose)
+
+
+def test_safe_pose_pregrasp_uses_pregrasp_posture_while_waiting(monkeypatch):
+    monkeypatch.setattr(cli, "build_source", lambda args: StoppedSource())
+    commands = []
+    monkeypatch.setattr(cli, "run_teleop", lambda source, retarget, guard, driver, **kw: commands.append(guard.resolve(0.0, None, None)))
+    code = cli.main(BASE + ["--dry-run", "--safe-pose", "pregrasp"])
+    assert code == 0
+    pregrasp_pose = load_named_posture(CONFIG_DIR / "postures.yaml", "pregrasp")
+    np.testing.assert_array_equal(commands[0], pregrasp_pose)
 
 
 MANUS = [

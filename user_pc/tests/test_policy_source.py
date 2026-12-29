@@ -5,7 +5,7 @@ import time
 import numpy as np
 import pytest
 
-from leap_teleop.cli import build_parser, build_retargeter, build_source
+from leap_teleop.cli import build_driver, build_parser, build_retargeter, build_source
 from leap_teleop.retarget.passthrough import passthrough
 from leap_teleop.safety import StaleGuard
 from leap_teleop.sources.policy_udp import PolicyUdpSource, parse_policy_packet
@@ -93,3 +93,11 @@ def test_cli_builds_the_policy_source_and_passthrough():
         assert build_retargeter(args, np.zeros(16), np.ones(16)) is passthrough
     finally:
         source.close()
+
+
+@pytest.mark.parametrize(("source", "echoes"), [("policy", True), ("keyboard", False),
+                                                ("manus", False), ("leader", False)])
+def test_only_the_policy_dry_run_reports_a_hand_pose(source, echoes):
+    driver = build_driver(build_parser().parse_args(["--source", source, "--dry-run"]))
+    driver.command(np.zeros(16))
+    assert (driver.read_feedback() is not None) == echoes

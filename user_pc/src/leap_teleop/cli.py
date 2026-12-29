@@ -5,7 +5,8 @@ from __future__ import annotations
 import argparse
 import signal
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from contextlib import contextmanager
 from pathlib import Path
 
 from leap_teleop.app import run_teleop
@@ -13,6 +14,7 @@ from leap_teleop.config import (
     load_leader_gripper,
     load_manus_calibration,
     load_manus_leap,
+    load_named_posture,
     load_postures,
 )
 from leap_teleop.hand.base import HandDriver
@@ -66,7 +68,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--kd", type=int, default=200, help="position D gain (official LEAP: 200; was 1200 before 11/12)")
     parser.add_argument(
         "--safe-pose",
-        choices=("open", "fist"),
+        choices=("open", "fist", "pregrasp"),
         default="open",
         help="pose while waiting for the first input and after the input is lost",
     )
@@ -169,11 +171,13 @@ def build_retargeter(
     return ManusLeapRetargeter(args.manus, calibration, fist_pose, chain, args.thumb)
 
 
-def build_driver(args: argparse.Namespace) -> HandDriver:
+def build_driver(
+    args: argparse.Namespace, *, check_stop: Callable[[], None] = lambda: None
+) -> HandDriver:
     if args.dry_run:
         from leap_teleop.hand.dry_run import LogDriver
 
-        return LogDriver()
+        return LogDriver(echo_feedback=args.source == "policy")
     from leap_teleop.hand.leap_driver import LeapHandDriver
     from leap_teleop.hand.leap_v1 import LeapHandHardwareController
 
@@ -184,17 +188,42 @@ def build_driver(args: argparse.Namespace) -> HandDriver:
         position_d_gain=args.kd,
         motor_calibration=args.motor_calibration_file,
     )
-    return LeapHandDriver(controller)
+    return LeapHandDriver(controller, check_stop=check_stop)
 
 
-def stop_like_ctrl_c() -> None:
-    """Make SIGTERM and SIGHUP (kill, a closed terminal, a killed tmux window) end the program
-    the way Ctrl+C does, so the same clean-up runs."""
-    for number in (signal.SIGTERM, signal.SIGHUP):
-        signal.signal(number, lambda *_: signal.raise_signal(signal.SIGINT))
+@contextmanager
+def stop_on_signals():
+    """Interrupt between SDK transactions, never in a read or during torque-off."""
+    pending = False
+
+    def request_stop(_signum, _frame):
+        nonlocal pending
+        pending = True
+
+    def check_stop():
+        if pending:
+            raise KeyboardInterrupt
+
+    previous = {}
+    try:
+        for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+            previous[number] = signal.signal(number, request_stop)
+        yield check_stop
+    finally:
+        for number, handler in previous.items():
+            signal.signal(number, handler)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    with stop_on_signals() as check_stop:
+        try:
+            return _run(argv, check_stop)
+        except KeyboardInterrupt:
+            print("interrupted")
+            return 0
+
+
+def _run(argv: Sequence[str] | None, check_stop: Callable[[], None]) -> int:
     args = build_parser().parse_args(argv)
     try:
         if not 10.0 <= args.rate <= 200.0:
@@ -212,13 +241,19 @@ def main(argv: Sequence[str] | None = None) -> int:
                 f"{args.motor_calibration_file} is the nominal template, not a measurement. "
                 "Run `python3 -m leap_teleop.tools.calibrate_motors` and use its output."
             )
-        safe_pose = fist_pose if args.safe_pose == "fist" else open_pose
+        if args.safe_pose == "open":
+            safe_pose = open_pose
+        elif args.safe_pose == "fist":
+            safe_pose = fist_pose
+        else:
+            safe_pose = load_named_posture(args.postures, args.safe_pose)
         guard = StaleGuard(safe_pose, args.stale_timeout, args.release_timeout)
         retarget = build_retargeter(args, open_pose, fist_pose)
         # Input first: a missing ROS / Manus package must fail before the hand is opened.
+        check_stop()
         source = build_source(args)
         try:
-            driver = build_driver(args)
+            driver = build_driver(args, check_stop=check_stop)
             if args.publish:
                 from leap_teleop.ros_out import RosPublisher
 
@@ -248,11 +283,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"error: {error}", file=sys.stderr)
         return 2
 
-    stop_like_ctrl_c()  # a killed window must still reach Torque OFF in run_teleop's finally
-    try:
-        run_teleop(source, retarget, guard, driver, rate_hz=args.rate, publisher=publisher)
-    except KeyboardInterrupt:
-        print("interrupted")
+    run_teleop(source, retarget, guard, driver, rate_hz=args.rate, publisher=publisher,
+               check_stop=check_stop)
     return 0
 
 

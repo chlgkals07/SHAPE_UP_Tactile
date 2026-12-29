@@ -16,3 +16,22 @@ fist:
   thumb_cmc_flex: 60.0
   thumb_mcp_flex: 75.0
   thumb_ip_flex: 70.0
+# 학습 데이터(2026-12-28 pick_cup, --grasp top)의 시작 손 자세 (30개 에피소드 중앙값, 단위: 도).
+# 정책 추론 시 leap_policy --safe-pose pregrasp 로 대기 자세를 학습 분포에 맞춘다.
+pregrasp:
+  index_mcp_side: -46.9
+  index_mcp_flex: 1.6
+  index_pip_flex: 23.6
+  index_dip_flex: 12.7
+  middle_mcp_side: 0.0
+  middle_mcp_flex: 1.6
+  middle_pip_flex: 23.6
+  middle_dip_flex: 12.7
+  ring_mcp_side: 44.2
+  ring_mcp_flex: 1.6
+  ring_pip_flex: 23.6
+  ring_dip_flex: 12.7
+  thumb_cmc_side: 91.3
+  thumb_cmc_flex: 6.9
+  thumb_mcp_flex: 0.0
+  thumb_ip_flex: 2.5
