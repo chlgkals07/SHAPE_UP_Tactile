@@ -103,3 +103,28 @@ def test_every_example_manifest_fits_the_example_rig():
 def test_invalid_smoothing_alpha(files, alpha):
     path = files(runner=runner_dict(execution={"smoothing_alpha": alpha}))
     assert any("smoothing_alpha" in p for p in problems_of(path))
+
+
+@pytest.mark.parametrize("opts", [
+    {"chunk_mode": "typo"}, {"ensemble_decay": 0}, {"ensemble_decay": True},
+    {"ensemble_decay": float("nan")}, {"ensemble_decay": 1.1}, {"prefetch_steps": 0},
+])
+def test_temporal_needs_valid_decay_mode_and_prefetch(files, opts):
+    execution = {"chunk_mode": "temporal", "prefetch_steps": 4, **opts}
+    assert problems_of(files(runner=runner_dict(execution=execution)))
+
+
+def test_temporal_cli_override_and_required_overlap(files):
+    from policy_runner import cli
+
+    opts = {"prefetch_steps": 4, "blend_steps": 3}
+    path = files(runner=runner_dict(execution=opts))
+    assert runner_config.load(path).chunk_mode == "blend"
+    for command in ("check", "run"):
+        args = cli.build_parser().parse_args([command, str(path), "--chunk-mode", "temporal"])
+        cfg = cli.load_or_exit(args, False)
+        assert cfg.chunk_mode == "temporal" and cfg.ensemble_decay == 0.5
+        assert cfg.mode == "dry_run"
+    opts["chunk_mode"] = "temporal"
+    path = files(runner=runner_dict(execution=opts), manifest=manifest_dict(pred_horizon=14))
+    assert any("overlap" in p for p in problems_of(path))

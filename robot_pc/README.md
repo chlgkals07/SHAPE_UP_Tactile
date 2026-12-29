@@ -8,7 +8,7 @@
 - [omy_leader_sync_controller](file:///home/shape/SHAPE_UP_Tactile/robot_pc/omy_leader_sync_controller): `om_gravity_compensation_controller` 기반 C++ 컨트롤러. Current Mode(토크 끊김 없음)로 leader를 `pose_3`까지 이동해 홀드 대기(`/leader/sync_ready`)하다가, 작업자가 손으로 잡고 약 2°(`0.035 rad`, `0.04 s`) 움직이면 `/leader/nudge_detected`를 발행하고 모든 토크(중력보상·마찰보상·PID)를 `0.15 s` 동안 `0 Nm`으로 감쇠한 뒤 `ZERO_TORQUE` 상태에서 `/leader/torque_released`를 발행합니다.
 - [omy_pose_bringup](file:///home/shape/SHAPE_UP_Tactile/robot_pc/omy_pose_bringup):
   - `omy_ai_pose3.launch.py` (텔레옵): follower `home -> pose_3` 이동 완료 후 leader를 Current Mode로 `pose_3`에 홀드 대기시킵니다. 작업자가 leader를 잡고 살짝 움직이면 `gravity_compensation_controller`를 비활성화(기존 12/07 중력보상 OFF 동작과 동일)하고 `joint_trajectory_command_broadcaster`를 활성화해 텔레옵을 시작합니다.
-  - `omy_inference_pose3.launch.py` (추론): follower 단독 실행 후 `home -> pose_3`로 이동합니다.
+  - `omy_inference_pose3.launch.py` (추론): follower를 기본 `omy_f3m_smooth`로 실행하고 `home -> pose_4`로 이동합니다. 텔레옵과 데이터 수집은 기존 `omy_ai_pose3.launch.py` 설정을 유지합니다.
   - `activate_leader_teleop`: `/leader/sync_ready` → `/leader/nudge_detected` → `/leader/torque_released` 2단계 핸드셰이크를 수행하고 `switch_controller`로 `gravity_compensation_controller` 비활성화 + `joint_trajectory_command_broadcaster` 활성화를 처리합니다. (감쇠 중 관절 오차가 `0.35 rad`를 넘으면 먼저 중력보상만 끄고, `0.20 rad` 이내로 맞출 때 broadcaster를 켭니다.)
   - `return_to_pose3`: 에피소드 종료 후 `arm_pose3` / `arm_inference_pose3`를 끄지 않고 follower와 leader를 `pose_3`로 부드럽게 복귀시킵니다 (`arm_pose3` 실행 중에는 leader broadcaster 해제 → `gravity_compensation_controller` 재활성화로 복귀 및 홀드 대기 → 약 2° 넛지 시 중력보상 OFF + broadcaster 재활성화, `arm_inference_pose3` 실행 중에는 follower만 복귀).
 
@@ -47,12 +47,14 @@ ROBOT_HOST=root@10.42.0.241 ROBOT_CONTAINER=open_manipulator ROBOT_WS=/workspace
   ```bash
   ros2 launch omy_pose_bringup omy_ai_pose3.launch.py
   ```
-- **추론 (`pose_3`, follower 단독)**
+- **추론 (`pose_4`, follower 단독, 기본 Smooth)**
   ```bash
   ros2 launch omy_pose_bringup omy_inference_pose3.launch.py
   ```
 
-Control Hub에서는 `팔 텔레옵 기본 자세 (pose_3)` / `팔 추론용 bringup (pose_3, follower 단독)` 프로세스나 `추론 (pose_3)` 실행표에서 바로 실행할 수 있습니다.
+Control Hub의 모델 실행 화면에서 `팔 추론용 bringup`을 시작하면 Smooth가 적용됩니다. 프로파일은 초기 자세 이동부터 에피소드 사이의 자세 복귀까지 유지됩니다. 기존 Position과 비교하려면 시작 전에 팔 모터 프로파일을 변경하거나 위 명령 끝에 `ros2_control_type:=omy_f3m_position`을 붙입니다.
+
+기존 Hub 설정으로도 업데이트된 추론 launch의 기본값은 Smooth입니다. 선택 메뉴를 추가하려면 [hub.example.yaml](../control_hub/config/hub.example.yaml)의 `arm_inference_pose3.flags`를 사용 중인 Hub 설정에 반영합니다. 수집 화면의 `arm_pose3`와 공용 `arm_stock`은 이 옵션을 사용하지 않습니다.
 
 ## 안전 및 게인 튜닝 안내
 

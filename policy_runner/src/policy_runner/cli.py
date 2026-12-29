@@ -26,7 +26,8 @@ def load_or_exit(args: argparse.Namespace, allow_hand: bool,
                  allow_arm: bool = False) -> runner_config.RunnerConfig:
     try:
         return runner_config.load(args.config, allow_hand=allow_hand, allow_arm=allow_arm,
-                                  manifest=args.manifest, mode=getattr(args, "mode", None))
+                                  manifest=args.manifest, mode=getattr(args, "mode", None),
+                                  chunk_mode=getattr(args, "chunk_mode", None))
     except runner_config.ConfigError as error:
         for problem in error.problems:
             print(f"config: {problem}", file=sys.stderr)
@@ -39,7 +40,10 @@ def cmd_check(args: argparse.Namespace) -> int:
     print(f"policy {cfg.endpoint}, checkpoint {cfg.manifest.checkpoint}")
     print(f"streams {', '.join(cfg.required_streams)}; prompt {cfg.prompt!r}")
     print(f"K {cfg.exec_horizon} of H {cfg.manifest.pred_horizon} at {cfg.rig.dataset.fps} fps")
-    print(f"prefetch {cfg.prefetch_steps}, blend {cfg.blend_steps} steps")
+    if cfg.chunk_mode == "temporal":
+        print(f"prefetch {cfg.prefetch_steps}, temporal ensemble decay {cfg.ensemble_decay}")
+    else:
+        print(f"prefetch {cfg.prefetch_steps}, blend {cfg.blend_steps} steps")
     if cfg.pregrasp is not None:
         pose = cfg.pregrasp
         print(f"LEAP pregrasp ±{pose.tolerance_deg} deg for {pose.settle_ms} ms, "
@@ -155,6 +159,8 @@ def build_parser() -> argparse.ArgumentParser:
     run.set_defaults(fn=cmd_run)
 
     for command in (check, run):
+        command.add_argument("--chunk-mode", choices=runner_config.CHUNK_MODES,
+                             help="override execution.chunk_mode for this invocation only")
         command.add_argument("--mode", choices=runner_config.MODES,
                              help="override execution.mode for this invocation only")
     for command in (check, probe, run):

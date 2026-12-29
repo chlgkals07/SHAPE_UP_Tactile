@@ -228,8 +228,10 @@ def test_audit_detects_wrong_compensation_and_blending_across_hold(tmp_path):
     assert any("wrong source row" in p for p in problems)
 
 
-def test_late_prefetch_waits_once_and_realigns_without_blending(tmp_path):
-    bench = Bench(tmp_path, latency_ms=97, prefetch_steps=4, blend_steps=3)
+@pytest.mark.parametrize("chunk_mode", ["blend", "temporal"])
+def test_late_prefetch_waits_once_and_realigns_without_blending(tmp_path, chunk_mode):
+    bench = Bench(tmp_path, latency_ms=97, prefetch_steps=4, blend_steps=3,
+                  chunk_mode=chunk_mode)
     bench.executor.arm(bench.now())
     bench.step(10)
     bench.chunks.latency_ns = 150 * MS
@@ -326,3 +328,62 @@ def test_hand_limits_applied_before_ema_without_changing_arm_or_raw_plan(tmp_pat
     assert first["unfiltered_action"][16] == pytest.approx(2.04)
     assert first["hand_clip_joint"] == "ring_pip_flex"
     assert audit(events) == []
+
+
+@pytest.mark.parametrize("decay", [0.5, 1.0])
+def test_temporal_matches_raw_predictions_on_the_same_tick(tmp_path, decay):
+    b = Bench(tmp_path, latency_ms=97, prefetch_steps=4, blend_steps=3,
+              chunk_mode="temporal", ensemble_decay=decay)
+    take = b.chunks.take
+    raw = []
+
+    def ramp(t):
+        chunk = take(t)
+        if chunk is None:
+            return None
+        actions = chunk.actions + 100 * chunk.chunk_id + np.arange(50)[:, None]
+        actions.setflags(write=False)
+        raw.append(actions)
+        return dataclasses.replace(chunk, actions=actions)
+
+    b.chunks.take = ramp
+    b.executor.arm(b.now())
+    b.step(83)
+    assert b.executor.ticks == {"send": 80, "late": 0, "hold": 3}
+    assert b.chunks.requests == [b.t0] + [b.t0 + i * DT for i in range(9, 83, 10)]
+    events = b.events()
+    assert audit(events) == []
+    sends = [e for e in events if e["ev"] == "send"]
+    for tick, (_, action) in enumerate(b.command.rows):
+        # First observation is three ticks before execution. Subsequent ones
+        # are four ticks before the handoff. Expire each raw array independently.
+        rows = []
+        for j in range(tick // 10, -1, -1):
+            index = tick - j * 10 + (3 if j == 0 else 4)
+            if index < 50:
+                rows.append(raw[j][index])
+        expected = np.average(rows, axis=0, weights=decay ** np.arange(len(rows)))
+        np.testing.assert_allclose(action, expected)
+        assert sends[tick]["ensemble_count"] == len(rows)
+    assert [e["ensemble_count"] for e in sends[50:60]] == [5] * 6 + [4] * 4
+
+
+def test_temporal_then_ema_and_reset_after_skipped_tick_and_stop(tmp_path):
+    b = Bench(tmp_path, latency_ms=0, prefetch_steps=4, chunk_mode="temporal",
+              smoothing_alpha=0.5, ensemble_decay=0.5)
+    b.executor.arm(b.now())
+    b.step(10)
+    b.measured += 3
+    b.step()
+    # Normalized weights 1/3 and 2/3, then EMA with previous command.
+    np.testing.assert_allclose(b.command.rows[-1][1], STATE + 1, atol=1e-6)
+    b.ticks += 1
+    b.step()
+    np.testing.assert_allclose(b.command.rows[-1][1], b.measured)
+    b.executor.disarm(b.now())
+    b.measured += 3
+    b.executor.arm(b.now())
+    b.step()
+    np.testing.assert_allclose(b.command.rows[-1][1], b.measured)
+    sends = [e for e in b.events() if e["ev"] == "send"]
+    assert [e["ensemble_count"] for e in sends[-3:]] == [2, 1, 1]

@@ -104,6 +104,7 @@ class Runner:
         self.executor = Executor(cfg.dt_ns, cfg.exec_horizon, self.worker, self.commands,
                                  self.trace, prefetch_steps=cfg.prefetch_steps,
                                  blend_steps=cfg.blend_steps, pregrasp=pregrasp,
+                                 chunk_mode=cfg.chunk_mode, ensemble_decay=cfg.ensemble_decay,
                                  smoothing_alpha=cfg.smoothing_alpha,
                                  hand_start=cfg.rig.dataset.arm_dof)
         self._stopping = threading.Event()
@@ -178,6 +179,8 @@ class Runner:
                                       exec_horizon=self.cfg.exec_horizon,
                                       prefetch_steps=self.cfg.prefetch_steps,
                                       blend_steps=self.cfg.blend_steps,
+                                      chunk_mode=self.cfg.chunk_mode,
+                                      ensemble_decay=self.cfg.ensemble_decay,
                                       smoothing_alpha=self.cfg.smoothing_alpha,
                                       trace=self.trace_path.name)
         if episode is None:
@@ -288,7 +291,8 @@ class Runner:
             "server_checkpoint": (self.client.metadata.get("manifest") or {}).get("checkpoint"),
             "prompt": self.prompt,
             "cameras": list(self.cfg.cameras),
-            "episodes": self.episodes.status(self.cfg.manifest.checkpoint),
+            "episodes": self.episodes.status(self.cfg.manifest.checkpoint, mode=self.cfg.mode,
+                                             prompt=self.prompt),
             "warmup_ms": self.warmup_ms,
             "streams": {
                 name: {**health[name].to_json(), "obs_age_ms": obs_age_ms.get(name),

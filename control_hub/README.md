@@ -17,6 +17,8 @@ tmux -L shapeup attach -t hub                       # 언제든 터미널로 보
 
 **모델 실행 → 모델 실행기 → ⋯ → 실행 모드**에서 고른다. 실행 중이면 먼저 실행기에서 정지하고 Hub에서 모델 실행기를 끈다. 모델 서버는 그대로 둘 수 있다.
 
+같은 메뉴의 **청크 결합**에서 기존 Blend(기본)와 Temporal Ensembling을 고른다. 이 선택은 실행기의 `--chunk-mode`에 전달되며 팔 모터 프로파일과 독립적이다. 기존 `hub.yaml`에는 [예시 설정](config/hub.example.yaml)의 `policy.flags` 중 `chunk_blend`와 `chunk_temporal` 두 항목을 추가하고 설정을 다시 읽는다. [가중치와 비교 방법](../policy_runner/README.md#temporal-ensembling-비교)
+
 | 모드 | 명령 전송 | 필요한 체크 항목 |
 |---|---|---|
 | `dry_run` (기본) | 없음 | 없음 |

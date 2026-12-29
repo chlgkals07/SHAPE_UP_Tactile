@@ -36,8 +36,10 @@ def runner_for(files, server, **overrides) -> Runner:
     return Runner(runner_config.load(files(runner=raw)))
 
 
-def test_dry_run_end_to_end_with_fake_server(files, server):
-    runner = runner_for(files, server, execution={"prefetch_steps": 4, "blend_steps": 3})
+@pytest.mark.parametrize("chunk_mode", ["blend", "temporal"])
+def test_dry_run_end_to_end_with_fake_server(files, server, chunk_mode):
+    runner = runner_for(files, server, execution={"prefetch_steps": 4, "blend_steps": 3,
+                                                  "chunk_mode": chunk_mode})
     runner.start()
     try:
         assert runner.status()["state"] == "READY"
@@ -56,7 +58,13 @@ def test_dry_run_end_to_end_with_fake_server(files, server):
     assert sum(e["ev"] == "send" for e in events) >= 10
     assert status["chunk"]["id"] >= 1
     chunks = [e for e in events if e["ev"] == "chunk"]
-    assert any(c["offset"] == 4 and c["blended"] == 3 for c in chunks[1:])
+    assert events[0]["chunk_mode"] == status["chunk"]["chunk_mode"] == chunk_mode
+    if chunk_mode == "temporal":
+        assert all(c["blended"] == 0 for c in chunks)
+        assert any(c["ensemble_size"] == 5 for c in chunks)
+        assert any(e.get("ensemble_count") == 5 for e in events)
+    else:
+        assert any(c["offset"] == 4 and c["blended"] == 3 for c in chunks[1:])
     assert not any(e["ev"] == "hold" and e["t_ns"] > chunks[0]["t_ns"] for e in events)
 
 

@@ -303,7 +303,8 @@ def test_stale_arm_state_rejects_command(tmp_path):
         cmd.send(make_row(POSE4), now)
 
 
-def test_seamless_handoff_cannot_hide_jump_with_blending(tmp_path):
+@pytest.mark.parametrize("chunk_mode", ["blend", "temporal"])
+def test_seamless_handoff_cannot_hide_jump_with_blending(tmp_path, chunk_mode):
     clock = FakeClock(start_ns=10_000 * MS)
     hub, _ = passive_rig(tmp_path, clock)
     now = clock.now_ns()
@@ -312,7 +313,7 @@ def test_seamless_handoff_cannot_hide_jump_with_blending(tmp_path):
     dry = DryRunCommand()
     source = OneChunkSource(np.tile(make_row(POSE4), (50, 1)))
     ex = Executor(DT_NS, 10, source, [cmd, dry], Trace(tmp_path / "trace.jsonl"),
-                  prefetch_steps=4, blend_steps=3)
+                  prefetch_steps=4, blend_steps=3, chunk_mode=chunk_mode)
     push_arm(hub, POSE4, now)
     ex.arm(now)
     for i in range(11):
@@ -349,3 +350,27 @@ def test_smoothing_cannot_mask_unsafe_arm_row(tmp_path, start, delta, reason):
     assert ex.state == FAULT and reason in ex.last_problem
     assert ex.ticks["send"] == 1
     np.testing.assert_allclose(pub.sent[-1][1], pose)
+
+
+def test_temporal_does_not_hide_outlier_in_old_future_row(tmp_path):
+    clock = FakeClock(start_ns=10_000 * MS)
+    hub, _ = passive_rig(tmp_path, clock)
+    pub = FakePublisher()
+    cmd = ArmOmyCommand(hub, arm_cfg(), 50, publisher=pub)
+    steady = np.tile(make_row(POSE4), (50, 1))
+    source = OneChunkSource(steady.copy())
+    source._actions[11, 0] += 0.3  # Would be only 0.1 rad after averaging.
+    ex = Executor(DT_NS, 10, source, [cmd], Trace(tmp_path / "trace.jsonl"),
+                  prefetch_steps=4, chunk_mode="temporal")
+    now = clock.now_ns()
+    push_arm(hub, POSE4, now)
+    ex.arm(now)
+    for i in range(12):
+        t = now + i * DT_NS
+        if i == 6:
+            source._actions = steady
+        push_arm(hub, POSE4, t)
+        ex.tick(t)
+    assert ex.state == FAULT and "step jump" in ex.last_problem
+    assert ex.ticks["send"] == 11
+    np.testing.assert_allclose(pub.sent[-1][1], POSE4)

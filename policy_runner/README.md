@@ -28,14 +28,38 @@ pregrasp:
 ## 선행 요청과 청크 전환
 
 ```yaml
-execution: {mode: dry_run, exec_horizon: 10, prefetch_steps: 4, blend_steps: 3, smoothing_alpha: 0.5}
+execution:
+  mode: dry_run
+  exec_horizon: 10
+  prefetch_steps: 4
+  chunk_mode: blend
+  blend_steps: 3
+  ensemble_decay: 0.5
+  smoothing_alpha: 0.5
 ```
 
 - 30 Hz에서 0~9행을 실행한다. 6행을 보낸 직후 다음 관측과 추론을 한 번 요청한다. 응답은 전환 시점까지 보관한다. 준비됐으면 9행 다음 틱에 새 청크를 바로 시작한다.
 - 선행 요청을 켜면 첫 청크를 포함해 관측 기준 시각부터 채택까지의 시간을 가장 가까운 틱 수로 반올림해 시작 행을 정한다. 예를 들어 4틱이면 모델의 4~13행을 실행한다. 실행 기록의 `row`는 0부터 세고 `source_row`는 원본 예측의 행이다.
-- 연속 전환에서만 이전 계획의 미실행 구간과 새 계획의 같은 시점 목표를 섞는다. 3행일 때 새 목표 비중은 25%, 50%, 75%이고 이후 100%다. 팔은 전환 시 혼합 전 첫 목표와 실제 명령 모두 검사한다.
+- 기본 `blend`는 연속 전환에서만 이전 계획의 미실행 구간과 새 계획의 같은 시점 목표를 섞는다. 3행일 때 새 목표 비중은 25%, 50%, 75%이고 이후 100%다. 팔은 전환 시 혼합 전 첫 목표와 실제 명령 모두 검사한다.
 - 응답이 늦으면 HOLD에서 새 명령 없이 기다린다. 복귀 시 이전 계획을 섞지 않는다. 선행 요청 모드에서 채택 시 관측 나이가 K틱 이상이거나 보정 후 K행이 남지 않으면 FAULT로 정지한다. 정지한 실행의 미완료 요청은 폐기한다.
-- 두 설정은 각각 0 이상 K 미만의 정수다. K와 선행·혼합 행 수의 합은 예측 길이 이하여야 한다. 두 값을 생략하거나 모두 0으로 두면 기존 순차 실행을 사용한다. 혼합은 선행 요청을 켠 경우만 지원한다.
+- `prefetch_steps`와 `blend_steps`는 각각 0 이상 K 미만의 정수다. 기본 방식에서 K와 선행·혼합 행 수의 합은 예측 길이 이하여야 한다. 두 값을 생략하거나 모두 0으로 두면 기존 순차 실행을 사용한다. 혼합은 선행 요청을 켠 경우만 지원한다.
+
+### Temporal Ensembling 비교
+
+`check`와 `run`에서 `--chunk-mode blend` 또는 `--chunk-mode temporal`로 해당 실행의 설정만 바꾼다. 생략하면 YAML의 `execution.chunk_mode`를 사용한다. 기존 설정 파일은 `blend`로 동작한다.
+
+```bash
+uv run policy-runner check config/runner.example.yaml --chunk-mode temporal
+uv run policy-runner run config/runner.yaml --mode dry_run --chunk-mode blend
+# 위 실행기를 종료한 뒤 같은 서버로 비교
+uv run policy-runner run config/runner.yaml --mode dry_run --chunk-mode temporal
+```
+
+- `temporal`은 3행 혼합을 대체한다. 선행 요청이 켜져 있고 예측 길이가 K와 선행 행 수의 합보다 커야 한다. 50행 예측, 10행 실행, 6행 직후 요청은 동일하다. 서버에 추가 요청을 보내지 않는다.
+- 각 청크의 지연을 보정한 뒤 같은 실행 시점의 원본 목표 22축을 가중평균한다. 예를 들어 시작 행이 3, 4, 4이면 세 번째 청크의 첫 명령에 첫 청크 23행, 두 번째 14행, 세 번째 4행이 참여한다. 이미 혼합한 값을 다시 평균하지 않는다.
+- 최신 청크부터 가중치는 `1, d, d², ...`이며 `d = ensemble_decay`의 기본값은 0.5다. 1이면 균등 평균이다. 0보다 크고 1 이하여야 한다. 해당 행이 남은 청크만으로 매번 정규화한다. 정상 전환에서 시작 행이 모두 4라면 이력이 쌓인 뒤 0~5행은 5개, 6~9행은 4개가 참여한다.
+- HOLD·정지·FAULT에서 이력을 비운다. 틱 누락 시 현재 청크의 원본만 남긴다. 팔은 평균에 들어가는 각 목표도 검사하므로 오래된 예측이 크게 어긋나면 FAULT가 발생할 수 있다. 혼합 후 손 제한과 EMA 설정은 두 방식에서 같다.
+- `episodes.jsonl`과 trace의 `config`에 `chunk_mode`, `ensemble_decay`가 남는다. `temporal`은 `chunk.blended=0`이며 `send.ensemble_count`가 실제 참여 청크 수다. 평가 화면은 같은 체크포인트·실행 모드·프롬프트에서 판정한 결과를 방식별로 집계한다. 결합 방식이 기록되지 않은 과거 결과는 전체 집계에만 포함한다. 모터 프로파일, EMA, 가중치는 별도 구분하지 않으므로 비교 중에는 고정한다.
 
 ### 명령 평활화와 진단
 

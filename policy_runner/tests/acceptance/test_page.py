@@ -160,3 +160,25 @@ def test_a_full_disk_does_not_stop_the_ticks(started):
     state = client.get("/api/state").json()
     assert any("not saved" in p for p in state["problems"])
     assert len(state["episodes"]["recent"]) == 1
+
+
+def test_compare_chunk_modes_only_for_same_checkpoint_prompt_and_mode(tmp_path):
+    log = EpisodeLog(tmp_path / "episodes.jsonl", "compare")
+    for method, checkpoint, prompt, mode, success in [
+        ("blend", "a", "cup", "arm", True),
+        ("temporal", "a", "cup", "arm", False),
+        ("temporal", "a", "cup", "arm", None),
+        ("temporal", "b", "cup", "arm", True),
+        ("temporal", "a", "cup", "live", True),
+        ("temporal", "a", "box", "arm", True),
+        (None, "a", "cup", "arm", True),
+    ]:
+        log.begin(0, checkpoint=checkpoint, prompt=prompt, mode=mode, chunk_mode=method)
+        episode = log.end(10, "stop", {})
+        log.label(episode["id"], success, "")
+    status = log.status("a", mode="arm", prompt="cup")
+    assert (status["judged"], status["succeeded"]) == (5, 4)
+    assert status["by_chunk_mode"] == {
+        "blend": {"judged": 1, "succeeded": 1},
+        "temporal": {"judged": 1, "succeeded": 0},
+    }

@@ -130,6 +130,8 @@ processes:
     cmd: >-
       bash -c 'echo "fake policy $*"; exec python3 -m http.server 8819 --bind 127.0.0.1' --
     flags:
+      - {id: chunk_blend, group: 청크 결합, label: "Blend (기존)", arg: --chunk-mode blend, default: true}
+      - {id: chunk_temporal, group: 청크 결합, label: "Temporal Ensembling", arg: --chunk-mode temporal}
       - {id: mode_dry_run, group: 실행 모드, label: "dry_run · 명령 전송 안 함", arg: --mode dry_run, default: true}
       - {id: mode_hand, group: 실행 모드, label: "hand · 손만", arg: --mode hand}
       - {id: mode_arm, group: 실행 모드, label: "arm · 팔만", arg: --mode arm}

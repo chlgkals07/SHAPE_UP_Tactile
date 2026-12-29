@@ -7,7 +7,7 @@ from typing import Protocol
 import numpy as np
 from leap_teleop.hand.leap_v1 import ANGLE_NAMES, clip_sim_radians
 
-from policy_runner.chunk import ActionChunk
+from policy_runner.chunk import ActionChunk, TemporalEnsemble
 from policy_runner.commands.arm_omy import CommandRejected
 from policy_runner.pregrasp import Pregrasp
 from policy_runner.trace import Trace
@@ -32,7 +32,10 @@ class Executor:
     def __init__(self, dt_ns: int, exec_horizon: int, chunks: ChunkSource,
                  commands: Sequence[Command], trace: Trace, *, prefetch_steps: int = 0,
                  blend_steps: int = 0, pregrasp: Pregrasp | None = None,
-                 smoothing_alpha: float = 1.0, hand_start: int | None = None):
+                 smoothing_alpha: float = 1.0, hand_start: int | None = None,
+                 chunk_mode: str = "blend", ensemble_decay: float = 0.5):
+        self.chunk_mode = chunk_mode
+        self._ensemble = TemporalEnsemble(ensemble_decay) if chunk_mode == "temporal" else None
         self.hand_start = hand_start
         self._hand_clips = 0
         self._max_hand_clip_deg = 0.0
@@ -60,6 +63,7 @@ class Executor:
         self.ticks = {"send": 0, "late": 0, "hold": 0}
         self._lock = threading.Lock()
         trace.write("config", 0, dt_ns=dt_ns, exec_horizon=exec_horizon,
+                    chunk_mode=chunk_mode, ensemble_decay=ensemble_decay,
                     prefetch_steps=prefetch_steps, blend_steps=blend_steps,
                     smoothing_alpha=smoothing_alpha)
 
@@ -151,6 +155,8 @@ class Executor:
                     "of": self.k,
                     "offset": self._offset,
                     "blended": self._blended,
+                    "chunk_mode": self.chunk_mode,
+                    "ensemble_size": len(self._ensemble.plans) if self._ensemble else 0,
                     "prefetch_steps": self.prefetch_steps,
                     "prefetched": self._prefetched,
                     "active": self.active is not None,
@@ -211,11 +217,17 @@ class Executor:
         if offset + self.k > len(chunk.actions):
             self._fail(now_ns, f"chunk {chunk.chunk_id} too short after offset {offset}")
             return False
-        self._plan, self._blended = chunk.aligned(offset, tail, self.blend_steps)
+        if self._ensemble is not None:
+            if tail is None:
+                self._ensemble.clear()
+            self._plan = self._ensemble.update(chunk.actions[offset:], self.k)
+        else:
+            self._plan, self._blended = chunk.aligned(offset, tail, self.blend_steps)
         self._offset = offset
         self._prefetched = False
         self.trace.write("chunk", now_ns, chunk_id=chunk.chunk_id, obs_id=chunk.obs_id,
                          t_obs_ns=chunk.t_obs_ns, t_reply_ns=chunk.t_reply_ns,
+                         ensemble_size=len(self._ensemble.plans) if self._ensemble else 0,
                          offset=offset, blended=self._blended)
         self.active, self.adopted, self.t_start_ns, self.cursor = chunk, chunk, grid_ns, 0
         self._enter(RUNNING, now_ns, f"chunk {chunk.chunk_id}")
@@ -242,6 +254,16 @@ class Executor:
                     on_chunk = getattr(command, "on_chunk", None)
                     if on_chunk is not None:
                         on_chunk(self.active.actions[self._offset], now_ns)
+            if self._ensemble is not None:
+                sources = [p[row] for p in self._ensemble.plans if row < len(p)]
+                extra["ensemble_count"] = len(sources)
+                # A divergent raw arm prediction must not be hidden by averaging.
+                if len(sources) > 1:
+                    for command in self.commands:
+                        check = getattr(command, "check_unfiltered", None)
+                        if check is not None:
+                            for source in sources:
+                                check(source, now_ns)
             if self.smoothing_alpha < 1 and self._filtered is not None:
                 # Check the unfiltered plan as well as the command that will be sent.
                 for command in self.commands:
@@ -272,12 +294,17 @@ class Executor:
     def _late(self, now_ns: int, row: int) -> None:
         assert self.active is not None
         self._filtered = None
+        if self._ensemble is not None:
+            self._ensemble.clear()
+            self._plan = self._ensemble.update(self.active.actions[self._offset:], self.k)
         self.trace.write("late", now_ns, due_ns=self.t_start_ns + row * self.dt_ns,
                          chunk_id=self.active.chunk_id, row=row)
         self.ticks["late"] += 1
 
     def _hold(self, now_ns: int, reason: str) -> None:
         self._filtered = None
+        if self._ensemble is not None:
+            self._ensemble.clear()
         was_hold = self.state == HOLD
         self._enter(HOLD, now_ns, reason)
         if not was_hold:
@@ -296,6 +323,8 @@ class Executor:
 
     def _notify_stop(self, now_ns: int) -> None:
         self._filtered = None
+        if self._ensemble is not None:
+            self._ensemble.clear()
         self._prefetched = False
         clear = getattr(self.chunks, "clear", None)
         if clear is not None:

@@ -225,7 +225,8 @@ function episodeRow(episode) {
   noteCell.className = "wide";
   noteCell.append(note);
   const reason = { stop: "정지", "runner stopped": "실행기 종료" }[episode.end] ?? episode.end;
-  row.append(cell(episode.started_at), cell(episode.prompt, "wide"), cell(`${episode.duration_s.toFixed(1)} s`, "num"),
+  row.append(cell(episode.started_at), cell(episode.chunk_mode ?? "—"),
+             cell(episode.prompt, "wide"), cell(`${episode.duration_s.toFixed(1)} s`, "num"),
              cell(reason, reason.startsWith("fault") ? "wide bad" : "wide"), result, noteCell);
   return row;
 }
@@ -233,6 +234,9 @@ function renderEpisodes(e) {
   $("score").textContent = e.judged
     ? `이 체크포인트: 성공 ${e.succeeded} / 판정 ${e.judged} (${Math.round((100 * e.succeeded) / e.judged)}%)`
     : "이 체크포인트: 판정 없음";
+  const score = (s) => s.judged ? `${s.succeeded}/${s.judged}` : "판정 없음";
+  $("chunk_scores").textContent = "현재 체크포인트·모드·프롬프트의 성공/판정  ·  "
+    + `Blend ${score(e.by_chunk_mode.blend)}  ·  Temporal ${score(e.by_chunk_mode.temporal)}`;
   $("episode_path").textContent = `기록: ${e.path}`;
   const body = $("episodes"), key = JSON.stringify([e.active?.id, e.recent]);
   if (body.dataset.key === key || body.contains(document.activeElement) && document.activeElement.tagName === "INPUT") return;
@@ -240,13 +244,14 @@ function renderEpisodes(e) {
   const rows = e.recent.map(episodeRow);
   if (e.active) {
     const row = document.createElement("tr");
-    row.append(cell(e.active.started_at), cell(e.active.prompt, "wide"), cell("", "num"), cell("실행 중"), cell("정지한 뒤 평가"), cell(""));
+    row.append(cell(e.active.started_at), cell(e.active.chunk_mode), cell(e.active.prompt, "wide"),
+               cell("", "num"), cell("실행 중"), cell("정지한 뒤 평가"), cell(""));
     rows.unshift(row);
   }
   if (!rows.length) {
     const row = document.createElement("tr");
     const empty = cell("시작을 누르면 에피소드가 하나씩 기록됩니다.", "muted");
-    empty.colSpan = 6;
+    empty.colSpan = 7;
     row.append(empty);
     rows.push(row);
   }

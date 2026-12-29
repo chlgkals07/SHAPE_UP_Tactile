@@ -123,12 +123,16 @@ processes:
     host: robot_container
     env: robot_ros
     cmd: ros2 launch omy_pose_bringup omy_inference_pose3.launch.py
+    flags:
+      - {id: smooth, group: 팔 모터 프로파일, label: "Smooth (추론 기본)", arg: "ros2_control_type:=omy_f3m_smooth", default: true}
+      - {id: position, group: 팔 모터 프로파일, label: "Position (기존 설정)", arg: "ros2_control_type:=omy_f3m_position"}
     requires: [zenoh_port]
     conflicts: [arm_stock, arm_pose3, pack, unpack]
     ready: {log: "\\[omy_pose_bringup\\] READY: follower at pose_[34]"}
     stop_grace_s: 15
     help: |
-      추론용 bringup (순정 omy_ai 기준 pose_4). leader 없이 follower 만 띄우고 home → pose_4 로 이동한다.
+      추론용 follower 를 기본 Smooth 모드로 켜고 home → pose_4 로 이동한다.
+      프로파일은 시작부터 자세 복귀까지 유지된다. 기존 동작과 비교하려면 시작 전에 Position 을 선택한다.
       준비되면 정책 클라이언트에서 /leader/joint_trajectory 또는 /arm_controller 로 제어한다.
     confirm_start:
       - 작업 공간을 비웠고 비상 정지 수단을 확인했다. 누르는 즉시 follower 가 pose_4 로 움직인다
@@ -594,6 +598,8 @@ processes:
     page: policy
     cmd: policy-runner run config/runner.yaml
     flags:
+      - {id: chunk_blend, group: 청크 결합, label: "Blend (기존)", arg: --chunk-mode blend, default: true}
+      - {id: chunk_temporal, group: 청크 결합, label: "Temporal Ensembling", arg: --chunk-mode temporal}
       - {id: mode_dry_run, group: 실행 모드, label: "dry_run · 명령 전송 안 함", arg: --mode dry_run, default: true}
       - {id: mode_hand, group: 실행 모드, label: "hand · 손만", arg: --mode hand}
       - {id: mode_arm, group: 실행 모드, label: "arm · 팔만", arg: --mode arm}

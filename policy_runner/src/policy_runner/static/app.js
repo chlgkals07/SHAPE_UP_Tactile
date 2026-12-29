@@ -77,7 +77,9 @@ function render(s) {
   $("chunk_age").textContent = ms(c.age_ms);
   const next = s.infer.ready ? "준비 완료" : s.infer.waiting ? "추론 중" : "대기";
   $("prefetch").textContent = c.prefetch_steps ? `${c.prefetch_steps}틱 전 · ${next}` : "꺼짐";
-  $("handoff").textContent = c.id ? `시작 +${c.offset}행 · 혼합 ${c.blended}행` : "—";
+  const method = c.chunk_mode === "temporal"
+    ? `Temporal · 시작 시 ${c.ensemble_size}청크` : `Blend · 혼합 ${c.blended}행`;
+  $("handoff").textContent = c.active ? `시작 +${c.offset}행 · ${method}` : c.chunk_mode;
   $("sent").textContent = String(s.sent.sent);
   renderTicks(s.ticks);
   renderHand(s.hand);

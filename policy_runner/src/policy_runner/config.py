@@ -20,6 +20,7 @@ from policy_runner.pregrasp import PregraspConfig
 
 MS = 1_000_000
 MODES = ("dry_run", "hand", "arm", "live")
+CHUNK_MODES = ("blend", "temporal")
 LIMIT_ACTIONS = ("clamp", "fault")
 ONLINE_TIME_MODES = (align.TIME_RECV, align.TIME_SRC)
 
@@ -52,6 +53,8 @@ class RunnerConfig:
     blend_steps: int = 0
     smoothing_alpha: float = 1.0
     pregrasp: PregraspConfig | None = None
+    chunk_mode: str = "blend"
+    ensemble_decay: float = 0.5
 
     @property
     def dt_ns(self) -> int:
@@ -75,7 +78,8 @@ class RunnerConfig:
 
 
 def load(path: str | Path, allow_hand: bool = False, allow_arm: bool = False,
-         manifest: str | Path | None = None, mode: str | None = None) -> RunnerConfig:
+         manifest: str | Path | None = None, mode: str | None = None,
+         chunk_mode: str | None = None) -> RunnerConfig:
     path = Path(path)
     raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     if manifest is not None:
@@ -83,6 +87,8 @@ def load(path: str | Path, allow_hand: bool = False, allow_arm: bool = False,
     if mode is not None and isinstance(raw.get("execution"), dict):
         # Apply the per-run override before checking permissions and arm settings.
         raw["execution"]["mode"] = mode
+    if chunk_mode is not None and isinstance(raw.get("execution"), dict):
+        raw["execution"]["chunk_mode"] = chunk_mode
     return parse(raw, path.parent, allow_hand=allow_hand, allow_arm=allow_arm)
 
 
@@ -153,6 +159,8 @@ def parse(raw: dict[str, Any], base: Path, allow_hand: bool = False,
             exec_horizon=int(execution["exec_horizon"]),
             prefetch_steps=execution.get("prefetch_steps", 0),
             blend_steps=execution.get("blend_steps", 0),
+            chunk_mode=execution.get("chunk_mode", "blend"),
+            ensemble_decay=execution.get("ensemble_decay", 0.5),
             smoothing_alpha=execution.get("smoothing_alpha", 1.0),
             hand_udp=(str(raw["hand_udp"]["host"]), int(raw["hand_udp"]["port"])),
             ui=(str(raw["ui"]["host"]), int(raw["ui"]["port"])),
@@ -228,14 +236,24 @@ def check(cfg: RunnerConfig, allow_hand: bool, allow_arm: bool = False) -> list[
                         f"1..{cfg.manifest.pred_horizon}")
     if type(cfg.smoothing_alpha) not in (float, int) or not 0 < cfg.smoothing_alpha <= 1:
         problems.append("execution.smoothing_alpha: expected 0 < alpha <= 1")
+    if cfg.chunk_mode not in CHUNK_MODES:
+        problems.append(f"execution.chunk_mode: expected one of {CHUNK_MODES}")
+    if type(cfg.ensemble_decay) not in (float, int) or not 0 < cfg.ensemble_decay <= 1:
+        problems.append("execution.ensemble_decay: expected 0 < decay <= 1")
     for key in ("prefetch_steps", "blend_steps"):
         steps = getattr(cfg, key)
         if type(steps) is not int or not 0 <= steps < cfg.exec_horizon:
             problems.append(f"execution.{key}: expected an integer in 0..{cfg.exec_horizon - 1}")
     if not problems:
-        if cfg.blend_steps and not cfg.prefetch_steps:
+        if cfg.chunk_mode == "temporal":
+            if not cfg.prefetch_steps:
+                problems.append("temporal ensembling requires prefetch_steps > 0")
+            if cfg.exec_horizon + cfg.prefetch_steps >= cfg.manifest.pred_horizon:
+                problems.append("temporal ensembling needs overlap after exec_horizon + "
+                                "prefetch_steps within pred_horizon")
+        elif cfg.blend_steps and not cfg.prefetch_steps:
             problems.append("execution.blend_steps requires prefetch_steps > 0")
-        if cfg.exec_horizon + cfg.prefetch_steps + cfg.blend_steps > cfg.manifest.pred_horizon:
+        elif cfg.exec_horizon + cfg.prefetch_steps + cfg.blend_steps > cfg.manifest.pred_horizon:
             problems.append("exec_horizon + prefetch_steps + blend_steps exceeds pred_horizon")
     fitted = {place for name in cfg.boards for place in cfg.rig.streams[name]["places"].values()}
     problems += [f"tactile {place}: required by the manifest but not on a dataset.tactile board"
