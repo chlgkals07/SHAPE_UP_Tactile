@@ -209,6 +209,9 @@ tr.fault td { background: #fff4f4; }
 .empty { margin: 14px 0 4px; }
 .keys { font-size: 14px; display: flex; flex-wrap: wrap; gap: 8px 16px; padding: 0 4px; }
 .keys span { white-space: nowrap; } .keys kbd { margin-right: 5px; }
+.keys-pedal { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line-2); }
+.keys-pedal span { white-space: normal; }
+.keys-label { flex-basis: 100%; font-size: 13px; font-weight: 600; color: var(--ink-2); }
 
 /* sensors page */
 .sensor-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 16px; align-items: start; }

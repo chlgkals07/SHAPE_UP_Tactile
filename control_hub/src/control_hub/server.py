@@ -8,6 +8,7 @@ There is no login. Bind to 127.0.0.1 unless the lab network is trusted.
 
 from __future__ import annotations
 
+import asyncio
 import http.client
 import json
 import time
@@ -18,7 +19,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urljoin, urlsplit
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -26,6 +27,7 @@ from pydantic import BaseModel
 from control_hub.checks import CheckRunner
 from control_hub.command import build_command
 from control_hub.config import LOCAL, ConfigError, HubConfig, Process, Step, load_config
+from control_hub.foot_pedal import FootPedalService
 from control_hub.incidents import Incidents
 from control_hub.leapcheck import LEAP_JOINTS
 from control_hub.remote import RemoteWatcher
@@ -53,6 +55,16 @@ class RemoteStopBody(BaseModel):
 
 class InputBody(BaseModel):
     text: str = ""
+
+
+class PedalConfigBody(BaseModel):
+    paused: bool | None = None
+    save_and_return: bool | None = None
+
+
+class PedalSimulateBody(BaseModel):
+    pedal: str
+    gesture: str = "short"
 
 
 def _where(cfg: HubConfig, proc: Process) -> str:
@@ -187,16 +199,39 @@ def create_app(config_path: Path | str, tmux: Tmux | None = None,
     session = SessionLog(cfg.session_dir, cfg.keep_sessions)
     incidents = Incidents(session, supervisor.log_path)
     watcher = Watcher(cfg, supervisor, runner, session, incidents)
+    pedal = FootPedalService(cfg, supervisor)
+    pedal_clients: set[WebSocket] = set()
+    loop_holder: dict[str, asyncio.AbstractEventLoop] = {}
+
+    def on_pedal_event(event: dict[str, Any]) -> None:
+        loop = loop_holder.get("loop")
+        if loop is None or not pedal_clients:
+            return
+        payload = json.dumps({"type": "pedal_event", "event": event})
+
+        async def _send_all() -> None:
+            for ws in list(pedal_clients):
+                try:
+                    await asyncio.wait_for(ws.send_text(payload), 2.0)
+                except Exception:  # noqa: BLE001 - closed tab
+                    pedal_clients.discard(ws)
+
+        loop.call_soon_threadsafe(asyncio.create_task, _send_all())
+
+    pedal.add_listener(on_pedal_event)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
+        loop_holder["loop"] = asyncio.get_running_loop()
         if background:
             runner.start()
             watcher.start()
             remote.start()
+            pedal.start()
         try:
             yield
         finally:
+            pedal.stop()
             remote.stop()
             watcher.stop()
             runner.stop()  # the processes themselves belong to tmux and keep running
@@ -207,6 +242,7 @@ def create_app(config_path: Path | str, tmux: Tmux | None = None,
     app.state.runner = runner
     app.state.watcher = watcher
     app.state.incidents = incidents
+    app.state.pedal = pedal
 
     @app.middleware("http")
     async def same_origin_only(request: Request, call_next):
@@ -248,8 +284,41 @@ def create_app(config_path: Path | str, tmux: Tmux | None = None,
             "config_error": hub["config_error"],
             "processes": supervisor.status(),
             "checks": {cid: result.to_json() for cid, result in runner.results().items()},
+            "pedal": pedal.snapshot(),
             **watcher.snapshot(),  # devices, scan, session: at most one watcher step old
         }
+
+    @app.get("/api/pedal")
+    def api_pedal() -> dict[str, Any]:
+        return pedal.snapshot()
+
+    @app.post("/api/pedal/config")
+    def api_pedal_config(body: PedalConfigBody) -> dict[str, Any]:
+        pedal.set_runtime(paused=body.paused, save_and_return=body.save_and_return)
+        return pedal.snapshot()
+
+    @app.post("/api/pedal/simulate")
+    def api_pedal_simulate(body: PedalSimulateBody) -> dict[str, Any]:
+        if body.pedal not in ("left", "middle", "right"):
+            raise HTTPException(400, "pedal 은 left, middle, right 중 하나여야 합니다")
+        if body.gesture not in ("short", "long"):
+            raise HTTPException(400, "gesture 는 short 또는 long 이어야 합니다")
+        event = pedal.simulate(body.pedal, body.gesture)
+        return {"ok": event["ok"], "event": event, "pedal": pedal.snapshot()}
+
+    @app.websocket("/ws/pedal")
+    async def ws_pedal(websocket: WebSocket) -> None:
+        await websocket.accept()
+        pedal_clients.add(websocket)
+        try:
+            init_msg = json.dumps({"type": "pedal_state", "pedal": pedal.snapshot()})
+            await websocket.send_text(init_msg)
+            while True:
+                await websocket.receive_text()
+        except WebSocketDisconnect:
+            pass
+        finally:
+            pedal_clients.discard(websocket)
 
     @app.post("/api/process/{pid}/start")
     def api_start(pid: str, body: StartBody) -> dict[str, Any]:
@@ -307,6 +376,7 @@ def create_app(config_path: Path | str, tmux: Tmux | None = None,
         runner.reload(new)
         watcher.reload(new)
         remote.reload(new)
+        pedal.reload(new)
         return {"ok": True}
 
     def confined(read, *args):

@@ -1,0 +1,2 @@
+# PCsensor USB FootSwitch (3553:b001) — allow non-root evdev read/grab for Control Hub
+SUBSYSTEM=="input", KERNEL=="event*", ATTRS{idVendor}=="3553", ATTRS{idProduct}=="b001", MODE="0660", GROUP="plugdev", TAG+="uaccess"

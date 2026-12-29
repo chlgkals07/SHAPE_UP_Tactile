@@ -1129,16 +1129,132 @@ function recorderUrl(target) {
   if (["127.0.0.1", "localhost"].includes(url.hostname)) url.hostname = location.hostname;
   return url.href;
 }
+const PEDAL_STATUS_LABEL = {
+  connected: "연결됨", disconnected: "미연결", permission_denied: "권한 필요",
+  disabled: "꺼짐", error: "오류",
+};
+const PEDAL_TONES = {
+  return: [[523, 0.08], [659, 0.08], [784, 0.14]],
+  zero: [[740, 0.09], [880, 0.11]],
+  arm: [[620, 0.07], [620, 0.07]],
+  warn: [[392, 0.14], [330, 0.14]],
+  error: [[220, 0.16], [196, 0.2]],
+  hint: [[480, 0.07]],
+};
+let pedalOpen = false;
+let lastPedalSeq = null;
+let pedalAudio = null;
+function pedalBeep(tone) {
+  const seq = PEDAL_TONES[tone];
+  if (!seq) return;
+  try {
+    pedalAudio = pedalAudio || new (window.AudioContext || window.webkitAudioContext)();
+    let at = pedalAudio.currentTime;
+    for (const [hz, seconds] of seq) {
+      const osc = pedalAudio.createOscillator(), gain = pedalAudio.createGain();
+      osc.frequency.value = hz;
+      gain.gain.setValueAtTime(0.11, at);
+      gain.gain.exponentialRampToValueAtTime(0.001, at + seconds);
+      osc.connect(gain).connect(pedalAudio.destination);
+      osc.start(at); osc.stop(at + seconds);
+      at += seconds + 0.04;
+    }
+  } catch { /* no audio device */ }
+}
+function handlePedalEvent(ev, announce) {
+  if (!ev || typeof ev.seq !== "number") return;
+  if (lastPedalSeq === null) { lastPedalSeq = ev.seq; return; }  // ignore old event on first page load
+  if (ev.seq <= lastPedalSeq) return;
+  lastPedalSeq = ev.seq;
+  if (!announce) return;
+  if (ev.tone) pedalBeep(ev.tone);
+  if (ev.message) toast(`풋 페달 · ${ev.message}`, !ev.ok && ev.tone === "error");
+}
+function connectPedalSocket() {
+  try {
+    const proto = location.protocol === "https:" ? "wss" : "ws";
+    const ws = new WebSocket(`${proto}://${location.host}/ws/pedal`);
+    ws.onmessage = (event) => {
+      try {
+        const msg = JSON.parse(event.data);
+        if (msg.type === "pedal_state" && msg.pedal && msg.pedal.last_event) {
+          handlePedalEvent(msg.pedal.last_event, false);
+        } else if (msg.type === "pedal_event" && msg.event) {
+          handlePedalEvent(msg.event, true);
+          tick();
+        }
+      } catch { /* ignore */ }
+    };
+    ws.onclose = () => { setTimeout(connectPedalSocket, 2500); };
+  } catch { /* polling in tick() still receives pedal events */ }
+}
+
+function renderPedalChip() {
+  const p = S && S.pedal;
+  if (!p || !p.enabled) return "";
+  const dotCls = p.paused ? "starting" : p.status === "connected" ? "ok"
+    : ["permission_denied", "error"].includes(p.status) ? "bad" : "";
+  const stateTxt = p.paused ? "잠금" : (PEDAL_STATUS_LABEL[p.status] || p.status);
+  const modeTxt = p.save_and_return ? " · 원스톱" : "";
+  return `<li><button type="button" class="btn small pedal-toggle" data-action="pedal-toggle">
+    <span class="dot ${dotCls}"></span>풋 페달 <b>${esc(stateTxt)}</b>${esc(modeTxt)}</button></li>`;
+}
+function renderPedalBar() {
+  const box = $("pedal-bar");
+  const p = S && S.pedal;
+  if (!p || !p.enabled || (!pedalOpen && p.status !== "permission_denied")) {
+    box.hidden = true;
+    return;
+  }
+  box.hidden = false;
+  const held = new Set(p.held || []);
+  const t = p.timings || {};
+  const midShort = p.save_and_return ? "성공 저장 + pose_3 복귀" : "성공 저장";
+  const midLong = p.middle_long_action === "save_failure" ? "실패 저장" : "버리기 (녹화 중 중단·버리기)";
+  const rightAct = p.return_confirm === "double_tap"
+    ? `2회(${t.double_tap_window_s || 3}초 내) = 팔 pose_3 복귀`
+    : `길게 ${t.return_press_s || 1}초 = 팔 pose_3 복귀`;
+  const last = p.last_event ? `최근 동작: ${p.last_event.message}` : "최근 동작 없음";
+  const raw = p.last_raw_key ? `마지막 키: ${p.last_raw_key.name} (code=${p.last_raw_key.code})` : "";
+  setHTML(box, `
+    <div class="pedal-head">
+      <strong>3구 풋 페달</strong>
+      <span class="muted">${esc(p.detail || "")}</span>
+      <div class="right">
+        <label><input type="checkbox" id="pedal-one-stop" ${p.save_and_return ? "checked" : ""}> 성공 저장 후 바로 팔 복귀</label>
+        <button type="button" class="btn small ${p.paused ? "primary" : ""}" data-action="pedal-pause">${p.paused ? "잠금 해제" : "일시 잠금"}</button>
+        <button type="button" class="btn small" data-action="pedal-toggle">접기</button>
+      </div>
+    </div>
+    ${p.fix ? `<div class="pedal-fix">권한 설정 필요: ${esc(p.fix)}</div>` : ""}
+    <div class="pedal-grid">
+      <div class="pedal-slot ${held.has("left") ? "held" : ""}">
+        <div class="slot-top">좌 <kbd>${esc(p.keys?.left || "A")}</kbd></div>
+        <div class="slot-desc">대기 = 녹화 시작 · 녹화 중 = 정지</div>
+      </div>
+      <div class="pedal-slot ${held.has("middle") ? "held" : ""}">
+        <div class="slot-top">중 <kbd>${esc(p.keys?.middle || "B")}</kbd></div>
+        <div class="slot-desc">검토 짧게 = ${esc(midShort)} · 길게(${t.long_press_s || 0.9}초) = ${esc(midLong)} · 대기 길게(${t.zero_press_s || 1.2}초) = 촉각 영점</div>
+      </div>
+      <div class="pedal-slot ${held.has("right") ? "held" : ""}">
+        <div class="slot-top">우 <kbd>${esc(p.keys?.right || "C")}</kbd></div>
+        <div class="slot-desc">${esc(rightAct)} (녹화 중 차단)</div>
+      </div>
+    </div>
+    <div class="pedal-meta"><span>${esc(last)}</span>${raw ? `<span>${esc(raw)}</span>` : ""}</div>`);
+}
+
 function renderStrip(name, link) {  // what this page needs, each with its own button
   const pids = name === "rec" ? Object.values(D.processes).filter((p) => p.page === name).map((p) => p.id) : [];
   const devs = name === "rec" ? ["arm", "leap"].filter((id) => D.devices[id]) : [];
-  $(`${name}-strip`).hidden = !pids.length && !link;
+  const pedalChip = name === "rec" ? renderPedalChip() : "";
+  $(`${name}-strip`).hidden = !pids.length && !link && !pedalChip;
   setHTML($(`${name}-strip`), devs.map((id) => {
     const d = D.devices[id];
     const live = d.processes.filter((pid) => ALIVE.includes(stateOf(pid).state) && !/^rosbag/.test(pid));
     const st = live.length ? stateOf(live[0]) : null;
     return `<li><span class="dot ${devState(id).level === "bad" && live.length ? "bad" : st ? st.state : ""}"></span>${esc(d.title)} <b>${st ? LABEL[st.state] : "꺼짐"}</b>${live.length ? optionTags(live[0]) : ""}</li>`;
-  }).join("") + pids.map((pid) => {
+  }).join("") + pedalChip + pids.map((pid) => {
     const st = stateOf(pid);
     const [subClass, sub] = rowSub(pid, D.processes[pid], st);
     const noisy = st.state !== "off" && ["warn", "bad"].includes(subClass);
@@ -1147,6 +1263,7 @@ function renderStrip(name, link) {  // what this page needs, each with its own b
       ${pid === "arm_return_pose3" && st.state === "ready" ? '<span class="sub warn">leader 를 잡고 약 2° 움직이면 텔레옵이 다시 시작됩니다</span>' : ""}
       ${noisy ? `<span class="sub ${subClass}">${esc(sub)}</span>` : ""}</li>`;
   }).join("") + (link ? `<li class="right"><a href="${esc(link)}" target="_blank" rel="noopener">새 창으로 열기</a></li>` : ""));
+  if (name === "rec") renderPedalBar();
 }
 function renderFramePage(name) {
   const check = Object.values(D.checks).find((c) => c.link && c.kind === "http" && (c.page || "rec") === name);
@@ -1201,6 +1318,7 @@ async function tick() {
       knownLoad = state.loaded_at;
     }
     S = state;
+    if (S.pedal && S.pedal.last_event) handlePedalEvent(S.pedal.last_event, true);
     $("conn-dot").className = "dot ok";
     $("conn-text").textContent = "hub 연결됨";
     render();
@@ -1267,6 +1385,12 @@ document.addEventListener("click", (event) => {
   else if (action === "jump") showLog(`p:${id}`, target.dataset.run);
   else if (action === "file") { logsView.file = id; render(); }
   else if (action === "new-session") act(async () => { await api("/api/sessions/new", {}); logsView.sid = null; await loadLogs(true); });
+  else if (action === "pedal-toggle") { pedalOpen = !pedalOpen; renderPedalBar(); }
+  else if (action === "pedal-pause") act(async () => {
+    const next = !(S && S.pedal && S.pedal.paused);
+    await api("/api/pedal/config", { paused: next });
+    toast(next ? "풋 페달을 일시 잠갔습니다" : "풋 페달 잠금을 해제했습니다");
+  });
 });
 document.addEventListener("click", (event) => {
   const link = event.target.closest("a[data-page]");
@@ -1362,6 +1486,11 @@ document.addEventListener("change", (event) => {
     log.chosen = el.value; log.run = null; log.offset = 0;
     $("log").textContent = "";
     pollLog();
+  } else if (el.id === "pedal-one-stop") {
+    act(async () => {
+      await api("/api/pedal/config", { save_and_return: el.checked });
+      toast(el.checked ? "풋 페달 원스톱 모드 (성공 저장 + 팔 복귀)" : "풋 페달 역할 분리 모드");
+    });
   }
 });
 document.addEventListener("toggle", (event) => {
@@ -1399,6 +1528,7 @@ $("side-toggle").addEventListener("click", () => {
 const routeFromHash = () => { const [name, arg] = location.hash.slice(1).split("/"); setPage(name || "run", arg); };
 window.addEventListener("hashchange", routeFromHash);
 tick().then(routeFromHash);
+connectPedalSocket();
 setInterval(tick, 1000);
 setInterval(pollLog, 1000);
 setInterval(pollPanes, 1000);

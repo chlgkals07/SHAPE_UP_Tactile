@@ -924,6 +924,26 @@ known_usb:
   "8086:0b5b": "RealSense D405"
   "8086:0b3a": "RealSense D435i"
   "1915:83fd": "Manus 동글"
+  "3553:b001": "PCsensor 풋 페달 (3구)"
+
+# 3구 USB 풋 페달 (PCsensor FootSwitch, 3553:b001).
+# evdev EVIOCGRAB 으로 직접 읽어 브라우저 포커스 없이 동작하며, 다른 프로세스·창에 키가 새지 않는다.
+# 키보드 단축키(Space/S/F/D/M/Z/R)와 동시에 사용할 수 있다.
+pedal:
+  enabled: true
+  device: /dev/input/by-id/usb-PCsensor_FootSwitch-event-kbd
+  grab: true
+  keys:
+    left: a     # 대기=녹화 시작 / 녹화 중=정지 (검토 중엔 오작동 방지 무시)
+    middle: b   # 검토 짧게=성공 저장 / 길게(0.9s)=버리기 / 대기 길게(1.2s)=촉각 영점
+    right: c    # 대기·검토 길게(1.0s)=팔 시작 자세 복귀 (녹화 중 차단)
+  long_press_s: 0.9
+  zero_press_s: 1.2
+  return_press_s: 1.0
+  return_confirm: long_press       # long_press | double_tap
+  middle_long_action: discard      # discard | save_failure
+  save_and_return: false           # true 로 켜면 성공 저장 직후 팔 복귀까지 연속 실행
+  return_process: arm_return_pose3
 
 # 장치별 묶음. 홈 화면의 칸, 장치 페이지, 오류 위치가 이것으로 정해진다
 devices:
