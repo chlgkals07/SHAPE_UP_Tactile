@@ -11,9 +11,26 @@
 - 각 정책의 첫 관측, 모델 변환 입력, 로봇 상태, 특징 z, π0.5 제안 행동이 공통 BASE와 같은지 확인한다. 정책별로 달라져야 하는 실행 행동은 이 검사에서 제외한다. 마지막 BASE 반복에서는 모든 청크의 관측, 추론 결과, 실제 실행 명령, 종료 스텝과 성공 여부까지 대조한다. 이 검사는 관측 경계의 일치를 검사하며 전체 MuJoCo 내부 상태를 저장하지 않는다.
 - 불일치가 있으면 해당 시드와 처음 달라진 필드를 저장하고 평가를 중단한다. 중간 결과로 성공률을 집계하지 않는다. 재시작 시 새 디렉터리를 사용한다. 다른 프로세스의 부분 결과는 합치지 않는다.
 
-## 서버 실행
+## 2027-01-01 자동 재평가 예약
 
-서버 개인 디렉터리는 `/workspace/users/jiwoo/fold_glasses_paired_eval/`이다. 학습 로그 사본의 `code/` 디렉터리에서 라이브러리를 불러오고 원본 학습 파일과 결과는 수정하지 않는다. 학습 종료 시 자동 실행되지는 않는다.
+05시 40분(KST)에 GPU 서버의 별도 tmux 세션 `fold_paired_s0`에서 [queue.sh](queue.sh)를 시작했다. 대상은 `fold_synergy_s0_20261231_142205` 한 건이다. 노트북을 꺼도 서버에서 대기한다. 서버가 재부팅되면 자동 복구되지 않는다.
+
+- 30초마다 학습 종료를 확인한다. 네 조건의 `DONE`과 전체 `EXIT 0`을 확인한 후 평가 코드와 학습 소스의 해시, 설정, Last·Best 체크포인트 8개를 검사한다. 학습 실패나 검사 오류가 발생하면 이유를 기록하고 종료한다.
+- GPU 0의 여유 VRAM이 38GiB, 사용 가능한 RAM 추정치가 32GiB 이상일 때 워커 4개로 500에피소드를 한 번 실행한다. 메모리가 부족하면 60초마다 다시 확인한다. RAM 추정에는 서버의 메모리 한도와 회수 가능한 파일 캐시를 반영한다.
+- 상태는 `WAIT_TRAINING` → `CHECKING` → 필요시 `WAIT_RESOURCES` → `RUNNING` → `DONE` 순서로 바뀐다. 오류 시 `FAILED`와 종료 코드를 남긴다. 대기 프로세스는 `queue.pid`, 평가 프로세스는 `evaluation.pid`에 기록한다. 예약이 살아 있는 동안 수동 평가를 추가로 시작하지 않는다.
+- 정상 완료 시 `/workspace/users/jiwoo/dexjoco_rlt_runs/fold_glasses_paired_s0_20261231_142205/`에 `results.md`와 `summary.json`이 생성된다.
+
+```bash
+ssh gpu
+cd /workspace/users/jiwoo/fold_glasses_paired_eval/after_fold_synergy_s0_20261231_142205
+tmux ls
+cat status
+tail -n 30 queue.log
+```
+
+## 서버 수동 실행
+
+서버 개인 디렉터리는 `/workspace/users/jiwoo/fold_glasses_paired_eval/`이다. 학습 로그 사본의 `code/` 디렉터리에서 라이브러리를 불러오고 원본 학습 파일과 결과는 수정하지 않는다.
 
 1. [공용 서버 실행 규칙](../../../GEMINI.md)에 따라 계정과 사용 현황을 확인한다. GPU를 사용하지 않는 사전 검사는 다음과 같다.
 
