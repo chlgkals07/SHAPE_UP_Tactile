@@ -1,0 +1,66 @@
+# Fold Glasses 공통 π0.5 재평가
+
+[기존 실행의 재현성 점검](2027-01-01-reproducibility.md) · [평가 코드](reevaluate.py) · [실행기](run.sh) · [검사](test_reevaluate.py)
+
+## 비교 규칙
+
+- 네 조건의 학습 시드는 0, 장면 시드는 2000~2049, trial은 0이다. 12스텝마다 `scene_seed * 10000 + decision_idx`로 π0.5 추론 키를 지정한다.
+- 프로세스당 `FrozenPi05VLA`를 한 번만 생성한다. 모든 워커는 하나의 GPU 실행 스레드를 통해 같은 가중치와 추론 함수를 쓴다. actor는 같은 구조의 JIT 함수에 각 체크포인트의 가중치를 넘긴다.
+- 기본값은 워커 4개다. 장면을 번호순으로 고정 분할하고 한 장면을 담당하는 워커가 매번 그 시드로 리셋한다. 순서는 BASE → IID → Global → Proprio → Tactile → BASE 반복이다. 각 조건에서 Last, Best를 순서대로 평가한다. 기본 실행은 50장면 × 10회로 총 500에피소드다.
+- BASE에서는 actor를 완전히 건너뛴다. 평가 시 PaXini 패드는 장착하고 탐색 노이즈와 촉각 피처는 끈다. 학습 때의 촉각은 탐색 분포에만 쓰였고 actor의 상태 입력은 모두 23차원이다. 행동이 달라진 뒤에는 각 정책의 실제 관측을 다시 추론한다.
+- 각 정책의 첫 관측, 모델 변환 입력, 로봇 상태, 특징 z, π0.5 제안 행동이 공통 BASE와 같은지 확인한다. 정책별로 달라져야 하는 실행 행동은 이 검사에서 제외한다. 마지막 BASE 반복에서는 모든 청크의 관측, 추론 결과, 실제 실행 명령, 종료 스텝과 성공 여부까지 대조한다. 이 검사는 관측 경계의 일치를 검사하며 전체 MuJoCo 내부 상태를 저장하지 않는다.
+- 불일치가 있으면 해당 시드와 처음 달라진 필드를 저장하고 평가를 중단한다. 중간 결과로 성공률을 집계하지 않는다. 재시작 시 새 디렉터리를 사용한다. 다른 프로세스의 부분 결과는 합치지 않는다.
+
+## 서버 실행
+
+서버 개인 디렉터리는 `/workspace/users/jiwoo/fold_glasses_paired_eval/`이다. 학습 로그 사본의 `code/` 디렉터리에서 라이브러리를 불러오고 원본 학습 파일과 결과는 수정하지 않는다. 학습 종료 시 자동 실행되지는 않는다.
+
+1. [공용 서버 실행 규칙](../../../GEMINI.md)에 따라 계정과 사용 현황을 확인한다. GPU를 사용하지 않는 사전 검사는 다음과 같다.
+
+```bash
+ssh gpu
+whoami
+cat /workspace/README.md
+nvidia-smi
+tmux ls
+/workspace/miniforge3/bin/nvitop -1
+ls /workspace/users/jiwoo/dexjoco_rlt_runs
+cd /workspace/users/jiwoo/fold_glasses_paired_eval
+bash run.sh
+```
+
+`bash run.sh`는 CPU에서 파일을 확인한다. 학습 진행 중에는 완료된 조건만 확인한 뒤 대기 중인 모드를 출력하고 1로 종료한다. 완료 조건은 네 개의 `summary.json`과 프레임 예산, 학습 설정의 일치, actor 역직렬화, 파라미터 키·차원·dtype·유한성 검사를 통과해야 한다. 실행 전에는 학습 시퀀스 종료 코드 0도 확인한다.
+
+2. 온전한 50회 평가 하나는 기존 로그에서 약 749~785초였다. 10개 묶음에 단순 적용하면 약 2시간 5분~2시간 11분이다. 실제로는 초기 컴파일, 고정 워커별 부하 편차와 서버 부하를 고려해 약 2~3시간을 예상한다. 메모리는 기존 학습의 자원 계획인 VRAM 22~38GiB와 RAM 16~32GiB를 보수적인 참고치로 삼는다. 새 평가기의 실측치는 아직 없다. 공용 서버 일정 공유 후 전체 평가를 한 세션에서 실행한다.
+
+```bash
+cd /workspace/users/jiwoo/fold_glasses_paired_eval
+stamp=$(TZ=Asia/Seoul date +%Y%m%d_%H%M%S)
+tmux new-session -d -s "fold_paired_$stamp" -c "$PWD" \
+  "exec bash run.sh --run > paired_$stamp.log 2>&1"
+tail -f "paired_$stamp.log"
+```
+
+기본 실행은 세부 옵션 없이 네 조건의 Last와 Best를 모두 포함한다. 진단 실행이 필요할 때만 다음 옵션을 쓴다.
+
+| 옵션 | 범위 |
+|---|---|
+| `--kind base --episodes 3 --workers 1` | 원본만 2000~2002에서 두 번씩 평가한다. 독립 프로세스 간 차이를 확인할 때 동일 명령으로 두 번 실행하고 각 출력의 같은 시드 BASE 기록을 비교한다. |
+| `--kind last` 또는 `--kind best` | 선택한 체크포인트 종류만 네 조건에서 비교한다. |
+| `--episodes N` | 2000부터 연속 N장면을 사용한다. 1~50 범위다. |
+| `--workers N` | 워커를 1~4개로 지정한다. 워커 수가 달라진 결과는 진단용으로 구분한다. |
+
+## 결과 판독
+
+기본 결과 경로는 `/workspace/users/jiwoo/dexjoco_rlt_runs/fold_glasses_paired_<UTC시각>/`이다. 경로가 이미 존재하면 덮어쓰지 않는다.
+
+- `manifest.json`은 가중치 파일별 SHA-256, 학습 스텝, 기준 설정, 정규화, 평가 코드와 원본 소스 목록의 해시를 담는다. π0.5는 체크포인트 경로를 기록한다.
+- `<seed>_<policy>.json`은 청크별 SHA-256을 담는다. `base`와 `wrist`는 카메라 입력, `state`는 로봇 상태, `transformed`는 전처리 후 입력, `z`는 VLA 특징, `a_bar`는 π0.5 제안, `executed`는 적용 명령이다. `<seed>_mismatch.json`의 청크 번호는 0부터 시작한다.
+- `summary.json`과 `results.md`는 모든 대조 검사를 통과했을 때 작성한다. 주 결과는 네 Last의 공통 BASE 대비 차이와 Tactile의 Proprio 대비 차이다. Best는 보조 결과로 제시한다. 마지막 BASE 반복은 추가 독립 표본으로 세지 않는다.
+- 검증된 결과 문서를 이 디렉터리에 날짜별로 기록하고 [실험 목록](../README.md)을 갱신한다. 원시 체크포인트는 서버에 유지한다.
+
+## 구현 검증
+
+2027-01-01에 로컬 CPU 테스트 7개가 통과했다. 이 중 실제 MuJoCo 파이프 테스트는 대체 정책과 소형 actor로 장면 2000에서 13스텝을 실행해 마지막 부분 청크와 BASE 반복을 확인했다. 모의 실험은 단일 VLA 생성, 워커 고정, 8개 actor 적용, 입력 오류, 의도적인 첫 청크 및 후속 청크 불일치, 중단 시 집계 차단을 검사했다.
+
+서버 CPU에서는 6개가 통과했고 별도의 로컬 MuJoCo 테스트는 건너뛰었다. 완료된 IID·Global의 실제 Last·Best 네 개를 기존 시연 캐시의 같은 입력으로 계산해 서로 다른 유한한 `(1, 12, 22)` 출력을 확인했다. 로컬 테스트는 실제 π0.5의 GPU 추론을 검증하지 않는다.
