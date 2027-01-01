@@ -33,7 +33,7 @@ METHODS = ("affine", "ik", "ik_noblend", "contact", "dexpilot", "dexpilot_cal", 
            "cik_warm", "cik_cold", "cik_warm_lam", "ik_pulp", "ik_pulp_strong", "ik_offset", "ik_offset20", "learned",
            "ik_tactile", "ik_tactile_unbend", "ik_tactile_power", "ik_touch", "power_guide", "power_touch", "synergy", "synergy_touch", "primitives", "vector",
            "whirl", "thumb_aniso", "thumb_decoupled", "thumb_vframe", "thumb_hybrid",
-           "thumb_decoupled_fan", "thumb_hybrid_fan")
+           "thumb_decoupled_fan", "thumb_hybrid_fan", "geort", "geort_base")
 # Keyframe calibration poses -> robot target: the finger the thumb pinches (contact IK),
 # "dexpilot" (affine fingers + DexPilot's opposed thumb) or None (the affine command).
 KEYFRAMES = {"open": None, "fist": "dexpilot", "pinch_index": "index", "pinch_middle": "middle",
@@ -218,6 +218,14 @@ def make_retargeter(method: str, cfg, calibration, fist_pose, chain, hand_chain=
 
         weights = Path(os.environ.get("LEAP_LEARNED_WEIGHTS", USER_PC / "learned_out/residual.npz"))
         return LearnedMapRetargeter(cfg, calibration, fist_pose, hand_chain or chain, keyframes[0], weights)
+    if method in ("geort", "geort_base"):  # stateless hybrid base (+ residual trained on real glove data)
+        import os
+
+        from leap_teleop.retarget.geort_map import GeoRTMapRetargeter
+
+        weights = Path(os.environ.get("LEAP_GEORT_WEIGHTS", USER_PC / "learned_out/geort.npz"))
+        return GeoRTMapRetargeter(cfg, calibration, fist_pose, hand_chain or chain,
+                                  weights if method == "geort" else None)
     if method == "keyframe":
         from leap_teleop.retarget.keyframe import KeyframeRetargeter
 

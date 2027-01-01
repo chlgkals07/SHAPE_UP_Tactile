@@ -39,8 +39,8 @@ from leap_teleop.learned.geometry import SENSORS_JSON, TIP_PLACE, CollisionModel
 from leap_teleop.learned.model import build, export_npz
 
 LOSS_WEIGHTS = {"base": 1.0, "gap": 4.0, "area": 2.0, "face": 0.5, "cos": 40.0, "slide": 10.0, "col": 1.0, "palm": 10.0,
-                "flat": 1.0, "traj": 2.0, "dir": 2.0, "lip": 1e-4}
-PINCH_LOSSES = ("gap", "area", "face", "dir", "cos", "slide")
+                "flat": 1.0, "traj": 2.0, "dir": 2.0, "lip": 1e-4, "first": 0.0}
+PINCH_LOSSES = ("gap", "area", "face", "dir", "cos", "slide", "first")
 FINGER_JOINTS = {"index": slice(0, 4), "middle": slice(4, 8), "ring": slice(8, 12)}
 THUMB_LINKS = ("thumb_temp_base", "thumb_pip", "thumb_dip", "thumb_fingertip")
 FINGER_OF_LINK = {"mcp_joint": 0, "pip": 0, "dip": 0, "fingertip": 0, "mcp_joint_2": 1, "pip_2": 1,
@@ -230,7 +230,7 @@ def touch_terms(geo, q, q_open):
     torch = geo.torch
     qt = touch_pose(geo, q, q_open)
     pc = geo.poses(q)
-    out = {k: [] for k in ("cos_t", "cos_f", "off", "slide", "touched")}
+    out = {k: [] for k in ("cos_t", "cos_f", "off", "slide", "touched", "margin")}
     for k, f in enumerate(FINGERS):
         pk = geo.poses(qt[:, k])
         g, pt, pf, n = contact(geo, pk, f)
@@ -251,8 +251,10 @@ def touch_terms(geo, q, q_open):
         nn = -(rel * n).sum(-1)  # > 0: pressing in
         tan = (rel - (rel * n).sum(-1, keepdim=True) * n).norm(dim=-1)
         out["slide"].append(tan / torch.clamp(nn, min=1.0))
+        if LOSS_WEIGHTS["first"] > 0:  # housings vs domes where the domes first touch (not overlapping)
+            out["margin"].append(first_contact(geo, pk, pinch_terms(geo, qt[:, k])[0])[:, k])
         out["touched"].append((g < TOUCH_MM + 0.5).float())
-    return {k: torch.stack(v, 1) for k, v in out.items()}
+    return {k: torch.stack(v, 1) for k, v in out.items() if v}
 
 
 TOUCH_N = 512  # pinch samples per batch that get the touch-pose terms
@@ -277,8 +279,9 @@ def touch_pose(geo, q_deg, q_open, iters: int = 14):
         hi = torch.ones_like(g1)
         for _ in range(iters):
             mid = 0.5 * (lo + hi)
-            g = torch.stack([pinch_terms(geo, q_open + mid[:, k:k + 1] * d)[0][:, k]
-                             for k in range(g1.shape[1])], 1)
+            b, n = g1.shape  # one FK for the three fingers' poses, then each finger's own gap
+            g = pinch_terms(geo, (q_open + mid[..., None] * d[:, None]).reshape(b * n, 16))[0]
+            g = g.reshape(b, n, n).diagonal(dim1=1, dim2=2)
             far = g > TOUCH_MM
             lo = torch.where(far, mid, lo)
             hi = torch.where(far, hi, mid)
@@ -286,7 +289,8 @@ def touch_pose(geo, q_deg, q_open, iters: int = 14):
     return q_open + t[..., None] * (q_deg[:, None] - q_open)
 
 
-def losses(net, geo, batch, traj, scale: float, col_n: int):
+def losses(net, geo, batch, traj, scale: float, col_n: int, target=None):
+    """``target``: operator gap (mm) -> robot sensor gap; default max(gap, 0) - PRESS_MM."""
     torch = geo.torch
     relu = torch.nn.functional.relu
     phi, base, gap, w = batch
@@ -301,8 +305,11 @@ def losses(net, geo, batch, traj, scale: float, col_n: int):
     L["base"] = (jw * (res / 10.0) ** 2).sum(1).mean()
     dist, off, ang, poses = pinch_terms(geo, q)
     wsum = w.sum().clamp(min=1.0)
-    err = dist - (relu(gap) - PRESS_MM)  # > 0: short of the target (no contact) - the worse side
-    L["gap"] = (w * ((relu(err) / GAP_FAR_MM) ** 2 + (relu(-err) / GAP_SCALE_MM) ** 2)).sum() / wsum
+    err = dist - (relu(gap) - PRESS_MM if target is None else target(gap))  # > 0: short of the target (no contact) - the worse side
+    miss = (relu(err) / GAP_FAR_MM) ** 2 + (relu(-err) / GAP_SCALE_MM) ** 2
+    if target is not None:  # made-up hands can be out of reach: linear far away, so they cannot dominate
+        miss = 2.0 * (torch.sqrt(1.0 + miss) - 1.0)
+    L["gap"] = (w * miss).sum() / wsum
     sel = torch.nonzero(w.max(1).values > 0.05)[:, 0][:TOUCH_N]
     if len(sel):
         tt = touch_terms(geo, q[sel], geo.q_open)
@@ -311,6 +318,8 @@ def losses(net, geo, batch, traj, scale: float, col_n: int):
         L["area"] = (ws * (relu(tt["off"] - TAXEL_MM) / 5.0) ** 2).sum() / wss
         L["cos"] = (ws * (relu(COS_MIN - tt["cos_t"]) ** 2 + relu(COS_MIN - tt["cos_f"]) ** 2)).sum() / wss
         L["slide"] = (ws * relu(tt["slide"] - SLIDE_MAX) ** 2).sum() / wss
+        if "margin" in tt:
+            L["first"] = (ws * relu(1.0 - tt["margin"]).clamp(max=6.0) ** 2).sum() / wss
     else:
         L["area"] = L["cos"] = L["slide"] = q.sum() * 0
     L["face"] = (w * relu(ang - np.radians(FACE_TOL_DEG)) ** 2).sum() / wsum

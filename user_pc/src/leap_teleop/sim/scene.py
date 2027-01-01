@@ -122,13 +122,15 @@ def build_scene(gravity: bool = False, fetch: bool = True, hand: str = "dex", ex
     return model, info
 
 
-def use_real_motors(model, info: "SceneInfo") -> None:
-    """Replace the bench gains with the ones measured on our hand, in place."""
+def use_real_motors(model, info: "SceneInfo", current_ma: float = 350.0) -> None:
+    """Replace the bench gains with the ones measured on our hand, in place. ``current_ma``: the
+    motors' current limit (measured at 350; other values scale the torque limit)."""
+    effort = REAL_EFFORT * current_ma / 350.0
     for j, act in enumerate(info.leap_act):
         kp = REAL_KP * (REAL_SIDE_SCALE if j in SIDE_JOINTS else 1.0)
         model.actuator_gainprm[act, 0] = kp
         model.actuator_biasprm[act, 1:3] = -kp, 0.0
-        model.actuator_forcerange[act] = -REAL_EFFORT, REAL_EFFORT
+        model.actuator_forcerange[act] = -effort, effort
         dof = model.joint(str(j)).dofadr[0]
         model.dof_armature[dof], model.dof_damping[dof] = REAL_ARMATURE, REAL_DAMPING
 
