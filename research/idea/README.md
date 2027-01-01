@@ -80,11 +80,13 @@ flowchart TD
 
 손의 정규화된 탐색 노이즈는 다음 분포에서 뽑는다.
 
-$$
-C_* = \operatorname{diag}(d) + W\operatorname{diag}(p_\theta(q,T))W^\top,
-\qquad C = \frac{16C_*}{\operatorname{tr}(C_*)},
-\qquad \epsilon_{hand}\sim\mathcal N(0,0.005^2 C).
-$$
+```math
+\begin{aligned}
+\widetilde C &= \mathrm{diag}(d) + W\,\mathrm{diag}(p_\theta(q,T))W^\top \\
+C &= \frac{16\widetilde C}{\mathrm{tr}(\widetilde C)} \\
+\epsilon_{\mathrm{hand}} &\sim \mathcal{N}(0,0.005^2 C)
+\end{aligned}
+```
 
 - $W$는 시연에서 구한 $16\times8$ 고정 기저다. $d$는 개별 관절의 독립 분산, $p_\theta$는 협응 방향 8개의 분산이다. $q$는 로봇 상태, $T$는 촉각이다.
 - 초기 분산은 독립 성분과 시너지 성분에 절반씩 배분한다. 매번 공분산의 대각합을 맞춰 클립 전 기대 제곱 크기를 통제한다. 실제 관절 변위나 접촉력까지 같다는 뜻은 아니다.

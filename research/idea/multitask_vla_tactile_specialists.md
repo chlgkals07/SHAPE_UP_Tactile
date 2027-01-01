@@ -116,7 +116,7 @@ Fold Glasses의 last는 기존 성공 31건 중 15건을 잃었다. Pinch Tongs�
 
 - `openpi-RLT/rlt_online_rl/src/rlt_online_rl/rrl_ac/`의 `pi05_vla.py`는 이미지 토큰을 평균해 2,048차원 특징을 만들고, `networks.py`는 기준 청크에 0으로 초기화한 bounded residual을 더한다. `learner.py`는 6개 Q, 분포형 V, 보수적 Q 손실, 적응형 잔차 규제를 유지한다. 기존 actor 손실에 수집 노이즈의 분산을 학습할 경로가 없어 별도 학습기를 둔다.
 - Fold Glasses의 물리 제어 간격은 0.02초(50Hz), $H=12$다. 설정 파일의 30Hz와 물리 시간의 차이는 [구현 점검](../experiments/fold_glasses/2027-01-01-rrl-ac-audit.md)에 기록했다. 정규화된 행동의 `0:6`은 말단 위치·회전벡터, `6:22`는 Allegro 목표각이다. 팔에는 기존 독립 노이즈를 유지한다. 손 노이즈는 청크 시작 시 한 번 뽑아 최대 12틱 동안 유지한다. 촉각에 따른 새 결정은 시뮬레이션 시간 0.24초마다 가능하다. 이 주기로 빠른 미끄러짐 반사를 주장할 수 없다.
-- `sim_worker.py`와 `run_dexjoco_online_rl_driver.py`가 검지·중지·약지·엄지의 tip/medial 8모듈 × 3축 힘을 $\operatorname{sign}(F)\log(1+|F|)$로 변환한다. 탐색기에는 현재 24D와 정규화된 로봇 상태 23D가 들어간다. 무촉각 조건은 24칸을 0으로 둔다. 센서 미연결, 차원 오류, NaN은 오류 처리한다.
+- `sim_worker.py`와 `run_dexjoco_online_rl_driver.py`가 검지·중지·약지·엄지의 tip/medial 8모듈 × 3축 힘을 $\mathrm{sign}(F)\log(1+|F|)$로 변환한다. 탐색기에는 현재 24D와 정규화된 로봇 상태 23D가 들어간다. 무촉각 조건은 24칸을 0으로 둔다. 센서 미연결, 차원 오류, NaN은 오류 처리한다.
 - 기존 `--use-tactile`은 actor와 critic 입력을 47D로 바꾸며 기본 23D 시연 캐시를 해제한다. 이번 모드는 이 플래그 없이 센서를 연결한다. VLA 입력 변환에서 촉각 키를 제거하고 actor·critic·리플레이는 23D를 유지한다. 평가에서는 촉각에 따른 탐색을 호출하지 않는다.
 - `pipeline.py`에서 **실제 청크 결정**만 탐색 샘플로 보존한다. 예컨대 길이 25인 에피소드에서는 0·12·24에서 세 번 뽑는다. `replay.py`는 별도로 0·4·8·12·16·20·24에서 겹치는 학습 창을 만든다. 짧은 마지막 청크의 보상을 한 번만 탐색기에 전달한다.
 
@@ -131,40 +131,49 @@ Fold Glasses의 last는 기존 성공 31건 중 15건을 잃었다. Pinch Tongs�
 
 이 수치는 절대 자세의 분산을 나타낸다. 성공적인 **보정**도 8축으로 설명되는지는 별도 문제다. 말미의 소규모 차분 분석과 정의가 다르다.
 
-$$
-C_*=\operatorname{diag}(d)+W_t\operatorname{diag}(p_t)W_t^\top,\qquad
-C_t=16C_*/\operatorname{tr}(C_*),\qquad
-u_t\sim\mathcal N(0,C_t).
-$$
+```math
+\begin{aligned}
+\widetilde C_t &= \mathrm{diag}(d) + W_t\,\mathrm{diag}(p_t)W_t^\top \\
+C_t &= \frac{16\widetilde C_t}{\mathrm{tr}(\widetilde C_t)} \\
+u_t &\sim \mathcal{N}(0,C_t)
+\end{aligned}
+```
 
-$$
-A^{exec}_{t:t+H-1}=\operatorname{clip}\left(A^\mu+M\odot s[\epsilon_{arm},u_t],-b,b\right).
-$$
+```math
+A^{\mathrm{exec}}_{t:t+H-1}
+= \mathrm{clip}\left(A^\mu + M\odot s[\epsilon_{\mathrm{arm}},u_t],-b,b\right).
+```
 
 행동식에서 같은 22축 노이즈를 시간축으로 복제한다. $s=0.005$이고 $b$는 Fold Glasses 4.0, Pinch Tongs 5.5다. 전체 평균 행동은 기존 RRL-AC가 잔차 한도 $c=0.3$과 clip을 적용한 결과다. 추가 노이즈 후에도 설정된 action mask와 행동 한도를 지킨다. Gaussian의 우도는 마스크와 clip을 적용하기 전의 $u_t$로 계산한다.
 
 1. **초기화**는 $d_i=0.5$, $p_i=8\lambda_i/\sum_{j=1}^k\lambda_j$다. 독립 성분과 시너지 성분이 초기 분산을 절반씩 쓴다. 양의 독립 성분 덕분에 16축 전체를 계속 탐색한다.
 2. **분산 조절**은 각 초기값에 $\exp(2\tanh l_i)$를 곱한다. 관절별 독립 성분의 로짓은 전역 파라미터다. 조건부 모델은 47→64 tanh 은닉층과 0으로 초기화한 출력층으로 시너지 로짓을 예측한다. 정규화 후 두 성분의 상대 배분이 달라진다.
-3. **동적 기저**는 $W_t=\operatorname{colnorm}(W_0+0.25\tanh D_\phi(q_t,T_t)/\sqrt{16})$다. 열별 변화량을 제한하고 각 열을 단위 길이로 정규화한다. 직교성은 강제하지 않는다. 열이 서로 가까워질 수 있어 최종 공분산도 함께 본다.
-4. **공정한 비교**를 위해 모든 조건의 정규화 손 노이즈는 마스크·clip 전 $\mathbb E\|s u_t\|^2=16s^2$이다. 실제 표본 RMS, 관절별 물리 변위, 접촉력은 다를 수 있다. 로그에서 RMS와 clip 비율을 확인하고 후속 분석에서는 관절별 역정규화 스케일도 반영한다.
+3. **동적 기저**는 $W_t=\mathrm{colnorm}(W_0+0.25\tanh D_\phi(q_t,T_t)/\sqrt{16})$다. 열별 변화량을 제한하고 각 열을 단위 길이로 정규화한다. 직교성은 강제하지 않는다. 열이 서로 가까워질 수 있어 최종 공분산도 함께 본다.
+4. **공정한 비교**를 위해 모든 조건의 정규화 손 노이즈는 마스크·clip 전 $\mathbb{E}\lVert s u_t\rVert^2=16s^2$이다. 실제 표본 RMS, 관절별 물리 변위, 접촉력은 다를 수 있다. 로그에서 RMS와 clip 비율을 확인하고 후속 분석에서는 관절별 역정규화 스케일도 반영한다.
 
 ### 3.3 촉각에 따라 분산을 학습하는 방법
 
 `exploration.py`의 `HandExplorer`는 완료된 온라인 에피소드마다 분포 파라미터만 최대 한 번 갱신한다. 각 결정에서 16D Gaussian의 Cholesky 인자로 샘플링하고 같은 분포에서 로그 우도를 계산한다. 성공 시 1, 나머지 0인 원래 보상으로 이전 결정을 평가한다.
 
-$$
-G_t=\sum_{j=t}^{L-1}\gamma^{j-t}r_j,\quad
-A_t=\gamma^t(G_t-b_{old}),\quad
-r^\theta_t=\frac{p_\theta(u_t\mid q_t,T_t)}{p_{collect}(u_t\mid q_t,T_t)}.
-$$
+```math
+\begin{aligned}
+G_t &= \sum_{j=t}^{L-1}\gamma^{j-t}r_j \\
+A_t &= \gamma^t(G_t-b_{\mathrm{old}}) \\
+\rho_t &= \frac{p_\theta(u_t\mid q_t,T_t)}{p_{\mathrm{collect}}(u_t\mid q_t,T_t)}
+\end{aligned}
+```
 
-$$
-\mathcal L_{exp}=\frac1{N_{max}}\sum_{t\in\mathcal D}
-\big[-\min(r^\theta_t A_t,\operatorname{clip}(r^\theta_t,0.8,1.2)A_t)
-+0.01\,D_{KL}(\mathcal N(0,C_t)\|\mathcal N(0,C_0))\big].
-$$
+현재 탐색 분포와 수집 당시 분포의 우도비 $\rho_t$로 이득 항 $g_t$를 계산한다. $K_t$는 현재 분포가 초기 공분산 $C_0$을 갖는 분포에서 얼마나 벗어났는지 나타낸다.
 
-$\mathcal D$는 실제 결정 시점, $N_{max}=\lceil L_{max}/H\rceil$이다. $\gamma=0.998$은 환경 틱 기준이다. 이전 에피소드들의 결정별 평균 return을 EMA(0.05)로 갱신해 기준값으로 쓴다. Adam 학습률은 0.001이고 gradient norm을 1로 제한한다. 초기 기준값이 0이라 최초 성공까지는 분포를 그대로 둔다. 성공이 전혀 없으면 촉각 조건화도 학습되지 않는다.
+```math
+\begin{aligned}
+g_t &= \min\left(\rho_t A_t,\mathrm{clip}(\rho_t,0.8,1.2)A_t\right) \\
+K_t &= D_{\mathrm{KL}}\left(\mathcal{N}(0,C_t)\,\Vert\,\mathcal{N}(0,C_0)\right) \\
+\mathcal{L}_{\mathrm{exp}} &= \frac{1}{N_{\max}}\sum_{t\in\mathcal{D}}\left(-g_t+0.01 K_t\right)
+\end{aligned}
+```
+
+$\mathcal D$는 실제 결정 시점, $N_{\max}=\lceil L_{\max}/H\rceil$이다. $\gamma=0.998$은 환경 틱 기준이다. 이전 에피소드들의 결정별 평균 return을 EMA(0.05)로 갱신해 기준값으로 쓴다. Adam 학습률은 0.001이고 gradient norm을 1로 제한한다. 초기 기준값이 0이라 최초 성공까지는 분포를 그대로 둔다. 성공이 전혀 없으면 촉각 조건화도 학습되지 않는다.
 
 동기식에서는 업데이트 전 우도비가 1이고 그 미분이 score-function gradient를 준다. 비동기식은 에피소드별 분포 스냅샷을 보존하고 오래된 표본의 결정별 우도비를 제한한다. 잔차 actor 변화와 전체 궤적 분포 차이는 보정하지 못하므로 주 실험은 동기식으로 한다. 이 목적은 수집 중의 기대 보상에 맞춰 분산을 바꾼다. 미래의 학습 속도를 직접 최적화하는 효과까지 보장하지 않는다.
 
@@ -218,12 +227,15 @@ P 이외에는 후속 제안이며 예약하지 않았다. 1k는 1,000개의 환
 
 **① 같은 예산에서의 평균 성능.** 학습 시드 $s$, 조건 $m$, 예산 $b$의 무탐색 평가 성공률을 $S_{m,s}(b)$로 둔다. 평가한 예산점 사이를 선형 보간한다. $B=100{,}000$으로 고정한 주 지표는 다음과 같다.
 
-$$
-\mathrm{AUC}_{m,s}(B)=\frac{1}{B}\sum_{j=1}^{J}
-(b_j-b_{j-1})\,\frac{S_{m,s}(b_j)+S_{m,s}(b_{j-1})}{2}.
-$$
+```math
+\begin{aligned}
+\mathrm{AUC}_{m,s}(B) &= \frac{1}{B}\sum_{j=1}^{J}
+(b_j-b_{j-1})\,\frac{S_{m,s}(b_j)+S_{m,s}(b_{j-1})}{2} \\
+\Delta_s &= \mathrm{AUC}_{E,s}(B)-\mathrm{AUC}_{D,s}(B)
+\end{aligned}
+```
 
-AUC는 예산에 따른 성공률 곡선 아래 면적을 예산으로 나눈 값이다. 주 비교는 시드별 $\mathrm{AUC}_{E,s}-\mathrm{AUC}_{D,s}$의 평균이다. 0.05 차이는 동일한 예산 범위에서 평균 성공률이 5%p 높다는 뜻이다. 표본을 5% 절약했다는 의미는 없다. E−C, E−A, E−BASE와 100k 시점의 성공률을 함께 보고한다.
+AUC는 예산에 따른 성공률 곡선 아래 면적을 예산으로 나눈 값이다. 주 비교는 시드별 Tactile(E)과 Proprio(D)의 AUC 차이 $\Delta_s$의 평균이다. 0.05 차이는 동일한 예산 범위에서 평균 성공률이 5%p 높다는 뜻이다. 표본을 5% 절약했다는 의미는 없다. E−C, E−A, E−BASE와 100k 시점의 성공률을 함께 보고한다.
 
 **② 같은 성능까지 필요한 전이.** Fold Glasses의 사전 목표는 성공률 65%로 제안한다. 시드 0의 BASE 58%를 고려한 수치이므로 P에 소급 적용하지 않는다. M·L 시작 전에 고정한다. Pinch Tongs는 별도 예비 BASE에 10%p를 더해 사전 고정한다. BASE가 이미 목표를 넘는 시드도 제외하지 않고 별도 표시한다.
 
