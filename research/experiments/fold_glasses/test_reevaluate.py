@@ -85,19 +85,20 @@ def weights(value=0.0):
     return params
 
 
-def test_complete_protocol(tmp_path):
+@pytest.mark.parametrize("seed", [0, 1, 2])
+def test_complete_protocol(tmp_path, seed):
     for i, mode in enumerate(ev.MODES):
-        run = tmp_path / f"rrl_ac_fold_glasses_explore_{mode}_k8_f100000_s0"
+        run = tmp_path / f"rrl_ac_fold_glasses_explore_{mode}_k8_f100000_s{seed}"
         run.mkdir()
         save_rrl_ac_config_yaml(
-            replace(CFG, rl=replace(CFG.rl, exploration_mode=mode)), run / "config.yaml"
+            replace(CFG, seed=seed, rl=replace(CFG.rl, exploration_mode=mode)), run / "config.yaml"
         )
         ev.save(run / "action_norm_stats.json", NORM)
         ev.save(
             run / "summary.json",
             {
                 "task_name": "fold_glasses",
-                "seed": 0,
+                "seed": seed,
                 "exploration_mode": mode,
                 "online_frames": 100000,
                 "best_val_step": 100,
@@ -108,7 +109,7 @@ def test_complete_protocol(tmp_path):
             (run / f"{kind}_actor.msgpack").write_bytes(
                 serialization.to_bytes(weights(float(i == 3)))
             )
-    cfg, norm, params, _ = ev.load_runs(tmp_path, ("last", "best"))
+    cfg, norm, params, _ = ev.load_runs(tmp_path, ("last", "best"), train_seed=seed)
     models = []
 
     def factory(**kwargs):
@@ -125,6 +126,8 @@ def test_complete_protocol(tmp_path):
         model_factory=factory,
         env_factory=lambda _: nullcontext(Sim()),
     )
+    assert result["train_seed"] == seed
+    assert f"학습 시드 {seed}에서" in (tmp_path / "results.md").read_text()
     assert len(models) == 1 and result["base_repeat_exact"] == 3
     assert len(result["vs_base"]) == 8
     assert (
@@ -146,7 +149,11 @@ def test_complete_protocol(tmp_path):
             ]
     ev.save(run / "action_norm_stats.json", {**NORM, "high": [2] * 22})
     with pytest.raises(ValueError, match="Incompatible"):
-        ev.load_runs(tmp_path, ("last",))
+        ev.load_runs(tmp_path, ("last",), train_seed=seed)
+    summary = json.loads((run / "summary.json").read_text())
+    ev.save(run / "summary.json", {**summary, "seed": seed + 1})
+    with pytest.raises(ValueError, match="Wrong run identity"):
+        ev.load_runs(tmp_path, ("last",), train_seed=seed)
 
 
 @pytest.mark.parametrize(

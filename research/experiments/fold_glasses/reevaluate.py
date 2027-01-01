@@ -56,11 +56,11 @@ def restore_actor(blob, template):
     return serialization.from_state_dict(template, raw)
 
 
-def load_runs(root, kinds, modes=MODES):
+def load_runs(root, kinds, modes=MODES, *, train_seed=0):
     params, manifest, pending = {}, {}, []
     reference = None
     for mode in modes:
-        path = root / f"rrl_ac_fold_glasses_explore_{mode}_k8_f100000_s0"
+        path = root / f"rrl_ac_fold_glasses_explore_{mode}_k8_f100000_s{train_seed}"
         if not (path / "summary.json").is_file():
             pending.append(mode)
             continue
@@ -73,7 +73,7 @@ def load_runs(root, kinds, modes=MODES):
         ):
             if (data["task_name"], data["seed"], data["exploration_mode"]) != (
                 "fold_glasses",
-                0,
+                train_seed,
                 mode,
             ):
                 raise ValueError(f"Wrong run identity: {path}")
@@ -232,7 +232,7 @@ def write_report(output, result):
         "# Fold Glasses 동일 π0.5 재평가",
         "",
         (
-            f"학습 시드 0에서 테스트 시드 {min(result['seeds'])}~{max(result['seeds'])}를 사용했다. "
+            f"학습 시드 {result['train_seed']}에서 테스트 시드 {min(result['seeds'])}~{max(result['seeds'])}를 사용했다. "
             f"원본 반복 검사 {result['base_repeat_exact']}/{n}개가 일치했다."
         ),
         "",
@@ -357,6 +357,7 @@ def evaluate(
                         rows[ref], rows[tactile]
                     )
     result = {
+        "train_seed": cfg.seed,
         "seeds": seeds,
         "base_repeat_exact": len(seeds),
         "successes": {
@@ -372,6 +373,7 @@ def evaluate(
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("--train-seed", type=int, choices=(0, 1, 2), default=0)
     parser.add_argument("--runs", type=Path, default=ROOT)
     parser.add_argument(
         "--kind", choices=("last", "best", "both", "base"), default="both"
@@ -399,7 +401,7 @@ def main():
     if args.kind == "base":
         kinds = ()
     try:
-        cfg, norm, params, manifest = load_runs(args.runs, kinds)
+        cfg, norm, params, manifest = load_runs(args.runs, kinds, train_seed=args.train_seed)
     except FileNotFoundError as exc:
         parser.exit(1, f"{exc}\n")
     seeds = list(range(cfg.test_seed_start, cfg.test_seed_start + args.episodes))
@@ -407,7 +409,7 @@ def main():
         print(f"Ready: {list(params)}, seeds {seeds[0]}..{seeds[-1]}. No model loaded.")
         return
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
-    output = args.output or args.runs / f"fold_glasses_paired_{stamp}"
+    output = args.output or args.runs / f"fold_glasses_paired_s{cfg.seed}_{stamp}"
     output.mkdir(parents=True, exist_ok=False)
     print(output, flush=True)
     save(
