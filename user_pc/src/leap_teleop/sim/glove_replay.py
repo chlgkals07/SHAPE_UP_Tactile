@@ -48,6 +48,7 @@ from leap_teleop.kinematics import LEAP_URDF, load_chain
 from leap_teleop.sim.glove_recording import (FINGERS, FLEX, GATE_MM, GloveRecording, Operator,
                                              find_recordings, load_recording, operator_from,
                                              quality, tip_distances)
+from leap_teleop.sim.scene import use_real_motors
 from leap_teleop.sim.session import DIGIT_BODIES, RETARGET_HZ, USER_PC, TeleopSession, method_spec
 from leap_teleop.types import Reading
 
@@ -68,11 +69,14 @@ class ReplaySession(TeleopSession):
     """TeleopSession with a recording in place of the fake hand (scene, gains and taxels as is)."""
 
     def __init__(self, rec: GloveRecording, operator: Operator, method: str,
-                 config: Path | None = None, slew_dps: float | None = SLEW_DEG_S, extra=None) -> None:
+                 config: Path | None = None, slew_dps: float | None = SLEW_DEG_S, extra=None,
+                 from_open: bool = False, real_ma: float | None = None) -> None:
         self.rec, self.operator, self.slew_dps = rec, operator, slew_dps
         self._sample = 0
         super().__init__(method, hand="v7", config=config, extra=extra)
-        if method == "learned":  # its features are normalised by the operator's calibration
+        if real_ma is not None:
+            use_real_motors(self.model, self.info, real_ma)
+        if method in ("learned", "geort"):  # its features are normalised by the operator's calibration
             from leap_teleop.learned.features import FeatureCalibration
 
             cal = operator.calibration
@@ -80,11 +84,19 @@ class ReplaySession(TeleopSession):
                 cal.open_angles, cal.closed_angles,
                 np.array([operator.contact_mm[f] for f in FINGERS]), self.cfg.flip_normal)
         self.solve_ms = 0.0
-        self.sent = self._target(0.0)
+        first = self._target(0.0)
+        # from_open: a take that starts in a pinch would otherwise start with the parts overlapping
+        self.sent = np.zeros(16) if from_open else first
         self.data.qpos[self.info.leap_qadr] = np.radians(self.sent + self.cfg.urdf_offset_deg)
         self._apply()
         for _ in range(int(SETTLE_S / self.model.opt.timestep)):
             self.mj.mj_step(self.model, self.data)
+        while from_open and np.any(self.sent != first):
+            step = SLEW_DEG_S / RETARGET_HZ
+            self.sent = np.clip(first, self.sent - step, self.sent + step)
+            self._apply()
+            for _ in range(round(1.0 / RETARGET_HZ / self.model.opt.timestep)):
+                self.mj.mj_step(self.model, self.data)
 
     def _calibrate(self):
         return self.operator.calibration
@@ -143,8 +155,9 @@ class Trace:
 
 
 def simulate(rec: GloveRecording, operator: Operator, method: str, config: Path | None = None,
-             slew_dps: float | None = SLEW_DEG_S) -> Trace:
-    s = ReplaySession(rec, operator, method, config, slew_dps)
+             slew_dps: float | None = SLEW_DEG_S, from_open: bool = False,
+             real_ma: float | None = None) -> Trace:
+    s = ReplaySession(rec, operator, method, config, slew_dps, from_open=from_open, real_ma=real_ma)
     m, d = s.model, s.data
     tips = [f"{x}_tip" for x in ("thumb", *FINGERS)]
     geoms = [m.geom(f"{p}_sensor").id for p in tips]
@@ -317,8 +330,8 @@ def summary(results: list[dict], operator: Operator, notes: Sequence[str]) -> st
 
 # ---- batch ---------------------------------------------------------------------------------------
 def _job(args):
-    rec, operator, method, config, slew = args
-    trace = simulate(rec, operator, method, config, slew)
+    rec, operator, method, config, slew, from_open, real_ma = args
+    trace = simulate(rec, operator, method, config, slew, from_open, real_ma)
     from leap_teleop.sim.scene import HANDS
 
     cfg = load_manus_leap(config or USER_PC / "config/manus_leap.yaml")
@@ -345,6 +358,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     p.add_argument("--config", type=Path, default=None, help="default config/manus_leap.yaml")
     p.add_argument("--side", default="Right")
     p.add_argument("--no-slew", action="store_true", help="without the hand driver's 120 deg/s limit")
+    p.add_argument("--from-open", action="store_true", help="close from the open hand to the first sample "
+                   "before the clock starts (default: start there, even if the parts overlap)")
+    p.add_argument("--real-motors", type=float, metavar="MA", help="motor gains measured on our hand (kp 600) "
+                   "with this current limit, e.g. 550 (default: the bench gains, about 4x stiffer)")
     p.add_argument("--no-video", action="store_true")
     p.add_argument("--span", nargs=2, type=float, metavar=("START", "END"), help="seconds to put in the video")
     p.add_argument("--workers", type=int, default=min(12, max(1, (os.cpu_count() or 2) // 2)))
@@ -380,7 +397,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     notes += [f"- WARNING: {w}" for w in operator.warnings()]
 
     args.out.mkdir(parents=True, exist_ok=True)
-    jobs = [(r, operator, m, args.config, None if args.no_slew else SLEW_DEG_S) for r in recs for m in args.methods]
+    jobs = [(r, operator, m, args.config, None if args.no_slew else SLEW_DEG_S, args.from_open, args.real_motors)
+            for r in recs for m in args.methods]
     results, traces = [], {}
     with pool(min(args.workers, len(jobs))) as ex:
         for job, (result, trace) in zip(jobs, ex.map(_job, jobs)):

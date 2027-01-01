@@ -22,7 +22,7 @@ DMAX_DEG = np.array([10, 8, 25, 25] * 3 + [30, 30, 30, 30], dtype=np.float32)
 HIDDEN = (128, 128, 128)
 
 
-def build(hidden=HIDDEN):
+def build(hidden=HIDDEN, dmax=DMAX_DEG, n_in=FEATURE_DIM):
     import torch
     from torch import nn
 
@@ -49,10 +49,10 @@ def build(hidden=HIDDEN):
     class Residual(nn.Module):
         def __init__(self) -> None:
             super().__init__()
-            dims = (FEATURE_DIM,) + tuple(hidden)
+            dims = (n_in,) + tuple(hidden)
             self.layers = nn.ModuleList(LipschitzLinear(a, b) for a, b in zip(dims[:-1], dims[1:]))
-            self.out = LipschitzLinear(dims[-1], 16, zero=True)
-            self.register_buffer("dmax", torch.tensor(DMAX_DEG))
+            self.out = LipschitzLinear(dims[-1], len(dmax), zero=True)
+            self.register_buffer("dmax", torch.tensor(dmax))
 
         def forward(self, phi):
             x = phi
@@ -75,7 +75,7 @@ def export_npz(net, path: Path, meta: dict) -> None:
     with torch.no_grad():
         mats = [(l.scaled_weight().cpu().numpy(), l.bias.cpu().numpy()) for l in list(net.layers) + [net.out]]
     arrays = {f"W{i}": w for i, (w, _) in enumerate(mats)} | {f"b{i}": b for i, (_, b) in enumerate(mats)}
-    np.savez(path, dmax=DMAX_DEG, n_layers=np.array(len(mats)), meta=np.array(repr(meta)), **arrays)
+    np.savez(path, dmax=net.dmax.cpu().numpy(), n_layers=np.array(len(mats)), meta=np.array(repr(meta)), **arrays)
 
 
 class NumpyResidual:
