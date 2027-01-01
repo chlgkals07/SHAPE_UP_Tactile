@@ -71,10 +71,9 @@ def generate_launch_description():
         PathJoinSubstitution([FindExecutable(name='xacro')]),
         ' ',
         PathJoinSubstitution([
-            FindPackageShare('open_manipulator_description'),
+            FindPackageShare('omy_pose_bringup'),
             'urdf',
-            'omy_l100',
-            'omy_l100.urdf.xacro',
+            'omy_l100_6dof.urdf.xacro',
         ]),
         ' ',
         'prefix:=', prefix,
@@ -86,8 +85,6 @@ def generate_launch_description():
         'mock_sensor_commands:=', mock_sensor_commands,
         ' ',
         'port_name:=', port_name,
-        ' ',
-        'ros2_control_type:=', ros2_control_type,
     ])
 
     controller_manager_config = PathJoinSubstitution([
@@ -109,7 +106,6 @@ def generate_launch_description():
         executable='spawner',
         arguments=[
             'gravity_compensation_controller',
-            'spring_actuator_controller',
             'joint_state_broadcaster',
         ],
         parameters=[{'robot_description': urdf_file}],

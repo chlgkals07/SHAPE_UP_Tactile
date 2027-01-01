@@ -320,3 +320,105 @@ poses:
     - -0.533825
     - 1.561592
     - 0.033748
+- name: pose_4
+  recorded_at: '2026-12-28T17:51:20+09:00'
+  launch_mode: omy_ai_pose3
+  follower:
+    topic: /joint_states
+    stamp:
+      sec: 1798447880
+      nanosec: 20723860
+    joint_names:
+    - joint1
+    - joint2
+    - joint3
+    - joint4
+    - joint5
+    - joint6
+    - rh_r1_joint
+    position_rad:
+    - -0.039836
+    - -0.631892
+    - 1.94655
+    - -0.058004
+    - 1.644847
+    - -0.03835
+    - 0.0
+    position_deg:
+    - -2.282
+    - -36.205
+    - 111.529
+    - -3.323
+    - 94.243
+    - -2.197
+    - 0.0
+    joints_rad:
+      joint1: -0.039836
+      joint2: -0.631892
+      joint3: 1.94655
+      joint4: -0.058004
+      joint5: 1.644847
+      joint6: -0.03835
+      rh_r1_joint: 0.0
+    joints_deg:
+      joint1: -2.282
+      joint2: -36.205
+      joint3: 111.529
+      joint4: -3.323
+      joint5: 94.243
+      joint6: -2.197
+      rh_r1_joint: 0.0
+    arm_6dof_rad:
+    - -0.039836
+    - -0.631892
+    - 1.94655
+    - -0.058004
+    - 1.644847
+    - -0.03835
+  leader:
+    topic: /leader/joint_states
+    stamp:
+      sec: 1798447880
+      nanosec: 21780786
+    joint_names:
+    - joint1
+    - joint2
+    - joint3
+    - joint4
+    - joint5
+    - joint6
+    position_rad:
+    - -0.039884
+    - -0.632
+    - 1.946622
+    - -0.058291
+    - 1.645961
+    - -0.03835
+    position_deg:
+    - -2.285
+    - -36.211
+    - 111.533
+    - -3.34
+    - 94.307
+    - -2.197
+    joints_rad:
+      joint1: -0.039884
+      joint2: -0.632
+      joint3: 1.946622
+      joint4: -0.058291
+      joint5: 1.645961
+      joint6: -0.03835
+    joints_deg:
+      joint1: -2.285
+      joint2: -36.211
+      joint3: 111.533
+      joint4: -3.34
+      joint5: 94.307
+      joint6: -2.197
+    arm_6dof_rad:
+    - -0.039884
+    - -0.632
+    - 1.946622
+    - -0.058291
+    - 1.645961
+    - -0.03835

@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import socket
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -35,8 +36,10 @@ def runner_for(files, server, **overrides) -> Runner:
     return Runner(runner_config.load(files(runner=raw)))
 
 
-def test_dry_run_end_to_end_with_fake_server(files, server):
-    runner = runner_for(files, server)
+@pytest.mark.parametrize("chunk_mode", ["blend", "temporal"])
+def test_dry_run_end_to_end_with_fake_server(files, server, chunk_mode):
+    runner = runner_for(files, server, execution={"prefetch_steps": 4, "blend_steps": 3,
+                                                  "chunk_mode": chunk_mode})
     runner.start()
     try:
         assert runner.status()["state"] == "READY"
@@ -47,9 +50,63 @@ def test_dry_run_end_to_end_with_fake_server(files, server):
         runner.stop()
     events = read_trace(runner.trace_path)
     assert audit(events) == []
+    feedback = [e for e in events if e["ev"] == "feedback"]
+    assert any(e["arm_recv_ns"] and len(e["arm_pos_rad"]) == 6
+               and e["hand_src_ns"] and len(e["hand_pos_deg"]) == 16 for e in feedback)
+    assert all(e["arm_sent_rad"] is None for e in feedback)
     assert sum(e["ev"] == "chunk" for e in events) >= 1
     assert sum(e["ev"] == "send" for e in events) >= 10
     assert status["chunk"]["id"] >= 1
+    chunks = [e for e in events if e["ev"] == "chunk"]
+    assert events[0]["chunk_mode"] == status["chunk"]["chunk_mode"] == chunk_mode
+    if chunk_mode == "temporal":
+        assert all(c["blended"] == 0 for c in chunks)
+        assert any(c["ensemble_size"] == 5 for c in chunks)
+        assert any(e.get("ensemble_count") == 5 for e in events)
+    else:
+        assert any(c["offset"] == 4 and c["blended"] == 3 for c in chunks[1:])
+    assert not any(e["ev"] == "hold" and e["t_ns"] > chunks[0]["t_ns"] for e in events)
+
+
+@pytest.mark.parametrize("bad_reply", [False, True])
+def test_in_flight_prefetch_cannot_reach_a_new_episode(files, server, bad_reply):
+    runner = runner_for(files, server, execution={"prefetch_steps": 4, "blend_steps": 3})
+    pending = threading.Event()
+    release = threading.Event()
+    runner.start()
+    calls = 0
+
+    def infer(obs, timeout):
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            pending.set()
+            assert release.wait(3)
+            if bad_reply:
+                return {"actions": np.full((50, 22), np.nan)}
+        return {"actions": np.full((50, 22), calls, np.float32)}
+
+    runner.client.infer = infer
+    try:
+        runner.arm()
+        assert pending.wait(3)
+        assert runner.worker.status()["waiting"]
+        runner.disarm()
+        runner.arm()
+        release.set()
+        deadline = time.monotonic() + 2
+        while not runner.executor.ticks["send"] and time.monotonic() < deadline:
+            time.sleep(0.005)
+        assert runner.executor.state == "RUNNING"
+        assert not runner.worker.fault
+    finally:
+        release.set()
+        runner.stop()
+    events = read_trace(runner.trace_path)
+    start = max(i for i, e in enumerate(events) if e["ev"] == "episode")
+    first = next(e for e in events[start:] if e["ev"] == "send")
+    assert first["action"] == [3.0] * 22
+    assert audit(events) == []
 
 
 def test_start_refuses_a_server_with_another_manifest(files):

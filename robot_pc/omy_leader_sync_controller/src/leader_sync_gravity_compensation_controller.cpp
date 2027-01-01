@@ -79,6 +79,15 @@ controller_interface::return_type LeaderSyncGravityCompensationController::updat
 
   // Preserve unscaled velocities for startup sync PD damping before stock scaling (0.05)
   raw_joint_velocities_ = joint_velocities_;
+  constexpr double kSyncVelLpfAlpha = 0.2;
+  for (size_t i = 0; i < n_joints_; ++i) {
+    if (!sync_initialized_) {
+      filtered_raw_velocities_[i] = raw_joint_velocities_[i];
+    } else {
+      filtered_raw_velocities_[i] +=
+        kSyncVelLpfAlpha * (raw_joint_velocities_[i] - filtered_raw_velocities_[i]);
+    }
+  }
 
   // Apply velocity scaling factors from parameters
   for (size_t i = 0; i < joint_velocities_.size(); ++i) {
@@ -123,11 +132,15 @@ controller_interface::return_type LeaderSyncGravityCompensationController::updat
     dt = 1.0 / 300.0;
   }
 
-  // Calculate acceleration from velocity using finite difference
-  std::vector<double> joint_accelerations(n_joints_);
-  for (size_t i = 0; i < n_joints_; ++i) {
-    joint_accelerations[i] = (joint_velocities_[i] - previous_velocities_[i]) / dt *
-      params_.input_acceleration_scaling_factors[i];
+  const bool sync_active = (sync_state_ != SyncState::DISABLED);
+
+  // Calculate acceleration from velocity using finite difference (pure gravity comp mode only)
+  std::vector<double> joint_accelerations(n_joints_, 0.0);
+  if (!sync_active) {
+    for (size_t i = 0; i < n_joints_; ++i) {
+      joint_accelerations[i] = (joint_velocities_[i] - previous_velocities_[i]) / dt *
+        params_.input_acceleration_scaling_factors[i];
+    }
   }
 
   // Create KDL objects for computation
@@ -139,15 +152,16 @@ controller_interface::return_type LeaderSyncGravityCompensationController::updat
 
   for (size_t i = 0; i < joint_names_.size(); ++i) {
     q(i) = joint_positions_[i];
-    q_dot(i) = joint_velocities_[i];
-    q_ddot(i) = joint_accelerations[i];
+    // During startup sync, use pure static gravity feedforward G(q) to avoid 300 Hz finite-diff chatter
+    q_dot(i) = sync_active ? 0.0 : joint_velocities_[i];
+    q_ddot(i) = sync_active ? 0.0 : joint_accelerations[i];
   }
 
   // Compute gravity compensation torques
   idsolver.CartToJnt(q, q_dot, q_ddot, f_ext_, torques);
 
-  // Optional spring effect on joint 2
-  if (params_.enable_spring_effect) {
+  // Optional spring effect on joint 2 (pure gravity comp mode only)
+  if (!sync_active && params_.enable_spring_effect) {
     if (q(2) < 0.5) {
       torques(2) += std::abs(q(2) - 0.5) * 2.5;
     }
@@ -324,7 +338,7 @@ controller_interface::return_type LeaderSyncGravityCompensationController::updat
         const double qd_des = use_quintic ? (delta_i * vel_coeff) : 0.0;
 
         const double err = q_des - joint_positions_[i];
-        const double derr = qd_des - raw_joint_velocities_[i];
+        const double derr = qd_des - filtered_raw_velocities_[i];
 
         const double kp = params_.startup_sync_kp[i];
         const double kd = params_.startup_sync_kd[i];
@@ -347,42 +361,45 @@ controller_interface::return_type LeaderSyncGravityCompensationController::updat
     }
   }
 
-  // Apply friction compensation
+  // Apply friction compensation (only in pure gravity comp mode; during startup sync it acts
+  // as positive velocity feedback scaled by PID torque and cancels PD damping, causing oscillation)
   for (size_t i = 0; i < tree_.getNrOfJoints(); ++i) {
     if (i >= joint_names_.size()) {
       continue;
     }
 
-    double kinetic_friction_scalar = params_.kinetic_friction_scalars[i] *
-      (1.0 + std::abs(torques(i) * params_.kinetic_friction_torque_scalars[i]));
+    if (!sync_active) {
+      double kinetic_friction_scalar = params_.kinetic_friction_scalars[i] *
+        (1.0 + std::abs(torques(i) * params_.kinetic_friction_torque_scalars[i]));
 
-    double kinetic_friction_rate = 1.0 -
-      (std::abs(q_dot(i)) * 10.0 - params_.friction_compensation_velocity_thresholds[i]);
-    if (kinetic_friction_rate < 0.0) {
-      kinetic_friction_rate = 0.0;
-    }
-    kinetic_friction_scalar *= kinetic_friction_rate;
-
-    if (q_dot(i) > 0.0) {
-      torques(i) += kinetic_friction_scalar * std::abs(q_dot(i));
-
-      if (std::abs(torques(i)) < params_.unloaded_effort_thresholds[i]) {
-        torques(i) += params_.unloaded_effort_offsets[i];
+      double kinetic_friction_rate = 1.0 -
+        (std::abs(q_dot(i)) * 10.0 - params_.friction_compensation_velocity_thresholds[i]);
+      if (kinetic_friction_rate < 0.0) {
+        kinetic_friction_rate = 0.0;
       }
-    } else if (q_dot(i) < 0.0) {
-      torques(i) -= kinetic_friction_scalar * std::abs(q_dot(i));
+      kinetic_friction_scalar *= kinetic_friction_rate;
 
-      if (std::abs(torques(i)) < params_.unloaded_effort_thresholds[i]) {
-        torques(i) -= params_.unloaded_effort_offsets[i];
+      if (q_dot(i) > 0.0) {
+        torques(i) += kinetic_friction_scalar * std::abs(q_dot(i));
+
+        if (std::abs(torques(i)) < params_.unloaded_effort_thresholds[i]) {
+          torques(i) += params_.unloaded_effort_offsets[i];
+        }
+      } else if (q_dot(i) < 0.0) {
+        torques(i) -= kinetic_friction_scalar * std::abs(q_dot(i));
+
+        if (std::abs(torques(i)) < params_.unloaded_effort_thresholds[i]) {
+          torques(i) -= params_.unloaded_effort_offsets[i];
+        }
       }
-    }
 
-    // Static friction compensation (dithering)
-    if (std::abs(q_dot(i)) < params_.static_friction_velocity_thresholds[i]) {
-      if (dither_switch_) {
-        torques(i) += params_.static_friction_scalars[i] * std::abs(torques(i));
-      } else {
-        torques(i) -= params_.static_friction_scalars[i] * std::abs(torques(i));
+      // Static friction compensation (dithering)
+      if (std::abs(q_dot(i)) < params_.static_friction_velocity_thresholds[i]) {
+        if (dither_switch_) {
+          torques(i) += params_.static_friction_scalars[i] * std::abs(torques(i));
+        } else {
+          torques(i) -= params_.static_friction_scalars[i] * std::abs(torques(i));
+        }
       }
     }
 
@@ -432,6 +449,7 @@ controller_interface::CallbackReturn LeaderSyncGravityCompensationController::on
   joint_positions_.assign(n_joints_, 0.0);
   joint_velocities_.assign(n_joints_, 0.0);
   raw_joint_velocities_.assign(n_joints_, 0.0);
+  filtered_raw_velocities_.assign(n_joints_, 0.0);
   previous_velocities_.assign(n_joints_, 0.0);
   start_positions_.assign(n_joints_, 0.0);
   hold_reference_.assign(n_joints_, 0.0);
@@ -613,6 +631,7 @@ controller_interface::CallbackReturn LeaderSyncGravityCompensationController::on
   nudge_elapsed_ = 0.0;
   ramp_elapsed_ = 0.0;
   hold_reference_.assign(n_joints_, 0.0);
+  filtered_raw_velocities_.assign(n_joints_, 0.0);
   previous_velocities_.assign(n_joints_, 0.0);
   std::fill(integral_err_.begin(), integral_err_.end(), 0.0);
   sync_state_ = params_.startup_sync_enabled ? SyncState::MOVING : SyncState::DISABLED;

@@ -42,6 +42,14 @@ def load_postures(path: str | Path) -> tuple[np.ndarray, np.ndarray]:
     return poses[0], poses[1]
 
 
+def load_named_posture(path: str | Path, name: str) -> np.ndarray:
+    """Return a single named posture from postures.yaml as a HandCommand."""
+    data = _load_mapping(path)
+    if name not in data:
+        raise ValueError(f"{path} is missing the '{name}' posture")
+    return make_posture(data[name] or {})
+
+
 @dataclass(frozen=True)
 class LeaderGripperConfig:
     topic: str

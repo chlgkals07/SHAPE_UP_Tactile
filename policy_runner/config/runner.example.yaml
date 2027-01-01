@@ -3,10 +3,38 @@ manifest: manifest.example.yaml
 policy: {endpoint: 'ws://127.0.0.1:8000', connect_timeout_s: 5, infer_timeout_ms: 1000,
   warmup_timeout_s: 180, max_failures: 3}
 observation:
-  max_age_ms: {cam_wrist: 200, arm_state: 50, hand: 100}
+  max_age_ms: {cam_wrist: 200, cam_ext: 200, arm_state: 50, hand: 100, tactile_a: 100}
   max_skew_ms: 200
   fail_after_ms: 1000
-execution: {mode: dry_run, exec_horizon: 10}
+execution:
+  mode: dry_run
+  exec_horizon: 10
+  prefetch_steps: 4
+  chunk_mode: blend  # blend (기존) 또는 temporal
+  blend_steps: 3     # blend 전용
+  ensemble_decay: 0.5  # temporal 전용. 한 청크 전 예측의 상대 가중치
+  smoothing_alpha: 0.5
+pregrasp:
+  postures: ../../user_pc/config/postures.yaml
+  tolerance_deg: 5.0
+  settle_ms: 200
+  timeout_ms: 5000
 hand_udp: {host: 127.0.0.1, port: 47810}
+arm:
+  topic: /leader/joint_trajectory
+  time_from_start_ms: 45
+  max_start_jump_rad: 0.15
+  max_step_rad: [0.05, 0.05, 0.05, 0.07, 0.05, 0.05]
+  max_step_fault_rad: 0.25
+  joint_limits:
+    - [-3.1416, 3.1416]
+    - [-3.1416, 3.1416]
+    - [-2.6180, 2.6180]
+    - [-3.1416, 3.1416]
+    - [-3.1416, 3.1416]
+    - [-3.1416, 3.1416]
+  limit_action: clamp
+  forbid_leader_stream: true
+  leader_active_ms: 500
 ui: {host: 127.0.0.1, port: 8810}
 trace: {dir: ../traces}

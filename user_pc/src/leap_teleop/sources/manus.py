@@ -16,7 +16,7 @@ from collections.abc import Callable, Mapping, Sequence
 
 import numpy as np
 
-from leap_teleop.sources.base import Source
+from leap_teleop.sources.base import Source, spin_until_shutdown
 from leap_teleop.types import HUMAN_ANGLE_NAMES, KEYPOINT_NAMES, HumanHand, Reading
 
 # Keypoint -> (chain_type, joint_type) as ManusDataPublisher.cpp sends them (read from source,
@@ -97,7 +97,7 @@ class Ros2ManusSource(Source):
         )
         self._executor = SingleThreadedExecutor()
         self._executor.add_node(self._node)
-        self._thread = threading.Thread(target=self._executor.spin, daemon=True)
+        self._thread = threading.Thread(target=spin_until_shutdown, args=(self._executor,), daemon=True)
         self._thread.start()
 
     def _on_message(self, msg) -> None:

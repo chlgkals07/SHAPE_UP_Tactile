@@ -7,11 +7,18 @@ Errors name the place in the file (``processes.arm.requires``) so a typo is foun
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 import yaml
+
+from control_hub.pedal_keys import (
+    DEFAULT_PEDAL_DEVICE,
+    DEFAULT_PEDAL_KEY_NAMES,
+    DEFAULT_PEDAL_KEYS,
+    parse_key_code,
+)
 
 ID_PATTERN = re.compile(r"^[a-z0-9_]+$")
 LOCAL = "local"
@@ -23,6 +30,9 @@ CHECK_KINDS = (
 )
 DEVICE_KINDS = ("generic", "leap")
 EVENT_LEVELS = ("info", "warn", "bad")
+PEDAL_RETURN_CONFIRMS = ("long_press", "double_tap")
+PEDAL_MIDDLE_LONG_ACTIONS = ("discard", "save_failure")
+PEDAL_SLOTS = ("left", "middle", "right")
 
 
 class ConfigError(Exception):
@@ -149,6 +159,25 @@ class Device:
 
 
 @dataclass(frozen=True)
+class PedalConfig:
+    enabled: bool = False
+    device: str = DEFAULT_PEDAL_DEVICE
+    grab: bool = True
+    keys: dict[str, int] = field(default_factory=lambda: dict(DEFAULT_PEDAL_KEYS))
+    key_names: dict[str, str] = field(default_factory=lambda: dict(DEFAULT_PEDAL_KEY_NAMES))
+    cooldown_s: float = 0.35
+    long_press_s: float = 0.9
+    zero_press_s: float = 1.2
+    return_press_s: float = 1.0
+    return_confirm: str = "long_press"
+    double_tap_window_s: float = 3.0
+    warn_confirm_window_s: float = 4.0
+    middle_long_action: str = "discard"
+    save_and_return: bool = False
+    return_process: str = "arm_return_pose3"
+
+
+@dataclass(frozen=True)
 class HubConfig:
     path: Path
     repo: Path
@@ -168,6 +197,7 @@ class HubConfig:
     check_interval_s: float = 3.0
     session_dir: Path = Path("~/.local/state/control_hub/sessions")
     keep_sessions: int = 30
+    pedal: PedalConfig = field(default_factory=PedalConfig)
 
 
 def _fail(where: str, message: str) -> ConfigError:
@@ -278,7 +308,12 @@ PROCESS_KEYS = {
 }
 TOP_KEYS = {
     "repo", "hosts", "envs", "processes", "checks", "profiles", "devices", "hints", "ui", "tmux",
-    "log_dir", "check_interval_s", "known_usb", "session_dir", "keep_sessions",
+    "log_dir", "check_interval_s", "known_usb", "session_dir", "keep_sessions", "pedal",
+}
+PEDAL_KEYS = {
+    "enabled", "device", "grab", "keys", "cooldown_s", "long_press_s", "zero_press_s",
+    "return_press_s", "return_confirm", "double_tap_window_s", "warn_confirm_window_s",
+    "middle_long_action", "save_and_return", "return_process",
 }
 
 
@@ -447,6 +482,71 @@ def _process_step(raw: dict[str, Any], where: str, processes: dict[str, Process]
                 prepare=prepare, optional=bool(raw.get("optional", False)))
 
 
+def _pedal(raw: Any) -> PedalConfig:
+    if raw is None:
+        return PedalConfig(enabled=False)
+    raw = _mapping(raw, "pedal")
+    _known_keys(raw, PEDAL_KEYS, "pedal")
+    enabled = bool(raw.get("enabled", True))
+    keys = dict(DEFAULT_PEDAL_KEYS)
+    key_names = dict(DEFAULT_PEDAL_KEY_NAMES)
+    if "keys" in raw and raw["keys"] is not None:
+        kraw = _mapping(raw["keys"], "pedal.keys")
+        _known_keys(kraw, set(PEDAL_SLOTS), "pedal.keys")
+        for slot, val in kraw.items():
+            try:
+                code, name = parse_key_code(val)
+            except ValueError as exc:
+                raise _fail(f"pedal.keys.{slot}", str(exc)) from None
+            keys[slot] = code
+            key_names[slot] = name
+    seen: dict[int, str] = {}
+    for slot in PEDAL_SLOTS:
+        code = keys[slot]
+        if code in seen:
+            raise _fail(
+                "pedal.keys",
+                f"'{seen[code]}' 와 '{slot}' 에 같은 키({key_names[slot]})가 지정됐습니다",
+            )
+        seen[code] = slot
+
+    return_confirm = str(raw.get("return_confirm", "long_press"))
+    if return_confirm not in PEDAL_RETURN_CONFIRMS:
+        raise _fail("pedal.return_confirm",
+                    f"{', '.join(PEDAL_RETURN_CONFIRMS)} 중 하나여야 합니다")
+    middle_long = str(raw.get("middle_long_action", "discard"))
+    if middle_long not in PEDAL_MIDDLE_LONG_ACTIONS:
+        raise _fail("pedal.middle_long_action",
+                    f"{', '.join(PEDAL_MIDDLE_LONG_ACTIONS)} 중 하나여야 합니다")
+
+    def _pos(name: str, default: float) -> float:
+        try:
+            val = float(raw.get(name, default))
+        except (TypeError, ValueError):
+            raise _fail(f"pedal.{name}", "숫자여야 합니다") from None
+        if val <= 0:
+            raise _fail(f"pedal.{name}", "0보다 커야 합니다")
+        return val
+
+    return PedalConfig(
+        enabled=enabled,
+        device=str(raw.get("device", DEFAULT_PEDAL_DEVICE)),
+        grab=bool(raw.get("grab", True)),
+        keys=keys,
+        key_names=key_names,
+        cooldown_s=_pos("cooldown_s", 0.35),
+        long_press_s=_pos("long_press_s", 0.9),
+        zero_press_s=_pos("zero_press_s", 1.2),
+        return_press_s=_pos("return_press_s", 1.0),
+        return_confirm=return_confirm,
+        double_tap_window_s=_pos("double_tap_window_s", 3.0),
+        warn_confirm_window_s=_pos("warn_confirm_window_s", 4.0),
+        middle_long_action=middle_long,
+        save_and_return=bool(raw.get("save_and_return", False)),
+        return_process=str(raw.get("return_process", "arm_return_pose3")),
+    )
+
+
 def load_config(path: Path | str) -> HubConfig:
     path = Path(path).expanduser()
     try:
@@ -556,6 +656,7 @@ def load_config(path: Path | str) -> HubConfig:
     _known_keys(ui, {"host", "port"}, "ui")
     tmux = _mapping(raw.get("tmux"), "tmux")
     _known_keys(tmux, {"socket", "session"}, "tmux")
+    pedal = _pedal(raw.get("pedal"))
 
     return HubConfig(
         path=path, repo=repo, hosts=hosts, envs=envs, processes=processes, checks=checks,
@@ -569,4 +670,5 @@ def load_config(path: Path | str) -> HubConfig:
         session_dir=Path(raw.get("session_dir", "~/.local/state/control_hub/sessions"))
         .expanduser(),
         keep_sessions=int(raw.get("keep_sessions", 30)),
+        pedal=pedal,
     )

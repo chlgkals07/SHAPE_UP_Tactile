@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Return OMY follower (and leader, if running pose_3 sync controller) to pose_3."""
+"""Return OMY follower (and leader, if running pose sync controller) to pose_4."""
 
 from __future__ import annotations
 
@@ -105,7 +105,7 @@ def main(args: list[str] | None = None) -> None:
             )
             self.declare_parameter(
                 'follower_target',
-                [0.002529, -0.541555, 1.943925, -0.533358, 1.561089, 0.03346, 0.0],
+                [-0.039836, -0.631892, 1.94655, -0.058004, 1.644847, -0.03835, 0.0],
             )
             self.declare_parameter('max_speed_rad_s', 0.25)
             self.declare_parameter('min_duration_s', 3.5)
@@ -261,7 +261,7 @@ def main(args: list[str] | None = None) -> None:
             )
             if diff is not None and diff <= self.follower_tol_rad:
                 self.get_logger().info(
-                    f'[omy_pose_bringup] Follower already at pose_3 (max_err={diff:.4f} rad).'
+                    f'[omy_pose_bringup] Follower already at pose_4 (max_err={diff:.4f} rad).'
                 )
                 return True
 
@@ -274,7 +274,7 @@ def main(args: list[str] | None = None) -> None:
                 max_duration=self.max_duration_s,
             )
             self.get_logger().info(
-                f'[omy_pose_bringup] Returning follower to pose_3 '
+                f'[omy_pose_bringup] Returning follower to pose_4 '
                 f'(max_err={diff:.3f} rad, duration={duration:.2f} s)...'
             )
 
@@ -312,7 +312,7 @@ def main(args: list[str] | None = None) -> None:
                 if cur_diff is not None and cur_diff <= self.follower_tol_rad:
                     self.active_goal_handle = None
                     self.get_logger().info(
-                        f'[omy_pose_bringup] Follower reached pose_3 (max_err={cur_diff:.4f} rad).'
+                        f'[omy_pose_bringup] Follower reached pose_4 (max_err={cur_diff:.4f} rad).'
                     )
                     return True
                 if result_future.done():
@@ -331,7 +331,7 @@ def main(args: list[str] | None = None) -> None:
                 rclpy.spin_once(self, timeout_sec=0.05)
 
             self._cancel_goal()
-            self.get_logger().error('[omy_pose_bringup] Follower move to pose_3 timed out.')
+            self.get_logger().error('[omy_pose_bringup] Follower move to pose_4 timed out.')
             return False
 
         def run(self) -> int:
@@ -347,7 +347,7 @@ def main(args: list[str] | None = None) -> None:
             if not self.action_cli.server_is_ready():
                 self.get_logger().error(
                     '[omy_pose_bringup] /arm_controller/follow_joint_trajectory not available. '
-                    "Start '팔 텔레옵 기본 자세 (pose_3)' or '팔 추론용 bringup' first."
+                    "Start '팔 텔레옵 기본 자세 (pose_4)' or '팔 추론용 bringup' first."
                 )
                 return 1
 
@@ -378,7 +378,7 @@ def main(args: list[str] | None = None) -> None:
                 grav = controllers.get(self.gravity_controller_name)
                 if grav is None or grav.type != self.expected_leader_type:
                     self.get_logger().error(
-                        "리더 자동 복귀는 '팔 텔레옵 기본 자세 (pose_3)' 실행 상태에서만 지원됩니다 "
+                        "리더 자동 복귀는 '팔 텔레옵 기본 자세 (pose_4)' 실행 상태에서만 지원됩니다 "
                         f"(detected={grav.type if grav else 'missing'})."
                     )
                     return 1
@@ -394,7 +394,7 @@ def main(args: list[str] | None = None) -> None:
             else:
                 self.get_logger().info(
                     '[omy_pose_bringup] No leader controller_manager detected; '
-                    'running follower-only return to pose_3.'
+                    'running follower-only return to pose_4.'
                 )
 
             # 3) Disconnect leader broadcaster & trigger fresh leader pose_3 sync move
@@ -431,12 +431,12 @@ def main(args: list[str] | None = None) -> None:
 
             # 5) Follower-only (inference) mode complete
             if not has_leader:
-                self.get_logger().info('[omy_pose_bringup] READY: follower returned to pose_3')
+                self.get_logger().info('[omy_pose_bringup] READY: follower returned to pose_4')
                 return 0
 
             # 6) Wait for leader hold readiness, nudge release, and gravity-comp OFF resume
             self.get_logger().info(
-                '[omy_pose_bringup] Waiting for leader to finish returning to pose_3...'
+                '[omy_pose_bringup] Waiting for leader to finish returning to pose_4...'
             )
             while rclpy.ok():
                 diff = max_joint_diff(self.follower_pos, self.leader_pos, self.arm_joints)
@@ -444,7 +444,7 @@ def main(args: list[str] | None = None) -> None:
                     break
                 diff_txt = f'{diff:.3f}' if diff is not None else 'n/a'
                 self._log_throttled(
-                    f'Leader returning to pose_3 (max_diff={diff_txt} rad, '
+                    f'Leader returning to pose_4 (max_diff={diff_txt} rad, '
                     f'sync_ready={self.sync_ready})'
                 )
                 rclpy.spin_once(self, timeout_sec=0.1)
@@ -460,7 +460,7 @@ def main(args: list[str] | None = None) -> None:
                 return 1
 
             self.get_logger().info(
-                '[omy_pose_bringup] READY: follower and leader returned to pose_3 '
+                '[omy_pose_bringup] READY: follower and leader returned to pose_4 '
                 '(broadcaster active @ 300 Hz; hold active — nudge leader ~2 deg '
                 'to disable gravity comp)'
             )
@@ -477,7 +477,7 @@ def main(args: list[str] | None = None) -> None:
                 diff = max_joint_diff(self.follower_pos, self.leader_pos, self.arm_joints)
                 diff_txt = f'{diff:.3f}' if diff is not None else 'n/a'
                 self._log_throttled(
-                    f'Holding pose_3 (max_diff={diff_txt} rad; '
+                    f'Holding pose_4 (max_diff={diff_txt} rad; '
                     'nudge leader ~2 deg to disable gravity comp)'
                 )
                 rclpy.spin_once(self, timeout_sec=0.1)

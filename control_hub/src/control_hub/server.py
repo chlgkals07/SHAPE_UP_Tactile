@@ -8,6 +8,7 @@ There is no login. Bind to 127.0.0.1 unless the lab network is trusted.
 
 from __future__ import annotations
 
+import asyncio
 import http.client
 import json
 import time
@@ -18,14 +19,15 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urljoin, urlsplit
 
-from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from control_hub.checks import CheckRunner
 from control_hub.command import build_command
 from control_hub.config import LOCAL, ConfigError, HubConfig, Process, Step, load_config
+from control_hub.foot_pedal import FootPedalService
 from control_hub.incidents import Incidents
 from control_hub.leapcheck import LEAP_JOINTS
 from control_hub.remote import RemoteWatcher
@@ -53,6 +55,43 @@ class RemoteStopBody(BaseModel):
 
 class InputBody(BaseModel):
     text: str = ""
+
+
+class PedalConfigBody(BaseModel):
+    paused: bool | None = None
+    save_and_return: bool | None = None
+
+
+class PedalSimulateBody(BaseModel):
+    pedal: str
+    gesture: str = "short"
+
+
+class CamAlignConfigBody(BaseModel):
+    show_guide: bool | None = None
+    show_detected: bool | None = None
+    show_edges: bool | None = None
+    ghost_alpha: float | None = None
+    fill_alpha: float | None = None
+
+
+def _origin(url: str) -> str:
+    parts = urlsplit(url)
+    return f"{parts.scheme}://{parts.netloc}/"
+
+
+def _cam_align_base(cfg: HubConfig) -> str:
+    check = cfg.checks.get("cam_align_ui")
+    if check is not None and check.kind == "http":
+        return _origin(check.target)
+    return "http://127.0.0.1:8812/"
+
+
+def _page_http_base(cfg: HubConfig, page: str) -> str | None:
+    for check in cfg.checks.values():
+        if check.kind == "http" and check.link and (check.page or "rec") == page:
+            return _origin(check.target)
+    return None
 
 
 def _where(cfg: HubConfig, proc: Process) -> str:
@@ -187,16 +226,39 @@ def create_app(config_path: Path | str, tmux: Tmux | None = None,
     session = SessionLog(cfg.session_dir, cfg.keep_sessions)
     incidents = Incidents(session, supervisor.log_path)
     watcher = Watcher(cfg, supervisor, runner, session, incidents)
+    pedal = FootPedalService(cfg, supervisor)
+    pedal_clients: set[WebSocket] = set()
+    loop_holder: dict[str, asyncio.AbstractEventLoop] = {}
+
+    def on_pedal_event(event: dict[str, Any]) -> None:
+        loop = loop_holder.get("loop")
+        if loop is None or not pedal_clients:
+            return
+        payload = json.dumps({"type": "pedal_event", "event": event})
+
+        async def _send_all() -> None:
+            for ws in list(pedal_clients):
+                try:
+                    await asyncio.wait_for(ws.send_text(payload), 2.0)
+                except Exception:  # noqa: BLE001 - closed tab
+                    pedal_clients.discard(ws)
+
+        loop.call_soon_threadsafe(asyncio.create_task, _send_all())
+
+    pedal.add_listener(on_pedal_event)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
+        loop_holder["loop"] = asyncio.get_running_loop()
         if background:
             runner.start()
             watcher.start()
             remote.start()
+            pedal.start()
         try:
             yield
         finally:
+            pedal.stop()
             remote.stop()
             watcher.stop()
             runner.stop()  # the processes themselves belong to tmux and keep running
@@ -207,6 +269,7 @@ def create_app(config_path: Path | str, tmux: Tmux | None = None,
     app.state.runner = runner
     app.state.watcher = watcher
     app.state.incidents = incidents
+    app.state.pedal = pedal
 
     @app.middleware("http")
     async def same_origin_only(request: Request, call_next):
@@ -248,8 +311,41 @@ def create_app(config_path: Path | str, tmux: Tmux | None = None,
             "config_error": hub["config_error"],
             "processes": supervisor.status(),
             "checks": {cid: result.to_json() for cid, result in runner.results().items()},
+            "pedal": pedal.snapshot(),
             **watcher.snapshot(),  # devices, scan, session: at most one watcher step old
         }
+
+    @app.get("/api/pedal")
+    def api_pedal() -> dict[str, Any]:
+        return pedal.snapshot()
+
+    @app.post("/api/pedal/config")
+    def api_pedal_config(body: PedalConfigBody) -> dict[str, Any]:
+        pedal.set_runtime(paused=body.paused, save_and_return=body.save_and_return)
+        return pedal.snapshot()
+
+    @app.post("/api/pedal/simulate")
+    def api_pedal_simulate(body: PedalSimulateBody) -> dict[str, Any]:
+        if body.pedal not in ("left", "middle", "right"):
+            raise HTTPException(400, "pedal 은 left, middle, right 중 하나여야 합니다")
+        if body.gesture not in ("short", "long"):
+            raise HTTPException(400, "gesture 는 short 또는 long 이어야 합니다")
+        event = pedal.simulate(body.pedal, body.gesture)
+        return {"ok": event["ok"], "event": event, "pedal": pedal.snapshot()}
+
+    @app.websocket("/ws/pedal")
+    async def ws_pedal(websocket: WebSocket) -> None:
+        await websocket.accept()
+        pedal_clients.add(websocket)
+        try:
+            init_msg = json.dumps({"type": "pedal_state", "pedal": pedal.snapshot()})
+            await websocket.send_text(init_msg)
+            while True:
+                await websocket.receive_text()
+        except WebSocketDisconnect:
+            pass
+        finally:
+            pedal_clients.discard(websocket)
 
     @app.post("/api/process/{pid}/start")
     def api_start(pid: str, body: StartBody) -> dict[str, Any]:
@@ -307,6 +403,7 @@ def create_app(config_path: Path | str, tmux: Tmux | None = None,
         runner.reload(new)
         watcher.reload(new)
         remote.reload(new)
+        pedal.reload(new)
         return {"ok": True}
 
     def confined(read, *args):
@@ -346,6 +443,96 @@ def create_app(config_path: Path | str, tmux: Tmux | None = None,
         disposition = f"attachment; filename*=UTF-8''{quote(name)}"
         return Response(data, media_type="application/zip",
                         headers={"Content-Disposition": disposition})
+
+    @app.get("/api/cam_align/status")
+    def api_cam_align_status() -> dict[str, Any]:
+        base = _cam_align_base(hub["cfg"])
+        try:
+            with urllib.request.urlopen(  # noqa: S310 - config URL
+                    urljoin(base, "api/status"), timeout=1.5) as response:
+                data = json.load(response)
+            data["running"] = True
+            return data
+        except (urllib.error.URLError, OSError, http.client.HTTPException, ValueError):
+            return {"running": False, "ok": False, "error": None}
+
+    @app.post("/api/cam_align/config")
+    def api_cam_align_config(body: CamAlignConfigBody) -> dict[str, Any]:
+        base = _cam_align_base(hub["cfg"])
+        payload = json.dumps(body.model_dump(exclude_none=True)).encode("utf-8")
+        req = urllib.request.Request(  # noqa: S310 - config URL
+            urljoin(base, "api/config"),
+            data=payload,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=2.0) as response:
+                return json.load(response)
+        except (urllib.error.URLError, OSError, http.client.HTTPException, ValueError) as exc:
+            raise HTTPException(503, f"카메라 정렬 서버에 연결할 수 없습니다: {exc}") from None
+
+    async def _proxy_mjpeg(url: str) -> StreamingResponse:
+        try:
+            upstream = await asyncio.to_thread(
+                urllib.request.urlopen, url, None, 3.0  # noqa: S310 - config URL
+            )
+        except (urllib.error.URLError, OSError, http.client.HTTPException) as exc:
+            raise HTTPException(503, f"영상 스트림을 열 수 없습니다: {exc}") from None
+        content_type = (
+            upstream.headers.get("Content-Type") or "multipart/x-mixed-replace; boundary=frame"
+        )
+
+        async def chunks():
+            try:
+                while True:
+                    chunk = await asyncio.to_thread(upstream.read, 16384)
+                    if not chunk:
+                        break
+                    yield chunk
+            except (asyncio.CancelledError, OSError, http.client.HTTPException):
+                pass
+            finally:
+                try:
+                    upstream.close()
+                except Exception:  # noqa: BLE001
+                    pass
+
+        return StreamingResponse(chunks(), media_type=content_type)
+
+    @app.get("/api/cam_align/stream")
+    async def api_cam_align_stream() -> StreamingResponse:
+        return await _proxy_mjpeg(urljoin(_cam_align_base(hub["cfg"]), "stream"))
+
+    @app.get("/api/cam_align/fallback-stream")
+    async def api_cam_align_fallback_stream(source: str = "rec") -> StreamingResponse:
+        cfg_now = hub["cfg"]
+        if source == "policy":
+            base = _page_http_base(cfg_now, "policy")
+            if not base:
+                raise HTTPException(404, "모델 실행기 주소가 설정에 없습니다")
+            img_url = urljoin(base, "api/camera/cam_ext/live.jpg")
+
+            async def poll_frames():
+                while True:
+                    try:
+                        def _fetch() -> bytes:
+                            with urllib.request.urlopen(img_url, timeout=1.5) as resp:  # noqa: S310
+                                return resp.read()
+                        data = await asyncio.to_thread(_fetch)
+                        yield b"--frame\r\nContent-Type: image/jpeg\r\n\r\n" + data + b"\r\n"
+                    except (urllib.error.URLError, OSError, http.client.HTTPException):
+                        break
+                    await asyncio.sleep(0.1)
+
+            return StreamingResponse(
+                poll_frames(), media_type="multipart/x-mixed-replace; boundary=frame"
+            )
+
+        base = _page_http_base(cfg_now, "rec")
+        if not base:
+            raise HTTPException(404, "녹화기 주소가 설정에 없습니다")
+        return await _proxy_mjpeg(urljoin(base, "api/stream/cam_ext"))
 
     @app.get("/")
     def index() -> FileResponse:

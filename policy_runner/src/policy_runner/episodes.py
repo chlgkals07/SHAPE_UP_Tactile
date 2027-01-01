@@ -51,16 +51,25 @@ class EpisodeLog:
             self._save(episode)
             return dict(episode)
 
-    def status(self, checkpoint: str, limit: int = 20) -> dict[str, Any]:
+    def status(self, checkpoint: str, limit: int = 20, *, mode: str | None = None,
+               prompt: str | None = None) -> dict[str, Any]:
         with self._lock:
             episodes = list(self._episodes.values())
-            judged = [e["success"] for e in episodes
+            judged = [e for e in episodes
                       if e.get("checkpoint") == checkpoint and e.get("success") is not None]
+            scores = {key: {"judged": 0, "succeeded": 0} for key in ("blend", "temporal")}
+            for e in judged:
+                # Older logs have no recorded chunk mode. Keep them in the overall score.
+                score = scores.get(e.get("chunk_mode"))
+                if score and e.get("mode") == mode and e.get("prompt") == prompt:
+                    score["judged"] += 1
+                    score["succeeded"] += int(e["success"])
             return {
                 "active": dict(self._active) if self._active else None,
                 "recent": [dict(e) for e in reversed(episodes[-limit:])],
                 "judged": len(judged),
-                "succeeded": sum(judged),
+                "succeeded": sum(e["success"] for e in judged),
+                "by_chunk_mode": scores,
                 "path": str(self.path),
             }
 

@@ -17,6 +17,8 @@ SCHEMA = {
     "send": ["due_ns", "chunk_id", "row", "action"],
     "late": ["due_ns", "chunk_id", "row"],
     "hold": [],
+    "feedback": ["arm_recv_ns", "hand_src_ns", "arm_pos_rad", "arm_sent_rad",
+                 "hand_pos_deg", "hand_sent_deg"],
     "episode": ["id", "prompt"],
     "episode_end": ["id", "reason"],
 }
@@ -57,6 +59,16 @@ def audit(events: list[dict]) -> list[str]:
                     problems.append(f"{where}: obs {event['obs_id']} used {name} from the future")
         elif kind == "chunk":
             adopted[event["chunk_id"]] = event
+            if cfg.get("prefetch_steps"):
+                age = event["t_ns"] - event["t_obs_ns"]
+                if not 0 <= age < cfg["exec_horizon"] * cfg["dt_ns"]:
+                    problems.append(f"{where}: expired or future observation")
+                if event.get("offset") != (age + cfg["dt_ns"] // 2) // cfg["dt_ns"]:
+                    problems.append(f"{where}: wrong observation offset")
+                if not 0 <= event.get("blended", -1) <= cfg["blend_steps"]:
+                    problems.append(f"{where}: invalid overlap")
+                if event.get("blended") and state != "RUNNING":
+                    problems.append(f"{where}: blended across a hold")
         elif kind == "send":
             action = event["action"]
             if len(action) != ACTION_DIM or not all(math.isfinite(v) for v in action):
@@ -68,6 +80,9 @@ def audit(events: list[dict]) -> list[str]:
             chunk = adopted.get(event["chunk_id"])
             if chunk is None:
                 problems.append(f"{where}: send from chunk {event['chunk_id']} never adopted")
+            elif (cfg.get("prefetch_steps")
+                  and event.get("source_row") != event["row"] + chunk.get("offset", 0)):
+                problems.append(f"{where}: wrong source row")
             if not 0 <= event["row"] < cfg["exec_horizon"]:
                 problems.append(f"{where}: row {event['row']} outside 0..K-1")
             rows_per_chunk[event["chunk_id"]] = rows_per_chunk.get(event["chunk_id"], 0) + 1

@@ -1,24 +1,28 @@
 #!/usr/bin/env python3
-"""Inference launch: start follower only and move home -> pose_3."""
+"""Inference launch: start follower only and move home -> pose_4."""
 
 from launch import LaunchDescription
+from launch.actions import DeclareLaunchArgument
 from launch.actions import ExecuteProcess
 from launch.actions import LogInfo
 from launch.actions import RegisterEventHandler
 from launch.event_handlers import OnProcessExit
 from launch.event_handlers import OnProcessStart
+from launch.substitutions import LaunchConfiguration
 from launch.substitutions import PathJoinSubstitution
 from launch_ros.actions import Node
 from launch_ros.substitutions import FindPackageShare
 
 
 def generate_launch_description():
+    control_type = LaunchConfiguration('ros2_control_type')
     start_follower = ExecuteProcess(
         cmd=[
             'ros2',
             'launch',
             'open_manipulator_bringup',
             'omy_f3m_follower_ai.launch.py',
+            ['ros2_control_type:=', control_type],
         ],
         output='screen',
     )
@@ -48,12 +52,19 @@ def generate_launch_description():
             ]
         return [
             LogInfo(
-                msg='[omy_pose_bringup] READY: follower at pose_3; inference ready'
+                msg='[omy_pose_bringup] READY: follower at pose_4; inference ready'
             )
         ]
 
     return LaunchDescription([
-        LogInfo(msg='[omy_pose_bringup] Starting omy_f3m_follower_ai.launch.py...'),
+        DeclareLaunchArgument(
+            'ros2_control_type',
+            default_value='omy_f3m_smooth',
+            choices=['omy_f3m_smooth', 'omy_f3m_position'],
+            description='Follower profile for the inference session.',
+        ),
+        LogInfo(msg=['[omy_pose_bringup] Starting inference follower with ros2_control_type:=',
+                     control_type]),
         start_follower,
         RegisterEventHandler(
             OnProcessStart(
@@ -62,7 +73,7 @@ def generate_launch_description():
                     LogInfo(
                         msg=(
                             '[omy_pose_bringup] Running joint_trajectory_executor '
-                            '(home -> pose_3)...'
+                            '(home -> pose_4)...'
                         )
                     ),
                     joint_trajectory_executor,

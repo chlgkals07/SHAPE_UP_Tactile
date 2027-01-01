@@ -78,6 +78,20 @@ def test_log_driver_logs_first_and_every_nth_command():
     assert any("close" in line for line in lines)
 
 
+def test_log_driver_reports_feedback_only_when_asked():
+    command = np.arange(16.0)
+    silent, echo = LogDriver(out=lambda _line: None), LogDriver(out=lambda _line: None,
+                                                                echo_feedback=True)
+    assert echo.read_feedback() is None  # nothing commanded yet
+    for driver in (silent, echo):
+        driver.command(command)
+    assert silent.read_feedback() is None
+    feedback = echo.read_feedback()
+    np.testing.assert_array_equal(feedback.positions_degrees, command)
+    assert np.isnan(feedback.currents_milliamps).all()
+    assert not hasattr(echo, "last_sent_degrees")
+
+
 class FeedbackController(FakeController):
     def __init__(self, error=None):
         super().__init__()
@@ -103,3 +117,14 @@ def test_feedback_success_logs_nothing():
     lines = []
     driver = LeapHandDriver(FeedbackController(), log=lines.append)
     assert driver.read_feedback() == {"pos": [0.0]} and lines == []
+
+
+def test_stop_during_configuration_does_not_enable_torque():
+    def check_stop():
+        if controller.calls[-1] == ("configure",):
+            raise KeyboardInterrupt
+
+    controller = FakeController()
+    with pytest.raises(KeyboardInterrupt):
+        LeapHandDriver(controller, check_stop=check_stop).start()
+    assert controller.calls == [("connect",), ("configure",), ("close",)]

@@ -6,6 +6,7 @@ import pytest
 from leap_teleop.config import (
     LeaderGripperConfig,
     load_leader_gripper,
+    load_named_posture,
     load_postures,
     make_posture,
 )
@@ -39,6 +40,17 @@ def test_load_postures_requires_both_keys(tmp_path):
     path.write_text("open: {}\n")
     with pytest.raises(ValueError, match="fist"):
         load_postures(path)
+
+
+def test_load_named_posture_reads_pregrasp_and_rejects_missing():
+    pregrasp = load_named_posture(CONFIG_DIR / "postures.yaml", "pregrasp")
+    assert pregrasp.shape == (16,)
+    assert pregrasp[ANGLE_NAMES.index("index_mcp_side")] == -46.9
+    assert pregrasp[ANGLE_NAMES.index("ring_mcp_side")] == 44.2
+    assert pregrasp[ANGLE_NAMES.index("thumb_cmc_side")] == 91.3
+    assert pregrasp[ANGLE_NAMES.index("thumb_cmc_flex")] == 6.9
+    with pytest.raises(ValueError, match="missing"):
+        load_named_posture(CONFIG_DIR / "postures.yaml", "no_such_pose")
 
 
 def test_default_postures_are_the_full_fist_values():

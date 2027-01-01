@@ -583,9 +583,9 @@ const actDiscard = () => {
 const embedded = window.parent && window.parent !== window;
 function actReturn() {  // the Control Hub around this page owns the arm; it asks before moving
   if (state && state.recorder.state === "recording") {
-    toast("녹화 중에는 pose_3 로 복귀할 수 없습니다. 먼저 Space 로 정지하세요.", true);
+    toast("녹화 중에는 pose_4 로 복귀할 수 없습니다. 먼저 Space 로 정지하세요.", true);
   } else if (embedded) window.parent.postMessage({ type: "control_hub:return_pose3" }, "*");
-  else toast("pose_3 복귀는 Control Hub 의 '녹화' 탭에서 쓸 수 있습니다.", true);
+  else toast("pose_4 복귀는 Control Hub 의 '녹화' 탭에서 쓸 수 있습니다.", true);
 }
 const actMark = () => command("/api/record/mark", { label: "" }, "표시를 남겼습니다");
 const actZero = async () => {

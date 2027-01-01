@@ -124,3 +124,34 @@ def test_spread_fan_activates_only_on_outward_spread(setup):
     assert q_spr[1] < q_par[1] - 10.0  # MCP curl redistributed
     assert q_spr[2] > q_par[2] + 10.0  # into PIP in the rotated plane
 
+
+
+@pytest.mark.parametrize("mode", ["decoupled", "hybrid", "decoupled_fan", "hybrid_fan"])
+def test_planar_ik_continuity_and_squeeze(setup, mode):
+    hand, cfg, cal, fist, chain = setup
+    ret = make_retargeter(f"thumb_{mode}", cfg, cal, fist, chain)
+    # Extra travel is reversible and depends on aperture even below the old 10 mm cutoff.
+    assert [ret._pinch_depth_m(d) for d in (15, 10, 5, 0, 5, 10)] == pytest.approx(
+        [0.010, 0.010, 0.011, 0.012, 0.011, 0.010]
+    )
+    previous = None
+    for i, name in enumerate(["open", "pinch_index", "fist", "tripod", "open"]):
+        human = hand.human_hand(gesture_pose(hand, GESTURES[name]))
+        q = ret(Reading(timestamp=i * 0.02, human=human))
+        assert q[15] >= -5.0 - 1e-8
+        if previous is not None:
+            assert np.max(np.abs(np.degrees(ret._q_prev[2:] - previous))) <= 2.4 + 1e-8
+        previous = ret._q_prev[2:].copy()
+
+
+def test_large_negative_ip_does_not_pin_decoupled_thumb(setup):
+    from dataclasses import replace
+
+    hand, cfg, cal, fist, chain = setup
+    ret = make_retargeter("thumb_hybrid", cfg, cal, fist, chain)
+    human = hand.human_hand(gesture_pose(hand, GESTURES["open"]))
+    angles = human.angles.copy()
+    angles[cfg.sources[15]] -= 50.0
+    angles[cfg.sources[13]] += 65.0
+    q = ret._decoupled_thumb_q(replace(human, angles=angles), 1.0, 0.0, 1.0)
+    assert np.degrees(q[3]) - cfg.urdf_offset_deg[15] > -5.0

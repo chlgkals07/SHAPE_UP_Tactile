@@ -22,36 +22,45 @@ def run_teleop(
     sleep: Callable[[float], None] = time.sleep,
     log: Callable[[str], None] = print,
     publisher=None,
+    check_stop: Callable[[], None] = lambda: None,
 ) -> None:
     period = 1.0 / rate_hz
-    try:
-        driver.start()
-    except BaseException:
-        source.close()
-        raise
-
+    started = False
     last_mode = None
     try:
+        check_stop()
+        driver.start()
+        started = True
         while not source.stop_requested:
+            check_stop()
             tick_start = clock()
             reading = source.poll(tick_start)
             command = retarget(reading) if reading is not None else None
             command_time = reading.timestamp if reading is not None else None
             resolved = guard.resolve(tick_start, command, command_time)
+            check_stop()
+            if source.stop_requested:
+                break
             driver.command(resolved)
             if publisher is not None:  # record-only (Cyclo); never affects the hand
+                check_stop()
                 read = getattr(driver, "read_feedback", None)
-                publisher.publish(resolved, read() if read else None, guard.mode, reading)
+                feedback = read() if read else None
+                check_stop()
+                publisher.publish(resolved, feedback, guard.mode, reading)
             if guard.mode != last_mode:
                 last_mode = guard.mode
                 log(f"[teleop] {guard.mode}")
+            check_stop()
             sleep(max(0.0, period - (clock() - tick_start)))
     finally:
+        # Never wait for ROS executor shutdown or log flushing before torque-off.
         try:
-            if publisher is not None:
-                publisher.close()
+            if started:
+                driver.close()
         finally:
             try:
-                source.close()
+                if publisher is not None:
+                    publisher.close()
             finally:
-                driver.close()
+                source.close()

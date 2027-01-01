@@ -8,10 +8,12 @@ import cv2
 import numpy as np
 from tactile_rec import features, live
 from tactile_rec.hub import Hub
+from tactile_rec.streams.fake import FakeStream
 from tactile_rec.streams.specs import HAND_MODES
 
 from policy_runner.align_obs import ObsAligner
 from policy_runner.chunk import check_reply
+from policy_runner.commands.arm_omy import ArmOmyCommand, TrajectoryPublisher
 from policy_runner.commands.dry_run import DryRunCommand
 from policy_runner.commands.hand_udp import HandUdpCommand
 from policy_runner.config import RunnerConfig
@@ -25,7 +27,8 @@ from policy_runner.inference import (
     PolicyClient,
     ServerError,
 )
-from policy_runner.monitor import JointHistory
+from policy_runner.monitor import JointHistory, finite_list
+from policy_runner.pregrasp import Pregrasp
 from policy_runner.trace import Trace
 
 MS = 1_000_000
@@ -50,8 +53,12 @@ def synthetic_request(cfg: RunnerConfig, hub: Hub) -> dict:
         shape = features.oriented_shape(int(meta["height"]), int(meta["width"]),
                                         int(meta["rotation_deg"]), crop)
         images[name] = np.zeros(shape, dtype=np.uint8)
-    return {"state": np.zeros(ACTION_DIM, dtype=np.float32), "images": images,
-            "prompt": cfg.prompt}
+    request: dict[str, Any] = {"state": np.zeros(ACTION_DIM, dtype=np.float32), "images": images,
+                               "prompt": cfg.prompt}
+    if cfg.manifest.tactile:
+        request["tactile"] = {place: np.zeros((taxels, 3), dtype=np.float32)
+                              for place, taxels in cfg.manifest.tactile.items()}
+    return request
 
 
 def finite_max(values: np.ndarray) -> float | None:
@@ -60,24 +67,46 @@ def finite_max(values: np.ndarray) -> float | None:
 
 
 class Runner:
-    def __init__(self, cfg: RunnerConfig, hub: Hub | None = None):
+    def __init__(self, cfg: RunnerConfig, hub: Hub | None = None,
+                 arm_publisher: TrajectoryPublisher | None = None):
         self.cfg = cfg
         self.hub = hub or Hub(cfg.rig)
         self.clock = self.hub.clock
         self.trace_path = cfg.trace_dir / f"{time.strftime('%Y-%m-%d_%H%M%S')}.jsonl"
         self.trace = Trace(self.trace_path)
-        self.aligner = ObsAligner(self.hub, cfg.cameras, cfg.max_age_ms, cfg.max_skew_ms)
+        self.aligner = ObsAligner(self.hub, cfg.cameras, cfg.max_age_ms, cfg.max_skew_ms,
+                                  cfg.manifest.tactile)
         self.client = PolicyClient(cfg.endpoint, cfg.connect_timeout_s, cfg.manifest)
         self.worker = InferenceWorker(self.client, self.aligner, cfg.prompt, self.clock,
                                       cfg.infer_timeout_s, cfg.manifest.pred_horizon, cfg.dt_ns,
                                       cfg.max_failures, int(cfg.obs_fail_after_ms * MS),
                                       self.trace)
         self.dry_run = DryRunCommand()
-        self.commands: list[Any] = [self.dry_run]
-        if cfg.mode == "hand":
-            self.commands.append(HandUdpCommand(*cfg.hand_udp, cfg.rig.dataset.arm_dof))
+        self.arm_cmd: ArmOmyCommand | None = None
+        self.commands: list[Any] = []
+        if cfg.mode in ("arm", "live"):
+            assert cfg.arm is not None
+            self.arm_cmd = ArmOmyCommand(
+                self.hub, cfg.arm, cfg.max_age_ms[cfg.rig.dataset.arm_state],
+                publisher=arm_publisher,
+            )
+            self.commands.append(self.arm_cmd)
+        pregrasp = None
+        if cfg.mode in ("hand", "live"):
+            if cfg.pregrasp is None:
+                raise StartError("hand control requires pregrasp settings")
+            hand = HandUdpCommand(*cfg.hand_udp, cfg.rig.dataset.arm_dof)
+            self.commands.append(hand)
+            name = cfg.rig.dataset.hand
+            pregrasp = Pregrasp(cfg.pregrasp, self.hub.streams[name], cfg.max_age_ms[name], hand)
+            self.worker.start_check = pregrasp.check_input
+        self.commands.append(self.dry_run)
         self.executor = Executor(cfg.dt_ns, cfg.exec_horizon, self.worker, self.commands,
-                                 self.trace)
+                                 self.trace, prefetch_steps=cfg.prefetch_steps,
+                                 blend_steps=cfg.blend_steps, pregrasp=pregrasp,
+                                 chunk_mode=cfg.chunk_mode, ensemble_decay=cfg.ensemble_decay,
+                                 smoothing_alpha=cfg.smoothing_alpha,
+                                 hand_start=cfg.rig.dataset.arm_dof)
         self._stopping = threading.Event()
         self._ticker = threading.Thread(target=self._tick_forever, name="policy-ticks",
                                         daemon=True)
@@ -88,12 +117,20 @@ class Runner:
         self.warmup_ms: float | None = None
 
     def start(self) -> None:
+        if (self.executor.pregrasp is not None
+                and isinstance(self.hub.streams[self.cfg.rig.dataset.hand], FakeStream)):
+            raise StartError("hand/live requires measured LEAP feedback; use dry_run for fake rigs")
         try:
             self.client.connect()
         except (Disconnected, ServerError) as error:
             raise StartError(str(error)) from error
         self.warmup_ms = self.warm_up()
         self.hub.start()
+        if self.arm_cmd is not None:
+            try:
+                self.arm_cmd.open()
+            except (OSError, RuntimeError, ValueError, ImportError) as error:
+                raise StartError(f"arm publisher failed to open: {error}") from error
         self.worker.start()
         self._ticker.start()
         self.started = True
@@ -140,6 +177,11 @@ class Runner:
         episode = self.episodes.begin(now_ns, prompt=self.prompt, mode=self.cfg.mode,
                                       checkpoint=self.cfg.manifest.checkpoint,
                                       exec_horizon=self.cfg.exec_horizon,
+                                      prefetch_steps=self.cfg.prefetch_steps,
+                                      blend_steps=self.cfg.blend_steps,
+                                      chunk_mode=self.cfg.chunk_mode,
+                                      ensemble_decay=self.cfg.ensemble_decay,
+                                      smoothing_alpha=self.cfg.smoothing_alpha,
                                       trace=self.trace_path.name)
         if episode is None:
             return
@@ -149,7 +191,6 @@ class Runner:
 
     def disarm(self) -> None:
         self.executor.disarm(self.clock.now_ns())
-        self.worker.clear()
         self.end_episode("stop")
 
     def end_episode(self, reason: str) -> None:
@@ -175,7 +216,21 @@ class Runner:
         sent = self.dry_run.status()
         held = self.executor.state in (RUNNING, HOLD) and sent["sent"] > self._sent_before_arm
         command = sent["last"] if held else None
-        self.history.add(now_ns, self.measured(), command)
+        measured = self.measured()
+        self.history.add(now_ns, measured, command)
+        if self.episodes.active:
+            dataset = self.cfg.rig.dataset
+            arm = self.hub.streams[dataset.arm_state].latest()
+            hand = self.hub.streams[dataset.hand].latest()
+            self.trace.write(
+                "feedback", now_ns,
+                arm_recv_ns=arm.t_recv_ns if arm else None,
+                hand_src_ns=hand.t_src_ns if hand else None,
+                arm_pos_rad=finite_list(arm.data["pos"][:dataset.arm_dof]) if arm else None,
+                arm_sent_rad=self.arm_cmd.status()["last"] if self.arm_cmd else None,
+                hand_pos_deg=finite_list(hand.data["pos"]) if hand else None,
+                hand_sent_deg=finite_list(hand.data["sent"]) if hand else None,
+            )
         if self.episodes.active and self.executor.state == FAULT:
             self.end_episode(f"fault: {self.executor.last_problem}")
 
@@ -199,6 +254,8 @@ class Runner:
         return encoded.tobytes() if ok else None
 
     def reset(self) -> None:
+        if self.executor.state != FAULT:
+            return
         self.worker.clear()
         self.worker.clear_fault()
         self.end_episode(f"fault: {self.executor.last_problem}")
@@ -234,7 +291,8 @@ class Runner:
             "server_checkpoint": (self.client.metadata.get("manifest") or {}).get("checkpoint"),
             "prompt": self.prompt,
             "cameras": list(self.cfg.cameras),
-            "episodes": self.episodes.status(self.cfg.manifest.checkpoint),
+            "episodes": self.episodes.status(self.cfg.manifest.checkpoint, mode=self.cfg.mode,
+                                             prompt=self.prompt),
             "warmup_ms": self.warmup_ms,
             "streams": {
                 name: {**health[name].to_json(), "obs_age_ms": obs_age_ms.get(name),
@@ -242,9 +300,11 @@ class Runner:
                 for name in self.cfg.required_streams
             },
             "infer": infer,
+            "pregrasp": executor["pregrasp"],
             "chunk": executor["chunk"],
             "ticks": executor["ticks"],
-            "hand": self.hand_status(now_ns),
+            "hand": {**self.hand_status(now_ns), "clips": executor["hand_clips"]},
+            "arm": self.arm_cmd.status() if self.arm_cmd is not None else None,
             "sent": self.dry_run.status(),
             "problems": problems[-10:],
             "trace": str(self.trace_path),

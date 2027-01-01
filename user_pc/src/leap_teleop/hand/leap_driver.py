@@ -16,7 +16,9 @@ FAILURE_LOG_INTERVAL_S = 1.0
 class LeapHandDriver:
     def __init__(self, controller: LeapHandHardwareController,
                  log: Callable[[str], None] = print,
-                 clock: Callable[[], float] = time.monotonic) -> None:
+                 clock: Callable[[], float] = time.monotonic, *,
+                 check_stop: Callable[[], None] = lambda: None) -> None:
+        self._check_stop = check_stop
         self._controller = controller
         self._log = log
         self._clock = clock
@@ -25,10 +27,12 @@ class LeapHandDriver:
     def start(self) -> None:
         try:
             self._controller.connect()
+            self._check_stop()
             self._controller.configure()
+            self._check_stop()
             self._controller.enable_torque()
         except BaseException:
-            self._controller.close()
+            self.close()
             raise
 
     def command(self, angles_degrees: np.ndarray) -> None:

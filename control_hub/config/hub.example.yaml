@@ -50,15 +50,12 @@ envs:
     - unset PYTHONPATH ROS_DOMAIN_ID RMW_IMPLEMENTATION ZENOH_CONFIG_OVERRIDE
     - cd "{repo}/policy_runner"
     - source .venv/bin/activate
-  # 모델 서버: openpi-RLT (feat/omy-leap) 를 자기 venv 로 돌린다. 위치와 체크포인트는 hub 를 띄운 셸의
-  # ~/.bashrc 에서 OPENPI_DIR, OMY_LEAP_CKPT 로 바꾼다. 체크포인트를 바꾸면 OMY_LEAP_CHECKPOINT_ID,
-  # OMY_LEAP_NORM_STATS_ID 와 policy_runner 의 manifest 도 같이 바꾼다.
-  # 메모리: pi0.5 추론은 최대 6.4 GiB 를 썼다 (2026-12-24, 14 GB 제한). 0.6 은 16 GB 에서 약 9.6 GB.
-  openpi:
+  # 모델 서버: SHAPE_UP_Policy 레포가 모델마다 자기 venv 로 돌린다. 체크포인트와 포트는 그 레포의
+  # deployments/*.yaml 에 적는다. 레포가 다른 위치면 hub 를 띄운 셸의 ~/.bashrc 에서 SHAPE_UP_POLICY 로 바꾼다.
+  # 메모리: pi0.5 추론은 최대 6.4 GiB 를 썼다 (2026-12-24, 14 GB 제한). 모델은 하나씩만 켠다.
+  model_server:
     - unset PYTHONPATH ROS_DOMAIN_ID RMW_IMPLEMENTATION ZENOH_CONFIG_OVERRIDE
-    - cd "${OPENPI_DIR:-$HOME/openpi-RLT}"
-    - source .venv/bin/activate
-    - export XLA_PYTHON_CLIENT_MEM_FRACTION=${XLA_PYTHON_CLIENT_MEM_FRACTION:-0.6}
+    - cd "${SHAPE_UP_POLICY:-$HOME/SHAPE_UP_Policy}"
     - export JAX_COMPILATION_CACHE_DIR="${JAX_COMPILATION_CACHE_DIR:-$HOME/.cache/jax_openpi}"
 
 # 모든 프로세스의 로그에 적용되는 힌트 (가이드 "문제 해결" 표)
@@ -91,25 +88,25 @@ processes:
       - {match: "Address already in use", hint: "zenohd 가 이미 떠 있다. 그대로 쓰면 된다 (이 창은 닫는다)"}
 
   arm_pose3:
-    title: 팔 텔레옵 기본 자세 (pose_3)
-    short: pose_3
+    title: 팔 텔레옵 기본 자세 (pose_4)
+    short: pose_4
     group: Robot PC
     host: robot_container
     env: robot_ros
     cmd: ros2 launch omy_pose_bringup omy_ai_pose3.launch.py
     requires: [zenoh_port]
     conflicts: [arm_stock, arm_inference_pose3, pack, unpack]
-    ready: {log: "\\[omy_pose_bringup\\] READY: follower and leader synced at pose_3"}
+    ready: {log: "\\[omy_pose_bringup\\] READY: follower and leader synced at pose_[34]"}
     stop_grace_s: 15
     help: |
-      기본 텔레옵 bringup (순정 omy_ai 기준 pose_3, 기존 12/07 설정과 동일하게 텔레옵 중 중력보상 OFF).
-      1) follower 가 home → pose_3 로 이동
-      2) leader 가 Current Mode 로 pose_3 에 이동해 홀드 대기 ("준비됨")
+      기본 텔레옵 bringup (순정 omy_ai 기준 pose_4, 기존 12/07 설정과 동일하게 텔레옵 중 중력보상 OFF).
+      1) follower 가 home → pose_4 로 이동
+      2) leader 가 Current Mode 로 pose_4 에 이동해 홀드 대기 ("준비됨")
       3) 작업자가 leader 를 손으로 잡고 약 2° 살짝 움직이면 모든 토크를 0.15초간 0 으로 감쇠하고
          gravity_compensation_controller 를 끈 뒤 텔레옵 broadcaster 를 켠다.
       먼저 "로봇 중복 실행 확인" 도구로 follower/leader 가 이미 떠 있지 않은지 본다.
     confirm_start:
-      - 작업 공간을 비웠고 비상 정지 수단을 확인했다. 누르는 즉시 follower 와 leader 가 pose_3 로 움직인다
+      - 작업 공간을 비웠고 비상 정지 수단을 확인했다. 누르는 즉시 follower 와 leader 가 pose_4 로 움직인다
       - LEAP 은 주먹 상태다 (팔이 움직이는 동안 손은 주먹)
       - 준비됨이 뜨면 leader 를 손으로 잡고 약 2° 살짝 움직여 홀드 해제(중력보상 OFF) 후 텔레옵을 시작한다
     confirm_stop:
@@ -117,31 +114,36 @@ processes:
     hints:
       - {match: "BULK_READ_FAIL", ignore: true}
       - {match: "Multi-turn|0xc", hint: "Debug USB + Dynamixel Wizard 로 Clear 한다 (10/09 문서 부록 A). Factory Reset 금지"}
-      - {match: "package 'omy_pose_bringup' not found|omy_leader_sync_controller", hint: "컨테이너에 pose_3 패키지가 빌드되지 않았다. ./robot_pc/deploy_to_robot.sh 실행"}
+      - {match: "package 'omy_pose_bringup' not found|omy_leader_sync_controller", hint: "컨테이너에 pose_4 패키지가 빌드되지 않았다. ./robot_pc/deploy_to_robot.sh 실행"}
 
   arm_inference_pose3:
-    title: 팔 추론용 bringup (pose_3, follower 단독)
-    short: pose_3
+    title: 팔 추론용 bringup (pose_4, follower 단독)
+    short: pose_4
     group: Robot PC
     host: robot_container
     env: robot_ros
     cmd: ros2 launch omy_pose_bringup omy_inference_pose3.launch.py
+    flags:
+      - {id: smooth, group: 팔 모터 프로파일, label: "Smooth (추론 기본)", arg: "ros2_control_type:=omy_f3m_smooth", default: true}
+      - {id: position, group: 팔 모터 프로파일, label: "Position (기존 설정)", arg: "ros2_control_type:=omy_f3m_position"}
     requires: [zenoh_port]
     conflicts: [arm_stock, arm_pose3, pack, unpack]
-    ready: {log: "\\[omy_pose_bringup\\] READY: follower at pose_3"}
+    ready: {log: "\\[omy_pose_bringup\\] READY: follower at pose_[34]"}
     stop_grace_s: 15
     help: |
-      추론용 bringup (순정 omy_ai 기준 pose_3). leader 없이 follower 만 띄우고 home → pose_3 로 이동한다.
+      추론용 follower 를 기본 Smooth 모드로 켜고 home → pose_4 로 이동한다.
+      프로파일은 시작부터 자세 복귀까지 유지된다. 기존 동작과 비교하려면 시작 전에 Position 을 선택한다.
       준비되면 정책 클라이언트에서 /leader/joint_trajectory 또는 /arm_controller 로 제어한다.
     confirm_start:
-      - 작업 공간을 비웠고 비상 정지 수단을 확인했다. 누르는 즉시 follower 가 pose_3 로 움직인다
+      - 작업 공간을 비웠고 비상 정지 수단을 확인했다. 누르는 즉시 follower 가 pose_4 로 움직인다
       - LEAP 은 주먹 상태다 (팔이 움직이는 동안 손은 주먹)
     confirm_stop:
       - 팔을 손으로 받치고 있다 (끄면 팔이 처질 수 있다)
     hints:
+      - {match: "SYNC_READ_FAIL|FastSyncRead Rx Fail|Dynamixel (Read|Write) Fail|Deactivating following hardware components", hint: "팔 모터 통신 오류. 추론을 중지하고 통신과 /joint_states 갱신을 확인한다. 컨트롤러가 비활성화되면 자세 복귀도 실패할 수 있다."}
       - {match: "BULK_READ_FAIL", ignore: true}
       - {match: "Multi-turn|0xc", hint: "Debug USB + Dynamixel Wizard 로 Clear 한다 (10/09 문서 부록 A). Factory Reset 금지"}
-      - {match: "package 'omy_pose_bringup' not found", hint: "컨테이너에 pose_3 패키지가 빌드되지 않았다. ./robot_pc/deploy_to_robot.sh 실행"}
+      - {match: "package 'omy_pose_bringup' not found", hint: "컨테이너에 pose_4 패키지가 빌드되지 않았다. ./robot_pc/deploy_to_robot.sh 실행"}
 
   arm_stock:
     title: 팔 bringup 순정 (omy_ai)
@@ -167,7 +169,7 @@ processes:
       - {match: "BULK_READ_FAIL", ignore: true}
 
   leader_pose3:
-    title: 리더 단독 정렬 (pose_3)
+    title: 리더 단독 정렬 (pose_4)
     short: 리더 정렬
     group: Robot PC
     host: robot_container
@@ -178,17 +180,17 @@ processes:
     ready: {log: "LeaderSyncGravityCompensationController activated"}
     stop_grace_s: 10
     help: |
-      follower 없이 leader(OMY-L100)만 단독으로 띄워 pose_3 자세로 정렬·홀드한다.
+      follower 없이 leader(OMY-L100)만 단독으로 띄워 pose_4 자세로 정렬·홀드한다.
       리더 관절 정렬이나 모터 오류(Overload 등)를 확인할 때 사용한다.
       팔 텔레옵(arm_pose3, arm_stock)과는 동시에 켤 수 없다.
     confirm_start:
-      - leader 주변 공간이 비어 있다. 누르는 즉시 leader 가 pose_3 로 움직인다
+      - leader 주변 공간이 비어 있다. 누르는 즉시 leader 가 pose_4 로 움직인다
     confirm_stop:
       - leader 를 손으로 받치고 있다 (끄면 leader 가 처질 수 있다)
     hints:
       - {match: "Overload Error|Hardware error occurred", hint: "해당 ID 모터에 과부하/하드웨어 오류가 발생했다. 케이블 끼임·기구 걸림·발열을 확인한다"}
       - {match: "Failed to open the port \\[/dev/ttyUSB0\\]", hint: "Robot PC 에 leader USB(/dev/ttyUSB0)가 연결되지 않았거나 다른 프로세스가 점유 중이다"}
-      - {match: "package 'omy_pose_bringup' not found|omy_leader_sync_controller", hint: "컨테이너에 pose_3 패키지가 빌드되지 않았다. ./robot_pc/deploy_to_robot.sh 실행"}
+      - {match: "package 'omy_pose_bringup' not found|omy_leader_sync_controller", hint: "컨테이너에 pose_4 패키지가 빌드되지 않았다. ./robot_pc/deploy_to_robot.sh 실행"}
 
   robot_precheck:
     title: 로봇 중복 실행 확인
@@ -216,7 +218,7 @@ processes:
     help: arm_controller 와 joint_state_broadcaster 가 active 여야 한다.
 
   arm_return_pose3:
-    title: pose_3로 복귀 (에피소드 리셋)
+    title: pose_4로 복귀 (에피소드 리셋)
     group: Robot PC
     kind: tool
     host: robot_container
@@ -226,16 +228,16 @@ processes:
     not_while_recording: true
     requires: [zenoh_port]
     conflicts: [pack, unpack]
-    ready: {log: "\\[omy_pose_bringup\\] READY: .*returned to pose_3"}
+    ready: {log: "\\[omy_pose_bringup\\] READY: .*returned to pose_[34]"}
     confirm_start:
-      - 작업 공간과 물체 주변이 비어 있어 팔이 pose_3로 복귀해도 안전하다
+      - 작업 공간과 물체 주변이 비어 있어 팔이 pose_4로 복귀해도 안전하다
     help: |
-      에피소드 수집이 끝난 뒤 bringup 을 끄지 않고 pose_3 로 복귀한다.
-      - '팔 텔레옵 기본 자세 (pose_3)' 실행 중: leader 연결을 잠시 끊고 follower/leader 둘 다 pose_3 로 복귀·홀드 대기하며,
+      에피소드 수집이 끝난 뒤 bringup 을 끄지 않고 pose_4 로 복귀한다.
+      - '팔 텔레옵 기본 자세 (pose_4)' 실행 중: leader 연결을 잠시 끊고 follower/leader 둘 다 pose_4 로 복귀·홀드 대기하며,
         leader 를 손으로 잡고 약 2° 움직이면 중력보상이 꺼지며 텔레옵이 재개된다.
-      - '팔 추론용 bringup (pose_3, follower 단독)' 실행 중: follower 만 pose_3 로 복귀한다.
+      - '팔 추론용 bringup (pose_4, follower 단독)' 실행 중: follower 만 pose_4 로 복귀한다.
     hints:
-      - {match: "package 'omy_pose_bringup' not found|No executable found", hint: "컨테이너에 pose_3 패키지가 빌드되지 않았다. ./robot_pc/deploy_to_robot.sh 실행"}
+      - {match: "package 'omy_pose_bringup' not found|No executable found", hint: "컨테이너에 pose_4 패키지가 빌드되지 않았다. ./robot_pc/deploy_to_robot.sh 실행"}
 
   leader_echo:
     title: leader 값 한 번 읽기
@@ -323,7 +325,8 @@ processes:
       # 16-DoF 자유 제어: 손가락 12관절은 affine 유지, 엄지 중수골 대립 증폭 (+ 손가락 펼침 회전)
       - {id: oppose_decoupled_fan, group: 리타게팅 방식, label: "16-DoF: 엄지 대립 + 펼침 회전 (엄지 단독)", arg: "--thumb decoupled_fan"}
       - {id: oppose_hybrid_fan, group: 리타게팅 방식, label: "16-DoF: 엄지 대립 + 펼침 회전 (손가락 보조)", arg: "--thumb hybrid_fan"}
-      - {id: oppose_decoupled, group: 리타게팅 방식, label: "16-DoF: 엄지 대립만 (펼침 회전 끔)", arg: "--thumb decoupled"}
+      - {id: oppose_decoupled, group: 리타게팅 방식, label: "16-DoF: 엄지 대립만 (펼침 회전 끔, 엄지 단독)", arg: "--thumb decoupled"}
+      - {id: oppose_hybrid, group: 리타게팅 방식, label: "16-DoF: 엄지 대립만 (펼침 회전 끔, 손가락 보조)", arg: "--thumb hybrid"}
       # 가이드: 새 IK 위에서 정해진 동작으로 이끈다. 12/28 현재 시뮬레이션에서만 확인
       - {id: guide, group: 리타게팅 방식, label: "가이드: 핀치·감싸쥐기", arg: "--thumb tactile --grasp primitives"}
       - {id: guide_top, group: 리타게팅 방식, label: "가이드: 위에서 컵 잡기 (이 동작만)", arg: "--thumb tactile --grasp top"}
@@ -542,28 +545,51 @@ processes:
   # ------------------------------------------------------------------ User PC: 정책 실행
   policy_server:
     title: 모델 서버 π0.5 (:8000)
+    short: π0.5
     group: User PC
-    env: openpi
+    env: model_server
     page: policy
-    cmd: >-
-      python scripts/serve_policy.py --port 8000 policy:checkpoint --policy.config=pi05_omy_leap
-      --policy.dir="${OMY_LEAP_CKPT:-checkpoints/pi05_omy_leap/current}"
-    conflicts: [policy_fake_server]
+    cmd: scripts/serve.sh deployments/pi05.yaml
+    conflicts: [policy_server_gr00t, policy_server_ftp1, policy_fake_server]
     ready: {check: policy_server_up}
     help: |
-      이 PC 의 GPU 로 π0.5 를 띄운다. 모델을 다 읽으면 "준비됨"이 된다. 그다음 모델 실행기를 켠다.
-      첫 요청은 컴파일 때문에 1분 넘게 걸릴 수 있다 (실행기의 warmup_timeout_s 안에 끝나야 한다).
-      GPU 서버를 ssh 터널로 쓸 때는 이것을 켜지 않는다 (같은 8000 포트).
-      서버는 0.0.0.0 에 열리고 로그인이 없다. 믿을 수 있는 망에서만 켠다.
-    hints:
-      - {match: "connection rejected \\(200 OK\\)", ignore: true}      # Hub 의 /healthz 점검
-      - {match: "slow_operation_alarm|Trying algorithm", ignore: true}  # 첫 요청 컴파일
+      이 PC 의 GPU 로 π0.5 를 띄운다. 첫 추론(컴파일, 1분 넘게 걸릴 수 있다)까지 끝나면 "준비됨"이 된다.
+      그다음 모델 실행기를 켠다. GPU 서버를 ssh 터널로 쓸 때는 이것을 켜지 않는다 (같은 8000 포트).
+    hints: &model_server_hints
+      - {match: "slow_operation_alarm|Trying algorithm", ignore: true}  # 첫 추론 컴파일
       - {match: "libtpu|EXPERIMENTAL_ORBAX", ignore: true}              # JAX 가 켜질 때마다 찍는 안내
-      - {match: "opening handshake failed|no close frame received or sent", ignore: true}  # 컴파일 중 점검이 먼저 끊음
-      - {match: "scripts/serve_policy.py.*No such file|\\.venv/bin/activate", hint: "openpi-RLT 가 없거나 venv 가 없다. OPENPI_DIR 을 확인하고 그 안에서 uv sync 한다"}
-      - {match: "pi05_omy_leap.*not found", hint: "openpi-RLT 가 feat/omy-leap 브랜치가 아니다"}
-      - {match: "RESOURCE_EXHAUSTED|Out of memory", hint: "GPU 메모리가 부족하다. nvidia-smi 로 다른 프로그램을 끈다"}
+      - {match: "scripts/serve.sh.*No such file", hint: "SHAPE_UP_Policy 레포가 없다. 다른 위치면 SHAPE_UP_POLICY 를 지정한다"}
+      - {match: "no environment for", hint: "모델 환경이 없다. SHAPE_UP_Policy 에서 scripts/setup.sh <모델> 을 실행한다"}
+      - {match: "fill in manifest|no checkpoint at", hint: "SHAPE_UP_Policy/deployments 의 yaml 에 체크포인트 위치와 이름을 채운다"}
+      - {match: "RESOURCE_EXHAUSTED|[Oo]ut of memory", hint: "GPU 메모리가 부족하다. nvidia-smi 로 다른 프로그램을 끈다"}
       - {match: "[Aa]ddress already in use", hint: "8000 포트를 다른 서버나 ssh 터널이 쓰고 있다"}
+
+  policy_server_gr00t:
+    title: 모델 서버 GR00T N1.7 (:8000)
+    short: GR00T N1.7
+    group: User PC
+    env: model_server
+    page: policy
+    cmd: scripts/serve.sh deployments/gr00t_n17.yaml
+    conflicts: [policy_server, policy_server_ftp1, policy_fake_server]
+    ready: {check: policy_server_up}
+    help: |
+      이 PC 의 GPU 로 GR00T N1.7 을 띄운다. 모델 실행기는 "GR00T 로 실행" 을 켜고 시작한다.
+    hints: *model_server_hints
+
+  policy_server_ftp1:
+    title: 모델 서버 FTP-1 촉각 (:8000)
+    short: FTP-1 촉각
+    group: User PC
+    env: model_server
+    page: policy
+    cmd: scripts/serve.sh deployments/ftp1.yaml
+    conflicts: [policy_server, policy_server_gr00t, policy_fake_server]
+    ready: {check: policy_server_up}
+    help: |
+      이 PC 의 GPU 로 FTP-1 을 띄운다. 촉각 8곳을 입력으로 쓴다. 모델 실행기는 "FTP-1 로 실행" 을 켜고 시작한다.
+      켜기 전에 손에 아무것도 닿지 않은 상태에서 "촉각 영점" 을 한다. 녹화할 때와 기준이 같아야 한다.
+    hints: *model_server_hints
 
   policy:
     title: 모델 실행기 (policy-runner)
@@ -572,26 +598,43 @@ processes:
     page: policy
     cmd: policy-runner run config/runner.yaml
     flags:
-      - {id: allow_hand, label: "손 UDP 허용 (runner.yaml 이 mode: hand 일 때)", arg: --allow-hand, default: false}
+      - {id: chunk_blend, group: 청크 결합, label: "Blend (기존)", arg: --chunk-mode blend, default: true}
+      - {id: chunk_temporal, group: 청크 결합, label: "Temporal Ensembling", arg: --chunk-mode temporal}
+      - {id: mode_dry_run, group: 실행 모드, label: "dry_run · 명령 전송 안 함", arg: --mode dry_run, default: true}
+      - {id: mode_hand, group: 실행 모드, label: "hand · 손만", arg: --mode hand}
+      - {id: mode_arm, group: 실행 모드, label: "arm · 팔만", arg: --mode arm}
+      - {id: mode_live, group: 실행 모드, label: "live · 팔과 손", arg: --mode live}
+      - {id: allow_hand, label: "손 UDP 허용 (hand / live)", arg: --allow-hand, default: false}
+      - {id: allow_arm, label: "팔 명령 허용 (arm / live, follower 단독)", arg: --allow-arm, default: false}
+      - {id: gr00t, label: "GR00T 로 실행 (끄면 runner.yaml 의 manifest)", arg: --manifest config/manifest.gr00t_n17.yaml, default: false}
+      - {id: ftp1, label: "FTP-1 로 실행 (촉각 사용)", arg: --manifest config/manifest.ftp1.yaml, default: false}
+    requires: [policy_server_up]
     conflicts: [recorder, recorder_fake, camera_ros, check_hand, check_glove, check_tactile_a,
                 check_tactile_b, check_cam_wrist, check_cam_ext, tactile_values, tactile_zero]
     ready: {check: policy_ui}
     help: |
       rig 의 팔·손·카메라를 녹화기와 같은 규칙으로 정렬해 정책 서버에 보내고, 받은 chunk 를 30 Hz 로 실행한다.
-      켜지면 "모델 실행" 페이지에서 시작/정지/리셋을 누른다. mode: dry_run 이면 아무 데도 보내지 않는다.
+      모델 실행기 ⋯ 에서 실행 모드를 선택한다. 기본값은 dry_run 이며 팔과 손에 명령을 보내지 않는다.
+      hand 는 '손 UDP 허용', arm 은 '팔 명령 허용', live 는 둘 다 필요하다. 팔은 follower 단독(arm_inference_pose3)으로 켠다.
+      hand와 live에서는 매번 시작할 때 손을 pregrasp로 복귀시킨다. 16개 관절의 실측 오차가 모두 허용 범위에 들어온 뒤 추론한다.
+      모드를 바꾸려면 모델 실행기를 끄고 다시 선택해 켠다. runner.yaml 은 바뀌지 않는다.
       runner.yaml 은 policy_runner/config/runner.example.yaml 을 복사해 서버 주소와 manifest 를 맞춘다.
     hints:
       - {match: "manifest differs", hint: "서버의 체크포인트와 runner 의 manifest 가 다르다. 메시지에 나온 항목을 맞춘다"}
       - {match: "cannot connect", hint: "정책 서버가 꺼져 있거나 주소가 틀렸다. policy-runner probe config/runner.yaml 로 먼저 확인한다"}
-      - {match: "start with --allow-hand", hint: "mode: hand 는 '손 UDP 허용' 을 켜야 시작된다"}
+      - {match: "start with --allow-hand", hint: "mode: hand / live 는 '손 UDP 허용' 을 켜야 시작된다"}
+      - {match: "start with --allow-arm", hint: "mode: arm / live 는 '팔 명령 허용' 을 켜야 시작된다"}
+      - {match: "external publisher active", hint: "리더 텔레옵(arm_pose3)이 켜져 있다. 팔 추론용 bringup(follower 단독)으로 바꿔 켠다"}
+      - {match: "arm start jump", hint: "모델의 첫 팔 목표가 현재 자세와 크게 다르다. 팔을 pose_4 로 복귀시킨 뒤 다시 시도한다"}
 
   policy_fake_server:
     title: 가짜 모델 서버 (hold)
+    short: 가짜 서버
     trial: true
     group: User PC
     env: policy
     page: policy
-    conflicts: [policy_server]
+    conflicts: [policy_server, policy_server_gr00t, policy_server_ftp1]
     ready: {check: policy_server_up}
     cmd: policy-runner fake-server --manifest config/manifest.example.yaml --delay-ms 150
     help: 받은 state 를 그대로 50 행으로 돌려주는 서버. 실제 서버 없이 정책 실행기와 leap_policy 를 확인한다.
@@ -601,16 +644,20 @@ processes:
     group: User PC
     env: teleop
     page: policy
-    cmd: python3 -m leap_teleop.cli --source policy --safe-pose fist --release-timeout 5 --record-udp
+    cmd: python3 -m leap_teleop.cli --source policy --release-timeout 5 --record-udp
     flags:
       - {id: dry_run, label: "dry-run (LEAP 을 건드리지 않고 로그만)", arg: --dry-run, default: false}
+      - {id: safe_pregrasp, group: 대기 자세, label: "학습 시작 자세 (pregrasp, 컵 잡기용)", arg: "--safe-pose pregrasp", default: true}
+      - {id: safe_fist, group: 대기 자세, label: "주먹 (fist, 안전 이동용)", arg: "--safe-pose fist"}
+      - {id: safe_open, group: 대기 자세, label: "편 손 (open)", arg: "--safe-pose open"}
     conflicts: [leap_manus, leap_leader, leap_zero, leap_check, leap_torque_test, leap_joint_sweep, leap_fist]
     ready: {log: "\\[teleop\\] waiting"}
     help: |
       정책 실행기가 127.0.0.1:47810 으로 보내는 손 목표(deg)를 그대로 LEAP 에 보낸다. USB 는 이 프로세스만 연다.
-      목표가 0.5 초 끊기면 마지막 값을 유지하고, 5 초 끊기면 safe-pose(주먹)로 간다.
+      목표가 0.5 초 끊기면 마지막 값을 유지하고, 5 초 끊기면 선택한 대기 자세(safe-pose, 기본 pregrasp)로 간다.
       5 초는 정책 실행기의 연속 실패 FAULT(약 3.1 초)보다 늦게 잡은 값이다.
       --record-udp 로 손 feedback 을 정책 실행기에 보낸다. 이것이 없으면 관측의 hand 가 비어 시작되지 않는다.
+      dry-run은 연결 확인용으로 명령값을 손 자세로 보낸다. 실행기의 hand와 live에서 시작 자세 검사를 통과할 수 없다.
     confirm_start:
       - {text: "LEAP 5V 를 편 손으로 켰고 차단 수단이 손 닿는 곳에 있다", unless_flag: dry_run}
       - {text: "손가락 주변에 손·케이블이 없다", unless_flag: dry_run}
@@ -723,6 +770,23 @@ processes:
       rig.yaml 에 cam_ext 를 넣은 뒤에 쓴다 (serial 필수). 설정 fps 유지,
       meta.serial 과 model 이 외부 카메라의 것인지 본다.
 
+  cam_align:
+    title: 카메라 정렬 (D435i OpenCV)
+    short: 카메라 정렬
+    group: User PC
+    env: recorder
+    cmd: python3 "{repo}/control_hub/scripts/cam_align.py" --port 8812 --rig "{repo}/recorder/config/rig.yaml"
+    requires: [cam_ext_usb]
+    conflicts: [recorder, policy, check_cam_ext]
+    ready: {check: cam_align_ui}
+    help: |
+      2026-12-28 18:01 기준 외부 카메라(D435i) 화면의 알루미늄 프로파일·검은 매트 사다리꼴
+      가이드를 OpenCV 로 오버레이하고 실시간 정렬 오차(좌우·상하·기울기·거리)를 측정한다.
+      D435i 를 직접 여므로 녹화기·모델 실행기와 동시에 켤 수 없다. 정렬이 끝나면 끄고 녹화기를 켠다.
+    hints:
+      - {match: "연결되어 있지 않습니다|No RealSense|연결된 RealSense", hint: "D435i USB 연결과 rig.yaml 의 cam_ext.serial 을 확인한다"}
+      - {match: "failed|busy|claim", hint: "녹화기나 모델 실행기가 D435i 를 열고 있는지 확인한다"}
+
 checks:
   robot_ping:
     title: 로봇 ping
@@ -779,6 +843,10 @@ checks:
     link: 모델 실행기 열기
     page: policy
     help: 모델 실행기가 꺼져 있다. 모델 실행 화면에서 켠다.
+  cam_align_ui:
+    title: 카메라 정렬 서버 (:8812)
+    http: "http://127.0.0.1:8812/healthz"
+    help: 카메라 정렬 서버가 꺼져 있다. 왼쪽 메뉴의 "카메라 정렬"에서 켠다.
 
 # 실행표. 가이드의 "켜는 순서": LEAP 5V(편 손) → Manus 노드 → zenohd → omy_ai_pose3 → leap_* → 녹화
 profiles:
@@ -801,7 +869,7 @@ profiles:
       - {process: leap_manus, title: 손 텔레옵, sub: Manus → LEAP}
       - {process: recorder, title: 녹화기, prepare: true}
       - {section: 수집 중}
-      - {process: arm_return_pose3, title: 팔 pose_3 복귀, sub: 에피소드 사이 (녹화 화면에서는 R), optional: true}
+      - {process: arm_return_pose3, title: 팔 pose_4 복귀, sub: 에피소드 사이 (녹화 화면에서는 R), optional: true}
       - {process: [rosbag_all, rosbag_hand, rosbag_arm], title: rosbag 같이 녹화, optional: true}
 
   - id: policy
@@ -816,8 +884,10 @@ profiles:
       - {process: leap_check, title: LEAP 모터 확인}
       - {process: [arm_inference_pose3, arm_stock], title: 팔 (추론용)}
       - {process: leap_policy, title: 모델 → LEAP}
-      - {process: policy_server, title: 모델 서버, sub: π0.5}
+      - {process: [policy_server, policy_server_gr00t, policy_server_ftp1], title: 모델 서버}
       - {process: policy, title: 모델 실행기}
+      - {section: 실행 중}
+      - {process: arm_return_pose3, title: 팔 pose_4 복귀, sub: 에피소드 사이 (정지 후 실행), optional: true}
 
   - id: arm_tools
     title: 팔 접기 · 펴기
@@ -825,7 +895,7 @@ profiles:
 
   - id: leader_align
     title: 리더 단독 정렬
-    help: follower 없이 leader 만 pose_3 로 이동·정렬해 관절과 모터 오류를 확인한다.
+    help: follower 없이 leader 만 pose_4 로 이동·정렬해 관절과 모터 오류를 확인한다.
     steps:
       - {note: 로봇 ON · leader USB 확인, detail: "Robot PC 에 leader USB(/dev/ttyUSB0)가 연결되어 있어야 한다. 팔 텔레옵(arm_pose3)은 끈 상태에서 실행한다."}
       - robot_precheck
@@ -864,6 +934,7 @@ profiles:
       - check_tactile_a
       - {section: 카메라}
       - check_cam_wrist
+      - cam_align
 
   - id: arm_hand
     title: 팔 + 손 (4단계)
@@ -874,7 +945,7 @@ profiles:
       - leap_check
       - robot_precheck
       - zenohd
-      - {note: LEAP 주먹 · pose_3 자동 정렬, detail: "팔이 움직이는 동안 LEAP 은 주먹. pose_3 텔레옵은 follower 이동 후 leader 도 자동 이동·동기화된다."}
+      - {note: LEAP 주먹 · pose_4 자동 정렬, detail: "팔이 움직이는 동안 LEAP 은 주먹. pose_4 텔레옵은 follower 이동 후 leader 도 자동 이동·동기화된다."}
       - arm_pose3
       - leap_manus
 
@@ -896,18 +967,18 @@ profiles:
       - {note: 로봇 ON · LEAP 5V ON (편 손)}
       - robot_precheck
       - zenohd
-      - {note: LEAP 주먹 · pose_3 자동 정렬, detail: "팔이 움직이는 동안 LEAP 은 주먹. pose_3 텔레옵은 follower 이동 후 leader 도 자동 이동·동기화된다."}
+      - {note: LEAP 주먹 · pose_4 자동 정렬, detail: "팔이 움직이는 동안 LEAP 은 주먹. pose_4 텔레옵은 follower 이동 후 leader 도 자동 이동·동기화된다."}
       - arm_pose3
       - leap_leader
 
   - id: inference
-    title: 추론 (pose_3)
-    help: leader 없이 follower 만 pose_3 로 띄운 뒤 정책 클라이언트를 붙인다.
+    title: 추론 (pose_4)
+    help: leader 없이 follower 만 pose_4 로 띄운 뒤 정책 클라이언트를 붙인다.
     steps:
       - {note: 로봇 ON · LEAP 5V ON (편 손), detail: "로봇 LED 흰색. 작업 공간을 비우고 LEAP 은 주먹 대기 준비."}
       - robot_precheck
       - zenohd
-      - {note: LEAP 주먹 · 작업 공간 확인, detail: "누르는 즉시 follower 가 home → pose_3 로 움직인다."}
+      - {note: LEAP 주먹 · 작업 공간 확인, detail: "누르는 즉시 follower 가 home → pose_4 로 움직인다."}
       - arm_inference_pose3
       - {note: 정책 클라이언트 실행, detail: "READY 로그가 뜨면 추론 서버/정책 클라이언트를 연결해 제어한다."}
       - arm_return_pose3
@@ -931,6 +1002,26 @@ known_usb:
   "8086:0b5b": "RealSense D405"
   "8086:0b3a": "RealSense D435i"
   "1915:83fd": "Manus 동글"
+  "3553:b001": "PCsensor 풋 페달 (3구)"
+
+# 3구 USB 풋 페달 (PCsensor FootSwitch, 3553:b001).
+# evdev EVIOCGRAB 으로 직접 읽어 브라우저 포커스 없이 동작하며, 다른 프로세스·창에 키가 새지 않는다.
+# 키보드 단축키(Space/S/F/D/M/Z/R)와 동시에 사용할 수 있다.
+pedal:
+  enabled: true
+  device: /dev/input/by-id/usb-PCsensor_FootSwitch-event-kbd
+  grab: true
+  keys:
+    left: a     # 대기=녹화 시작 / 녹화 중=정지 (검토 중엔 오작동 방지 무시)
+    middle: b   # 검토 짧게=성공 저장 / 길게(0.9s)=버리기 / 대기 길게(1.2s)=촉각 영점
+    right: c    # 대기·검토 길게(1.0s)=팔 시작 자세 복귀 (녹화 중 차단)
+  long_press_s: 0.9
+  zero_press_s: 1.2
+  return_press_s: 1.0
+  return_confirm: long_press       # long_press | double_tap
+  middle_long_action: discard      # discard | save_failure
+  save_and_return: false           # true 로 켜면 성공 저장 직후 팔 복귀까지 연속 실행
+  return_process: arm_return_pose3
 
 # 장치별 묶음. 홈 화면의 칸, 장치 페이지, 오류 위치가 이것으로 정해진다
 devices:
@@ -981,4 +1072,5 @@ devices:
     title: 외부 카메라
     recorder_stream: cam_ext
     checks: [cam_ext_usb]
+    processes: [cam_align]
     tools: [check_cam_ext]

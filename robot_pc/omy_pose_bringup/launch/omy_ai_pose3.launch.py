@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Teleop launch: move follower (home -> pose_3) then sync leader to pose_3 in Current Mode."""
+"""Teleop launch: move follower (home -> pose_4) then sync leader to pose_4 in Current Mode."""
 
 from launch import LaunchDescription
 from launch.actions import ExecuteProcess
@@ -59,7 +59,7 @@ def generate_launch_description():
         return [
             LogInfo(
                 msg=(
-                    '[omy_pose_bringup] Follower reached pose_3. '
+                    '[omy_pose_bringup] Follower reached pose_4. '
                     'Starting omy_l100_leader_pose3.launch.py...'
                 )
             ),
@@ -76,7 +76,7 @@ def generate_launch_description():
                     LogInfo(
                         msg=(
                             '[omy_pose_bringup] Running joint_trajectory_executor '
-                            '(home -> pose_3)...'
+                            '(home -> pose_4)...'
                         )
                     ),
                     joint_trajectory_executor,

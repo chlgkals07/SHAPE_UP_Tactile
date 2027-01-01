@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light">
 <title>Tactile Recorder</title>
-<link rel="stylesheet" href="/static/style.css?v=4">
+<link rel="stylesheet" href="/static/style.css?v=5">
 </head>
 <body>
 <div class="app">
@@ -79,7 +79,7 @@
           </div>
 
           <div class="panel" id="return-box" hidden>
-            <button class="btn" type="button" id="return-btn">팔 pose_3 복귀 (R)</button>
+            <button class="btn" type="button" id="return-btn">팔 pose_4 복귀 (R)</button>
             <p class="muted">에피소드 사이에 팔을 시작 자세로 돌립니다. 확인 창에서 승인해야 움직입니다. 도착하면 leader 를 약 2° 움직여 텔레옵을 다시 시작합니다.</p>
           </div>
 
@@ -95,6 +95,12 @@
           <div class="keys muted">
             <span><kbd>Space</kbd> 시작/정지</span><span><kbd>S</kbd> 성공 저장</span><span><kbd>F</kbd> 실패 저장</span>
             <span><kbd>D</kbd> 두 번 버리기</span><span><kbd>M</kbd> 표시</span><span><kbd>Z</kbd> 촉각 영점</span><span><kbd>R</kbd> 팔을 시작 자세로</span>
+          </div>
+          <div class="keys keys-pedal muted">
+            <span class="keys-label">3구 풋 페달 (키보드와 동시 사용)</span>
+            <span><kbd>좌</kbd> 시작/정지</span>
+            <span><kbd>중</kbd> 짧게 성공 저장 · 길게(0.9초) 버리기 · 대기 길게(1.2초) 촉각 영점</span>
+            <span><kbd>우</kbd> 길게(1초) 팔 복귀</span>
           </div></details>
         </div>
       </div>

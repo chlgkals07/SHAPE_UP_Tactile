@@ -82,7 +82,8 @@ processes:
       - {id: thumb_tactile, group: 리타게팅 방식, label: "새 IK (12/24 실물에서 사용)", arg: "--thumb tactile"}
       - {id: oppose_decoupled_fan, group: 리타게팅 방식, label: "16-DoF: 엄지 대립 + 펼침 회전 (엄지 단독)", arg: "--thumb decoupled_fan"}
       - {id: oppose_hybrid_fan, group: 리타게팅 방식, label: "16-DoF: 엄지 대립 + 펼침 회전 (손가락 보조)", arg: "--thumb hybrid_fan"}
-      - {id: oppose_decoupled, group: 리타게팅 방식, label: "16-DoF: 엄지 대립만 (펼침 회전 끔)", arg: "--thumb decoupled"}
+      - {id: oppose_decoupled, group: 리타게팅 방식, label: "16-DoF: 엄지 대립만 (펼침 회전 끔, 엄지 단독)", arg: "--thumb decoupled"}
+      - {id: oppose_hybrid, group: 리타게팅 방식, label: "16-DoF: 엄지 대립만 (펼침 회전 끔, 손가락 보조)", arg: "--thumb hybrid"}
       - {id: guide, group: 리타게팅 방식, label: "가이드: 핀치·감싸쥐기", arg: "--thumb tactile --grasp primitives"}
       - {id: guide_top, group: 리타게팅 방식, label: "가이드: 위에서 컵 잡기 (이 동작만)", arg: "--thumb tactile --grasp top"}
       - {id: affine, group: 리타게팅 방식, label: "affine (진단용)", arg: "--thumb affine"}
@@ -126,9 +127,28 @@ processes:
     title: 모델 실행기 (가짜)
     group: User PC
     page: policy
-    cmd: 'echo "serving on :8819"; exec python3 -m http.server 8819 --bind 127.0.0.1'
+    cmd: >-
+      bash -c 'echo "fake policy $*"; exec python3 -m http.server 8819 --bind 127.0.0.1' --
+    flags:
+      - {id: chunk_blend, group: 청크 결합, label: "Blend (기존)", arg: --chunk-mode blend, default: true}
+      - {id: chunk_temporal, group: 청크 결합, label: "Temporal Ensembling", arg: --chunk-mode temporal}
+      - {id: mode_dry_run, group: 실행 모드, label: "dry_run · 명령 전송 안 함", arg: --mode dry_run, default: true}
+      - {id: mode_hand, group: 실행 모드, label: "hand · 손만", arg: --mode hand}
+      - {id: mode_arm, group: 실행 모드, label: "arm · 팔만", arg: --mode arm}
+      - {id: mode_live, group: 실행 모드, label: "live · 팔과 손", arg: --mode live}
+      - {id: allow_hand, label: "손 UDP 허용 (hand / live)", arg: --allow-hand}
+      - {id: allow_arm, label: "팔 명령 허용 (arm / live, follower 단독)", arg: --allow-arm}
     ready: {check: policy_ui}
     help: 8819 포트에 빈 웹 서버를 띄운다. "모델 실행" 페이지가 열리는지 확인하는 용도.
+
+  cam_align:
+    title: 카메라 정렬 (가짜 OpenCV)
+    short: 카메라 정렬
+    group: User PC
+    cmd: '"{repo}/recorder/.venv/bin/python" "{repo}/control_hub/scripts/cam_align.py" --port 8813 --source fake'
+    conflicts: [recorder, policy]
+    ready: {check: cam_align_ui}
+    help: 실물 D435i 없이 기준 영상에 미세 움직임을 주어 OpenCV 카메라 정렬 모드를 시험한다.
 
   glovecal:
     title: 글러브 편 손/주먹 기록 (가짜)
@@ -201,6 +221,10 @@ checks:
     link: 모델 실행기 열기
     page: policy
     help: 모델 실행기를 켠다.
+  cam_align_ui:
+    title: 카메라 정렬 서버 (가짜 :8813)
+    http: "http://127.0.0.1:8813/healthz"
+    help: 카메라 정렬 서버(가짜)를 켠다.
 
 profiles:
   - id: collect
@@ -272,3 +296,4 @@ devices:
   cam_ext:
     title: 외부 카메라
     recorder_stream: cam_ext
+    processes: [cam_align]

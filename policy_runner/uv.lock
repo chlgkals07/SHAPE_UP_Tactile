@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.11"
 resolution-markers = [
     "python_full_version >= '3.12'",
@@ -464,6 +464,28 @@ wheels = [
 ]
 
 [[package]]
+name = "leap-teleop"
+version = "0.1.0"
+source = { editable = "../user_pc" }
+dependencies = [
+    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
+    { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+    { name = "pyyaml" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "dynamixel-sdk", marker = "extra == 'hardware'" },
+    { name = "imageio", marker = "extra == 'sim'" },
+    { name = "imageio-ffmpeg", marker = "extra == 'sim'" },
+    { name = "mujoco", marker = "extra == 'sim'", specifier = ">=3.1" },
+    { name = "numpy" },
+    { name = "pytest", marker = "extra == 'dev'" },
+    { name = "pyyaml" },
+]
+provides-extras = ["hardware", "dev", "sim"]
+
+[[package]]
 name = "lz4"
 version = "4.4.5"
 source = { registry = "https://pypi.org/simple" }
@@ -835,6 +857,7 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "fastapi" },
+    { name = "leap-teleop" },
     { name = "msgpack" },
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
@@ -858,6 +881,7 @@ rig = [
 requires-dist = [
     { name = "fastapi" },
     { name = "httpx", marker = "extra == 'dev'" },
+    { name = "leap-teleop", editable = "../user_pc" },
     { name = "msgpack", specifier = ">=1.0.5" },
     { name = "numpy" },
     { name = "pytest", marker = "extra == 'dev'" },

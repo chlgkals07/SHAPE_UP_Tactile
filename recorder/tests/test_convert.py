@@ -282,6 +282,27 @@ def test_lerobot_writer_calls_create_add_frame_save_episode(rig, tmp_path):
     assert dataset.rows[0][features.KEY_ACTION].shape == (22,)
 
 
+class VideoInfoDataset(StubDataset):
+    """lerobot writes the codec info into the features dict after the first video episode."""
+
+    def save_episode(self):
+        super().save_episode()
+        for feature in self.created["features"].values():
+            if feature["dtype"] == "video":
+                feature["info"] = {"video.codec": "av1"}
+
+
+def test_lerobot_writer_takes_more_than_one_video_episode(rig, tmp_path):
+    record(rig, seconds=1.0)
+    record(rig, seconds=1.0)
+    writer = LeRobotV21Writer("shape_up/pick_cup", tmp_path / "lerobot", 30, "omy_f3m_leap",
+                              image_mode="video", dataset_cls=VideoInfoDataset)
+    report = convert_many(
+        [rig.config.data_root], rig.config.dataset, writer, log=lambda _line: None
+    )
+    assert report["written"] == 2
+
+
 def test_a_skipped_failure_with_another_mount_does_not_block_the_batch(tmp_path):
     good = ManualRig(tmp_path)
     record(good, seconds=0.5)

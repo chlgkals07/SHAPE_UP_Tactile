@@ -1,4 +1,4 @@
-"""control-hub serve | validate | status"""
+"""control-hub serve | validate | status | pedal"""
 
 from __future__ import annotations
 
@@ -8,6 +8,16 @@ from pathlib import Path
 
 from control_hub.checks import CheckRunner
 from control_hub.config import ConfigError, load_config
+from control_hub.foot_pedal import (
+    DEFAULT_DEVICE,
+    KEY_DOWN,
+    KEY_UP,
+    UDEV_RULE_HINT,
+    key_name,
+    probe_device_status,
+    read_raw_key_events,
+    short_key_label,
+)
 from control_hub.supervisor import STATE_LABEL, Supervisor
 from control_hub.tmux import Tmux
 
@@ -23,11 +33,110 @@ def _parser() -> argparse.ArgumentParser:
     validate.add_argument("--config", required=True, type=Path)
     status = sub.add_parser("status", help="프로세스와 점검 상태를 한 번 출력한다")
     status.add_argument("--config", required=True, type=Path)
+
+    pedal = sub.add_parser("pedal", help="3구 풋 페달 연결·키 확인 도구")
+    psub = pedal.add_subparsers(dest="pedal_cmd", required=True)
+    for name, help_text in (
+        ("status", "풋 페달 장치 연결과 읽기 권한을 확인한다"),
+        ("probe", "페달을 밟을 때마다 키 이름과 누른 시간을 실시간 출력한다"),
+        ("learn", "좌/중/우 페달 키를 순서대로 학습해 hub.yaml 조각을 출력한다"),
+    ):
+        p = psub.add_parser(name, help=help_text)
+        p.add_argument(
+            "--device", default=DEFAULT_DEVICE, help=f"입력 장치 경로 (기본: {DEFAULT_DEVICE})"
+        )
+        p.add_argument("--config", type=Path, help="설정 파일의 pedal.device 를 사용한다")
+        if name != "status":
+            p.add_argument("--no-grab", action="store_true", help="EVIOCGRAB 을 걸지 않는다")
     return parser
+
+
+def _pedal_command(args: argparse.Namespace) -> int:
+    device = args.device
+    if args.config is not None:
+        try:
+            device = load_config(args.config).pedal.device
+        except ConfigError as exc:
+            print(f"설정 오류: {exc}", file=sys.stderr)
+            return 2
+
+    info = probe_device_status(device)
+    if args.pedal_cmd == "status":
+        print(f"상태: {info['status']}")
+        print(f"경로: {info['device']}")
+        if info["resolved"]:
+            print(f"실제: {info['resolved']}")
+        print(f"설명: {info['detail']}")
+        if info.get("fix"):
+            print(f"\n권한 설정 명령:\n  {info['fix']}")
+        return 0 if info["readable"] else 1
+
+    if not info["found"]:
+        print(info["detail"], file=sys.stderr)
+        return 1
+    if not info["readable"]:
+        print(info["detail"], file=sys.stderr)
+        print(f"권한 설정:\n  {UDEV_RULE_HINT}", file=sys.stderr)
+        return 1
+
+    grab = not args.no_grab
+    if args.pedal_cmd == "probe":
+        print(
+            f"풋 페달 모니터 시작: {info['device']} "
+            f"(grab={'on' if grab else 'off'}, Ctrl+C 종료)"
+        )
+        down_at: dict[int, float] = {}
+        try:
+            for code, value, ts in read_raw_key_events(info["device"], grab=grab):
+                name = key_name(code)
+                if value == KEY_DOWN:
+                    down_at[code] = ts
+                    print(f"DOWN  {name:<12} (code={code})", flush=True)
+                elif value == KEY_UP:
+                    dur = ts - down_at.pop(code, ts)
+                    print(f"UP    {name:<12} (code={code}, {dur:.2f}s)", flush=True)
+        except KeyboardInterrupt:
+            print("\n종료했습니다.")
+        return 0
+
+    # learn
+    print(f"풋 페달 키 학습: {info['device']} (Ctrl+C 취소)")
+    learned: dict[str, tuple[int, str]] = {}
+    prompts = (("left", "왼쪽"), ("middle", "가운데"), ("right", "오른쪽"))
+    try:
+        events = read_raw_key_events(info["device"], grab=grab)
+        for slot, label in prompts:
+            print(f"  → [{label}] 페달을 한 번 밟았다 떼세요...", flush=True)
+            for code, value, _ts in events:
+                if value != KEY_DOWN:
+                    continue
+                if any(existing_code == code for existing_code, _ in learned.values()):
+                    print(f"    (이미 등록된 키 {key_name(code)} 입니다. 다른 페달을 밟아주세요)",
+                          flush=True)
+                    continue
+                name = key_name(code)
+                learned[slot] = (code, name)
+                print(f"    인식됨: {slot} = {name} (code={code})", flush=True)
+                break
+    except KeyboardInterrupt:
+        print("\n취소했습니다.")
+        return 130
+
+    print("\nhub.yaml 에 아래 내용을 넣으세요:\n")
+    print("pedal:")
+    print("  enabled: true")
+    print(f"  device: {device}")
+    print("  keys:")
+    for slot, _ in prompts:
+        _code, name = learned[slot]
+        print(f"    {slot}: {short_key_label(name).lower()}  # {name}")
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
+    if args.command == "pedal":
+        return _pedal_command(args)
     try:
         cfg = load_config(args.config)
     except ConfigError as exc:

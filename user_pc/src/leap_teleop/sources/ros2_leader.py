@@ -12,7 +12,7 @@ import time
 from collections.abc import Callable, Sequence
 
 from leap_teleop.config import LeaderGripperConfig
-from leap_teleop.sources.base import Source
+from leap_teleop.sources.base import Source, spin_until_shutdown
 from leap_teleop.types import Reading
 
 
@@ -59,7 +59,7 @@ class Ros2LeaderSource(Source):
         )
         self._executor = SingleThreadedExecutor()
         self._executor.add_node(self._node)
-        self._thread = threading.Thread(target=self._executor.spin, daemon=True)
+        self._thread = threading.Thread(target=spin_until_shutdown, args=(self._executor,), daemon=True)
         self._thread.start()
 
     def _on_message(self, msg) -> None:

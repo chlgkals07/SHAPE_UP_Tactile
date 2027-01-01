@@ -64,6 +64,7 @@ def fake_rclpy(monkeypatch):
     rclpy.init, rclpy.shutdown, rclpy.create_node = init, shutdown, create_node
 
     executors = types.ModuleType("rclpy.executors")
+    executors.ExternalShutdownException = type("ExternalShutdownException", (Exception,), {})
     executors.SingleThreadedExecutor = lambda: FakeExecutor(events)
     qos = types.ModuleType("rclpy.qos")
     qos.qos_profile_sensor_data = object()
@@ -121,3 +122,19 @@ def test_close_survives_rclpy_having_already_shut_down_after_sigint(fake_rclpy):
     fake_rclpy.state["shutdown_raises"] = True
     source.close()  # must not raise; the hand driver still has to be closed afterwards
     assert fake_rclpy.events == ["executor_shutdown", "destroy_node", "rclpy_shutdown"]
+
+
+def test_spin_only_handles_external_shutdown(fake_rclpy):
+    from rclpy.executors import ExternalShutdownException
+
+    from leap_teleop.sources.base import spin_until_shutdown
+
+    def shutdown():
+        raise ExternalShutdownException()
+
+    def broken():
+        raise RuntimeError("callback failed")
+
+    spin_until_shutdown(SimpleNamespace(spin=shutdown))
+    with pytest.raises(RuntimeError, match="callback failed"):
+        spin_until_shutdown(SimpleNamespace(spin=broken))
