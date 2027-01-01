@@ -32,7 +32,7 @@ tail -n 30 queue.log
 
 서버 개인 디렉터리는 `/workspace/users/jiwoo/fold_glasses_paired_eval/`이다. 학습 로그 사본의 `code/` 디렉터리에서 라이브러리를 불러오고 원본 학습 파일과 결과는 수정하지 않는다.
 
-1. [공용 서버 실행 규칙](../../../GEMINI.md)에 따라 계정과 사용 현황을 확인한다. GPU를 사용하지 않는 사전 검사는 다음과 같다.
+1. 공용 서버의 `/workspace/README.md`를 읽고 계정과 사용 현황을 확인한다. GPU를 사용하지 않는 사전 검사는 다음과 같다.
 
 ```bash
 ssh gpu
