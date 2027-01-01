@@ -75,8 +75,7 @@ flowchart TD
 
 가장 중요한 대조군은 **Proprio**다. Tactile과 같은 네트워크를 쓰되 촉각 입력 24칸을 0으로 둔다. IID에서 Tactile로 바로 비교하면 시너지, 분산 학습, 상태 조건화가 한꺼번에 바뀐다. 첫 실험에서 Fixed를 생략했으므로 IID와 Global의 차이 역시 두 효과가 섞여 있다.
 
-<details>
-<summary>수식으로 보는 탐색 분포와 학습 방법</summary>
+### 수식으로 보는 탐색 분포와 학습 방법
 
 손의 정규화된 탐색 노이즈는 다음 분포에서 뽑는다.
 
@@ -93,8 +92,6 @@ C &= \frac{16\widetilde C}{\mathrm{tr}(\widetilde C)} \\
 - 탐색기는 에피소드 종료 후 성공 보상과 각 결정의 로그 확률로 분산을 갱신한다. 원래 분포에서 과도하게 벗어나지 않도록 KL 항을 둔다. 촉각 보상이나 성공에 유리한 파지 자세를 수작업으로 지정하지 않는다.
 
 [상세 목적함수와 입력 처리](multitask_vla_tactile_specialists.md#3-dexjoco-구현과-학습식)
-
-</details>
 
 ## 4. 첫 실험에서 관찰한 것
 
