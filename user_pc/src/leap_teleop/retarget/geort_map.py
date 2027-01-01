@@ -8,7 +8,7 @@ residual = the network of learned/train_geort.py, bounded per joint by its ``dma
 
 Fingers may close past the calibrated fist (``over_close``): squeezing harder keeps moving the
 command inward. There is no fixed press and no tactile input. Without keypoints or Manus nodes
-the residual is 0. Checked in simulation only. Design: docs/simulation/geort_real_glove.md.
+the residual is 0 (said once in the log). Checked in simulation only. Design: docs/simulation/geort_real_glove.md.
 """
 
 from __future__ import annotations
@@ -20,9 +20,10 @@ import numpy as np
 
 from leap_teleop.learned.features import UNIT_MM, FeatureCalibration, features
 from leap_teleop.learned.model import NumpyResidual
-from leap_teleop.retarget.manus_leap import MIN_SPAN_DEG, RESET_GAP_S, THUMB
+from leap_teleop.retarget.manus_leap import MIN_SPAN_DEG, RESET_GAP_S, THUMB, human_node
 from leap_teleop.retarget.thumb_oppose import ThumbOpposeConfig, ThumbOpposeRetargeter
 
+WEIGHTS = Path(__file__).resolve().parents[3] / "assets/geort/geort.npz"  # what --thumb geort runs
 INPUT_DIM = 31
 FLEX = np.array([1, 2, 3, 5, 6, 7, 9, 10, 11])
 SLEW_DEG_S = 120.0  # hand/leap_v1.py
@@ -127,7 +128,7 @@ class GeoRTMapRetargeter(ThumbOpposeRetargeter):
         self.q_upper = np.degrees(hi) - cfg.urdf_offset_deg
         self.q_upper[12] = min(self.q_upper[12], self._opp.j12_max_deg)
         self.last_residual = np.zeros(16)
-        self._path, self._path_t = None, None
+        self._path, self._path_t, self._warned = None, None, False
         self._engaged, self._gap = np.zeros(3), np.full(3, np.inf)
 
     def __call__(self, reading) -> np.ndarray:
@@ -158,6 +159,25 @@ class GeoRTMapRetargeter(ThumbOpposeRetargeter):
             q[15] = max(q[15], IP_MIN_DEG)
         return np.clip(q, self.q_lower, self.q_upper)
 
+    # The network corrects the base it was trained on, so that base's thumb is kept here, as of
+    # 2026-12-29: a later change of thumb_oppose.py would shift the base under the same weights.
+    def _metacarpal_opp_deg(self, human) -> float:
+        opp = self._opp
+        cmc, dist = human.point("thumb_cmc"), human_node(human, "Thumb/PIP")
+        v = self._to_leap_axes_m(human, (human.point("thumb_ip") if dist is None else dist) - cmc)
+        az = float(np.degrees(np.arctan2(v[0], v[1]))) - opp.open_az_deg
+        d = human.angles[list(self._cfg.sources)] - self._h_open
+        ergo = float(d[12] + 0.45 * max(d[13], 0.0))
+        return max(az, ergo) if max(az, ergo) >= 0.0 else min(az, ergo)
+
+    def _decoupled_thumb_q(self, human, j12_star, j13_star, engage) -> np.ndarray:
+        offset = self._cfg.urdf_offset_deg
+        d = human.angles[list(self._cfg.sources)] - self._h_open
+        j14 = -12.0 * (0.4 + 0.6 * engage) - 0.55 * max(d[13], 0.0) + 0.85 * d[14]
+        j15 = 2.0 + 1.65 * (0.72 * d[15] + 0.28 * max(d[14], 0.0))
+        q = [j12_star, j13_star, np.radians(j14 + offset[14]), np.radians(j15 + offset[15])]
+        return np.clip(q, self._lower, self._upper)
+
     def affine(self, human) -> np.ndarray:  # the whole command; __call__ only filters it
         q = self.base(human)
         out = None if self.net is None else features(human, self.feature_cal)
@@ -166,6 +186,9 @@ class GeoRTMapRetargeter(ThumbOpposeRetargeter):
             x = net_input(q, out[0])
             self.last_residual, self._engaged = self.correction(x), engagement(x)[[0, 4, 8]]
             self._gap = out[1].gap_mm
+        elif self.net is not None and not self._warned:
+            self._warned = True
+            print("[teleop] geort: no keypoints or Manus nodes in the glove message, the learned part is off")
         return np.clip(q + self.last_residual, self.q_lower, self.q_upper)
 
     def correction(self, x: np.ndarray) -> np.ndarray:

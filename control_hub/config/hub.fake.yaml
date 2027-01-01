@@ -84,6 +84,7 @@ processes:
       - {id: oppose_hybrid_fan, group: 리타게팅 방식, label: "16-DoF: 엄지 대립 + 펼침 회전 (손가락 보조)", arg: "--thumb hybrid_fan"}
       - {id: oppose_decoupled, group: 리타게팅 방식, label: "16-DoF: 엄지 대립만 (펼침 회전 끔, 엄지 단독)", arg: "--thumb decoupled"}
       - {id: oppose_hybrid, group: 리타게팅 방식, label: "16-DoF: 엄지 대립만 (펼침 회전 끔, 손가락 보조)", arg: "--thumb hybrid"}
+      - {id: geort, group: 리타게팅 방식, label: "geoRT: 촉각으로 학습한 핀치 (실물 미검증, 350 mA 부터)", arg: "--thumb geort"}
       - {id: guide, group: 리타게팅 방식, label: "가이드: 핀치·감싸쥐기", arg: "--thumb tactile --grasp primitives"}
       - {id: guide_top, group: 리타게팅 방식, label: "가이드: 위에서 컵 잡기 (이 동작만)", arg: "--thumb tactile --grasp top"}
       - {id: affine, group: 리타게팅 방식, label: "affine (진단용)", arg: "--thumb affine"}

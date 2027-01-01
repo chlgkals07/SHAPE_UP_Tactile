@@ -221,9 +221,9 @@ def make_retargeter(method: str, cfg, calibration, fist_pose, chain, hand_chain=
     if method in ("geort", "geort_base"):  # stateless hybrid base (+ residual trained on real glove data)
         import os
 
-        from leap_teleop.retarget.geort_map import GeoRTMapRetargeter
+        from leap_teleop.retarget.geort_map import WEIGHTS, GeoRTMapRetargeter
 
-        weights = Path(os.environ.get("LEAP_GEORT_WEIGHTS", USER_PC / "learned_out/geort.npz"))
+        weights = Path(os.environ.get("LEAP_GEORT_WEIGHTS", WEIGHTS))
         return GeoRTMapRetargeter(cfg, calibration, fist_pose, hand_chain or chain,
                                   weights if method == "geort" else None)
     if method == "keyframe":

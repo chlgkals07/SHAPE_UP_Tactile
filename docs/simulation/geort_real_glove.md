@@ -1,6 +1,6 @@
-# 촉각 모델로 학습한 GeoRT식 리타게팅 (2026-12-31, 시뮬 전용)
+# 촉각 모델로 학습한 GeoRT식 리타게팅 (2026-12-31, 시뮬에서만 확인)
 
-실물 미검증, `leap_manus` 에는 연결하지 않았다. `learned_retarget_design.md`(12월, 가짜 손)의 후속.
+실물 미검증. `leap_manus --thumb geort` (Control Hub: "geoRT: 촉각으로 학습한 핀치")로 켠다. 기본값은 그대로 `--thumb ik`. 가중치는 `assets/geort/geort.npz`, 실행에는 numpy만 쓴다. `learned_retarget_design.md`(12월, 가짜 손)의 후속.
 
 ## 구조
 - 맵 (`retarget/geort_map.py`): 핀치에서 멀면 `base + 보정`, 가까워지면 네트워크가 내는 핀치 자세로 섞인다(`engagement`).
@@ -10,11 +10,17 @@
 - 힘은 고정값이 아니라 조작자 간격의 함수(8 mm에서 0.6 N, 1 mm 더 오므릴 때마다 +0.2 N, 상한 1.8 N).
 - 촉각은 학습에만 쓴다. 실행 입력이 아니다. 데이터 파일은 `(q, fz)` 뿐이라 실물 기록으로 바꾸거나 덧붙일 수 있다.
 
-## 실행 (user_pc/, mujoco + torch)
+## 실물 첫 시험
+0. `control_hub/config/hub.yaml`은 각 PC의 복사본이라 pull만으로는 메뉴가 생기지 않는다. `hub.example.yaml`의 `id: geort` 한 줄을 `leap_manus.flags`에 넣고 "설정 다시 읽기"를 누른다.
+1. Control Hub `leap_manus`에서 dry-run + geoRT로 켜고 로그에 `learned part is off`가 없는지 본다(글러브 노드가 안 오면 학습 부분이 꺼지고 base만 남는다).
+2. 전류 350 mA, kp 600, 물체 없이: 편 손 -> 검지 / 중지 / 약지 핀치를 1초 이상 천천히 -> 주먹.
+3. 손끝 Fz와 명령을 녹화한다. `(q, fz)`로 시뮬 촉각 데이터를 대체하거나 보강할 수 있다.
+
+## 학습과 시뮬 (user_pc/, mujoco + torch)
     PYTHONPATH=src python3 -c "from leap_teleop.learned.geometry import build_collision; build_collision(device='cuda')"
     PYTHONPATH=src python3 -m leap_teleop.learned.tactile_bank --out learned_out/touch_bank.npz
     PYTHONPATH=src python3 -m leap_teleop.learned.train_geort TAKES --bank learned_out/touch_bank.npz --out learned_out/geort.npz
-    PYTHONPATH=src python3 -m leap_teleop.sim.glove_replay TAKES --from-open --real-motors 550 --methods thumb_hybrid geort
+    LEAP_GEORT_WEIGHTS=learned_out/geort.npz PYTHONPATH=src python3 -m leap_teleop.sim.glove_replay TAKES --from-open --real-motors 550 --methods thumb_hybrid geort
 
 ## 결과 (실측 모터 게인, 학습에서 뺀 녹화, 2-fold)
 | | hybrid | 이전 geort (v8) | 촉각 학습 (t6) |
@@ -31,6 +37,9 @@
 350 mA: hybrid 5/33, 촉각 학습 18/33. 벤치의 센 게인: 18/33 (hybrid 9/33). 11/17 녹화(다른 날, 40개 전체로 학습한 최종 모델): 0/9 -> 3/9.
 시도한 순서(33개 중): t3 21, t5 19, t6 19, t7 17. 차이는 잡음 수준이고, 물체 결과로 t6 설정을 골랐다(이 선택에 채점 데이터를 썼다).
 "60 mm 놓침"은 원래 기준이 45도 회전 근처에서 갈려 나중에 추가한 지표다.
+
+2026-12-29 main 의 `thumb_oppose.py` 변경(de03cea)을 합친 뒤 같은 채점: hybrid 5/33 -> 1/33, geort는 19/33 그대로.
+가중치는 학습 때의 base에 맞춰져 있어서 그 엄지 계산을 `geort_map.py`에 고정했다(새 계산을 그대로 쓰면 17/33). 위 표의 hybrid는 합치기 전 값이다.
 
 ## 알아낸 것
 - 기존 벤치 게인은 실측의 약 4배다. 그 게인에서 고른 핀치 자세 100개는 실측 게인에서 하나도 0.5 N을 넘지 못했다.

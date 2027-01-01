@@ -175,6 +175,25 @@ def test_thumb_oppose_16dof_modes_run_from_cli(monkeypatch, thumb, mode, fan):
     assert used[0]._opp == ThumbOpposeConfig(mode=mode, spread_fan=fan)
 
 
+def test_geort_runs_from_cli_with_the_shipped_weights_on_numpy_alone():
+    import subprocess
+    import sys
+
+    code = (
+        "import sys; sys.modules.update(torch=None, mujoco=None, scipy=None)\n"
+        "import leap_teleop.cli as cli\n"
+        "from leap_teleop.config import load_manus_leap, load_postures\n"
+        f"args = cli.build_parser().parse_args({BASE + MANUS + ['--dry-run', '--thumb', 'geort']!r})\n"
+        "args.manus = load_manus_leap(args.manus_config)\n"
+        "rt = cli.build_retargeter(args, *load_postures(args.postures))\n"
+        "assert type(rt).__name__ == 'GeoRTMapRetargeter' and rt.net is not None\n"
+        "assert rt.net.W[0].shape[1] == 31 and rt.net.dmax.shape == (32,)\n"
+    )
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
+                          env={"PYTHONPATH": str(Path(cli.__file__).parents[1]), "PATH": ""})
+    assert done.returncode == 0, done.stderr
+
+
 def test_grasp_power_is_opt_in_and_needs_the_tactile_thumb(monkeypatch, capsys):
     from leap_teleop.retarget.power_guide import PowerGuideConfig, PowerGuideRetargeter
 

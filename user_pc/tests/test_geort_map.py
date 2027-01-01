@@ -137,3 +137,12 @@ def test_measured_motors_hold_less_and_the_current_limit_scales_the_torque():
     model, info = build_scene(hand="v7")
     use_real_motors(model, info, 700.0)
     np.testing.assert_allclose(model.actuator_forcerange[info.leap_act, 1], 2 * REAL_EFFORT)
+
+
+def test_the_base_stays_the_one_the_weights_were_trained_on(setup):
+    """Changed on purpose? Then retrain: the network corrects exactly this base."""
+    _, make, _, hands = setup
+    np.testing.assert_allclose(np.array([make(None).base(h)[12:] for h in hands]), BASE_THUMB, atol=0.05)
+
+
+BASE_THUMB = [[105.0, 5.0, -3.44, 36.63], [105.91, 5.0, 26.25, 64.37], [55.0, 5.0, -4.8, 2.0]]

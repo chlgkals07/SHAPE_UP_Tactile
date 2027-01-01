@@ -327,6 +327,8 @@ processes:
       - {id: oppose_hybrid_fan, group: 리타게팅 방식, label: "16-DoF: 엄지 대립 + 펼침 회전 (손가락 보조)", arg: "--thumb hybrid_fan"}
       - {id: oppose_decoupled, group: 리타게팅 방식, label: "16-DoF: 엄지 대립만 (펼침 회전 끔, 엄지 단독)", arg: "--thumb decoupled"}
       - {id: oppose_hybrid, group: 리타게팅 방식, label: "16-DoF: 엄지 대립만 (펼침 회전 끔, 손가락 보조)", arg: "--thumb hybrid"}
+      # 학습한 맵: 두 손끝 센서가 함께 눌리는 핀치. 1/1 현재 시뮬레이션에서만 확인
+      - {id: geort, group: 리타게팅 방식, label: "geoRT: 촉각으로 학습한 핀치 (실물 미검증, 350 mA 부터)", arg: "--thumb geort"}
       # 가이드: 새 IK 위에서 정해진 동작으로 이끈다. 12/28 현재 시뮬레이션에서만 확인
       - {id: guide, group: 리타게팅 방식, label: "가이드: 핀치·감싸쥐기", arg: "--thumb tactile --grasp primitives"}
       - {id: guide_top, group: 리타게팅 방식, label: "가이드: 위에서 컵 잡기 (이 동작만)", arg: "--thumb tactile --grasp top"}

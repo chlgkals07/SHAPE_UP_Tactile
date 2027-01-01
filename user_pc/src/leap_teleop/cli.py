@@ -45,11 +45,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--thumb",
-        choices=("ik", "affine", "tactile", "decoupled", "hybrid", "decoupled_fan", "hybrid_fan"),
+        choices=("ik", "affine", "tactile", "decoupled", "hybrid", "decoupled_fan", "hybrid_fan", "geort"),
         default="ik",
         help="Manus thumb retargeting (tactile: thumb IK on the tip sensors; "
              "decoupled/hybrid: 16-DoF amplified metacarpal thumb opposition; "
-             "*_fan: also amplifies outward index/ring spread to face round objects)",
+             "*_fan: also amplifies outward index/ring spread to face round objects; "
+             "geort: learned map whose pinches press both tip sensors, simulation only so far)",
     )
     parser.add_argument(
         "--grasp", choices=("free", "power", "synergy", "primitives", "primitives_v1", "top"), default="free",
@@ -147,6 +148,11 @@ def build_retargeter(
             args.manus, calibration, fist_pose, chain,
             oppose=ThumbOpposeConfig(mode=mode, spread_fan=fan),
         )
+    if args.thumb == "geort":
+        from leap_teleop.retarget.geort_map import WEIGHTS, GeoRTMapRetargeter
+
+        print(f"[teleop] thumb and fingers: learned map (geort), {WEIGHTS.name}")
+        return GeoRTMapRetargeter(args.manus, calibration, fist_pose, chain, WEIGHTS)
     if args.thumb == "tactile":  # the simulator's ik_tactile_unbend
         from leap_teleop.retarget.thumb_tactile import ThumbTactileConfig, ThumbTactileRetargeter
 
